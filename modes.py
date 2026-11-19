@@ -55,7 +55,9 @@ async def auto_mode(state, engine=None):
     """
     await motion.idle(state)
     await motion.set_forward(state, 0.0)
-    error_sign = -1.0            # e = -pv  (positive pv → steer left)
+    # e = ERROR_SIGN_FORWARD * pv: -1 on AGV1 (positive pv → steer left),
+    # +1 on an AGV whose sensor reads the other way (profile pid_tuning).
+    error_sign = config.ERROR_SIGN_FORWARD
 
     # Initialise PID with SLOW gains; forward mode will switch to HIGH on first
     # cycle if speed_mode == "HIGH".
@@ -676,8 +678,9 @@ async def mode_manager(state, engine=None, manager=None):
             last_phys_manual = phys_manual
             switch_manual  = (phys_manual if state.kb_mode_override is None
                               else state.kb_mode_override)
-            btn_start      = di[config.DI_START]
-            btn_reset      = di[config.DI_RESET]
+            # DI_START / DI_RESET = -1: no such button (start with G / web).
+            btn_start      = (0 <= config.DI_START < len(di)) and bool(di[config.DI_START])
+            btn_reset      = (0 <= config.DI_RESET < len(di)) and bool(di[config.DI_RESET])
 
         start_rising = btn_start and not last_start
         reset_rising = btn_reset and not last_reset

@@ -1,21 +1,29 @@
 {
-  "_agv_id": "agv1_kim",
-  "_description": "AGV1 KIM2A — primary unit",
+  "_agv_id": "agv2_kim",
+  "_description": "AGV2 KIM2A — second unit, AGV Kayaba hardware. Route, tags, CABANG, markers, PLC stations, PID gains and speeds = copy of agv1_kim.json (2026-11-19). Hardware values (network, I/O wiring, motor channels, motor calibration, steering sign) from the AGV Kayaba profile. Start with: AGV_ID=agv2_kim python3 main.py",
+
+  "cabang_names": {
+    "_comment": "Names shown for the branches (CABANG) on the HOME page and in the log. Branches not listed show as CABANG n.",
+    "point_1": "SCB",
+    "point_2": "Companion"
+  },
 
   "networking": {
-    "LOCAL_IP": "192.168.2.100",
+    "_comment_kayaba": "AGV Kayaba network (its own DIO / AO / RFID). SLMP_IP = the same station PLC as AGV1.",
+    "LOCAL_IP": "192.168.2.20",
     "DIO_IP": "192.168.1.31",
     "AO_IP": "192.168.1.30",
     "MODBUS_PORT": 502,
     "DEVICE_ID": 1,
-    "RFID_IP": "192.168.5.10",
+    "RFID_IP": "192.168.3.200",
     "RFID_PORT": 2022,
     "SLMP_IP": "192.168.4.10",
     "SLMP_PORT": 1280
   },
 
   "io_mapping": {
-    "DI_FLIPPED": 0,
+    "_comment_kayaba": "AGV Kayaba wiring: inputs inverted (DI_FLIPPED 1), DI3 EMERGENCY, DI2 MANUAL/AUTO, DI1 RESET. No START button (-1): start with G on the keypad or START on the web page. No jog pendant (-1). DI_PROX -1: Kayaba has no station prox sensor yet (its DI8 is the call-start button) - fit one and put its DI here, the trolley stations 00CC / 00CD wait for it. DO8 = Kayaba AUTO horn. No light output (DO14 / DO15 are the Kayaba pusher, never use them here).",
+    "DI_FLIPPED": 1,
     "DI_BASE": 0,
     "DO_BASE": 0,
     "NUM_DI": 16,
@@ -23,32 +31,34 @@
     "AO_BASE": 4096,
     "NUM_AO": 2,
     "DI_EMERGENCY": 3,
-    "DI_FWD": 4,
-    "DI_REV": 5,
-    "DI_LEFT": 6,
-    "DI_RIGHT": 7,
+    "DI_FWD": -1,
+    "DI_REV": -1,
+    "DI_LEFT": -1,
+    "DI_RIGHT": -1,
     "PENDANT_ENABLED": false,
     "DI_MODE_SWITCH": 2,
-    "DI_START": 0,
+    "DI_START": -1,
     "DI_RESET": 1,
-    "DI_PROX": 8
+    "DI_PROX": -1,
+    "_comment_horn": "Horn on DO 15: ON while AUTO is RUNNING. HORN_MODE \"running\" = the whole time in RUNNING (also while stopped at a station); \"moving\" = only while driving. -1 = no horn.",
+    "DO_HORN": 8,
+    "HORN_MODE": "running",
+    "_comment_light": "Light on DO 14: ON while AUTO is RUNNING (LIGHT_MODE \"running\"), or only while driving (\"moving\"). -1 = no light.",
+    "DO_LIGHT": -1,
+    "LIGHT_MODE": "running"
   },
 
   "motor_channels": {
     "left":  { "do_fwd": 0, "do_rev": 1, "do_brake": 2, "do_alarm": 888, "ao_speed": 0 },
-    "right": { "do_fwd": 3, "do_rev": 4, "do_brake": 5, "do_alarm": 888, "ao_speed": 1 }
+    "right": { "do_fwd": 4, "do_rev": 5, "do_brake": 6, "do_alarm": 888, "ao_speed": 1 }
   },
 
   "hardware": {
     "V_RANGE": 10.0,
     "DAC_RES": 4095,
-    "_comment_cal": "2026-10-26 REMAP: on the floor the AGV drove at HALF the commanded speed (1 m/s set = 0.5 m/s real), so every value here was halved (matches the old fit 646.59/-101.2). The 2026-05-30 encoder run over-read speed 2x - check encoder COUNTS_PER_REV / WHEEL_DIAMETER_M before running the wheel calibration again. Previous note: Per-wheel motor cal from encoder run 2026-05-30 (rpm=RPM_PER_VOLT*V+OFFSET, R2=0.99 for V>=0.55). Old single fit 646.59/-101.2 was ~2x too low. Shared keys kept as fallback.",
-    "RPM_PER_VOLT": 632.85,
-    "RPM_VOLT_OFFSET": -160.7,
-    "RPM_PER_VOLT_LEFT": 647.5,
-    "RPM_VOLT_OFFSET_LEFT": -177.1,
-    "RPM_PER_VOLT_RIGHT": 644.9,
-    "RPM_VOLT_OFFSET_RIGHT": -149.55
+    "_comment_cal": "AGV Kayaba motor calibration (rpm = RPM_PER_VOLT * V + RPM_VOLT_OFFSET), same for both wheels. Add RPM_PER_VOLT_LEFT / _RIGHT etc. only after a per-wheel calibration on this AGV.",
+    "RPM_PER_VOLT": 646.59,
+    "RPM_VOLT_OFFSET": -101.2
   },
 
   "kinematics": {
@@ -67,13 +77,21 @@
     "AUTO_TARGET_APPROACH_SPEED": 0.09,
     "AUTO_TARGET_MEDIUM_SPEED": 0.5,
     "AUTO_TARGET_MAX_SPEED": 1.0,
-    "ACCEL_RATE": 0.25,
-    "DECEL_RATE": 1.5,
-    "APPROACH_DECEL_RATE": 0.2
+    "_comment_ramps": "AUTO ramps in real m/s² (2026-10-27 fix: before, each ~10 Hz sensor frame stepped as if 10 ms had passed, so every ramp ran 10x slower than set; values divided by 10 = same behaviour). ACCEL_RATE is used toward SLOW / APPROACH; ACCEL_RATE_MEDIUM / _HIGH / _MAX toward those modes.",
+    "ACCEL_RATE": 0.025,
+    "ACCEL_RATE_MEDIUM": 0.025,
+    "ACCEL_RATE_HIGH": 0.025,
+    "ACCEL_RATE_MAX": 0.025,
+    "_comment_home_start": "HOMEPOST_START_SPEED: speed mode the trip starts in from the homepost (after AUTO ended there by tag 0000 / marker pair, or START pressed with the left + right marker pair under the sensor). The marker pair the AGV starts on is ignored until the AGV has left it, so it does not drop HIGH to MEDIUM. APPROACH / SLOW / MEDIUM / HIGH / MAX.",
+    "HOMEPOST_START_SPEED": "HIGH",
+    "DECEL_RATE": 0.15,
+    "APPROACH_DECEL_RATE": 0.02
   },
 
   "pid_tuning": {
     "_comment_high": "HIGH gains — retuned for 0.6 m/s (was 0.32 m/s: KP=2.8, TD=0.26, V_RED_COEF=2.8, clamp=1000). Start point only — verify on the physical track and adjust.",
+    "_comment_error_sign": "Steering direction (AGV Kayaba): 1 = its MGS1600 reads the other way round; with -1 it steers away from the tape. If AUTO steers away from the tape, set -1.",
+    "ERROR_SIGN_FORWARD": 1,
     "KP": 1.15,
     "TD": 0.30,
     "N": 20,
@@ -116,7 +134,14 @@
     "CAN_NODE_ID": 6,
     "_comment_limits": "Reject |left_mm|>SENSOR_MAX_MM; clamp per-cycle jumps > SENSOR_MAX_STEP_MM",
     "SENSOR_MAX_MM": 100.0,
-    "SENSOR_MAX_STEP_MM": 40.0
+    "SENSOR_MAX_STEP_MM": 40.0,
+    "_comment_floor_spots": "Floor magnetic disturbances. A: left/right track more than TRACK_SPREAD_MM apart outside a fork area -> follow the track nearest the last reading (fork area = from a set_track tag / K-L key until the tracks are back together FORK_SETTLE_S, max FORK_ZONE_MAX_S). B (spot shifts the reading): put an RFID tag just before it with action {\"type\": \"sensor_hold\", \"distance_m\": 0.5} - the AGV crosses that distance with the steering held and the sensor ignored (max SENSOR_HOLD_MAX_M).",
+    "TRACK_LOCK_ENABLED": false,
+    "TRACK_SPREAD_MM": 15.0,
+    "FORK_SETTLE_S": 0.5,
+    "FORK_ZONE_MAX_S": 60.0,
+    "SENSOR_HOLD_MAX_M": 1.0,
+    "STRAIGHT_ZONE_MAX_M": 3.0
   },
 
   "rfid": {
@@ -125,8 +150,8 @@
   },
 
   "encoder": {
-    "_comment": "CANopen friction-wheel encoder for wheel-speed calibration. Multi-turn: TPDO1 maps 0x6004 (24-bit), wraps at TOTAL_RANGE not per-rev. WHEEL_DIAMETER_M is the encoder friction wheel contact diameter; v_ground = omega_enc * (WHEEL_DIAMETER_M/2).",
-    "ENABLED": 1,
+    "_comment": "CANopen friction-wheel encoder for wheel-speed calibration. Multi-turn: TPDO1 maps 0x6004 (24-bit), wraps at TOTAL_RANGE not per-rev. WHEEL_DIAMETER_M is the encoder friction wheel contact diameter; v_ground = omega_enc * (WHEEL_DIAMETER_M/2). OFF on AGV Kayaba (no calibration encoder fitted).",
+    "ENABLED": 0,
     "NODE_ID": 1,
     "BITRATE": 125000,
     "COUNTS_PER_REV": 4096,
@@ -144,10 +169,11 @@
   },
 
   "feedforward": {
+    "_comment_2026_10_27": "Run logs: the route's curves are about 3.5 m radius (was 1.5 m for the old stadium) and there are LEFT and RIGHT curves. A set_speed SLOW action can say \"corner\": \"left\" / \"right\" (and \"radius_m\"); true uses CURVE_DIRECTION / CURVE_RADIUS_M below; false = no feedforward.",
     "_comment": "Curvature feedforward for corners: output_ff = FF_SCALE*sign*0.5*base_rpm*(TRACK_WIDTH_M/CURVE_RADIUS_M), applied while speed_mode is a curve mode. Stadium is CCW => all left turns. FF_SCALE=0.5 halves the compensation (2026-05-30).",
     "ENABLED": 1,
     "TRACK_WIDTH_M": 0.46,
-    "CURVE_RADIUS_M": 1.5,
+    "CURVE_RADIUS_M": 3.5,
     "CURVE_DIRECTION": "left",
     "CURVE_SPEED_MODES": ["SLOW"],
     "FF_ALPHA": 0.15,
@@ -157,12 +183,12 @@
 
   "sequences": [
     {
-      "_comment": "Slow down zone — RFID-only trigger",
+      "_comment": "Slow down zone — RFID-only trigger. Tag 0014 is used before BOTH left and right curves (run logs 2026-10-27), so no curve feedforward here (\"corner\": false) — the PID steers the curve. For feedforward, give right-curve tags their own ID with \"corner\": \"right\" and left-curve tags \"corner\": \"left\".",
       "name": "speed_zone_slow",
       "category": "navigation",
       "trigger": { "type": "rfid", "rfid_tag": "0014" },
       "actions": [
-        { "type": "set_speed", "speed": "SLOW" }
+        { "type": "set_speed", "speed": "SLOW", "corner": false }
       ],
       "cooldown_s": 0.0,
       "requires_mode": "running"
@@ -174,6 +200,17 @@
       "trigger": { "type": "rfid", "rfid_tag": "0016" },
       "actions": [
         { "type": "set_speed", "speed": "HIGH" }
+      ],
+      "cooldown_s": 0.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "MEDIUM speed (0.5 m/s) — RFID-only trigger, e.g. after a curve. Put it on the straight, at least ~0.5 m after the end of the curve.",
+      "name": "speed_zone_medium",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "0015" },
+      "actions": [
+        { "type": "set_speed", "speed": "MEDIUM" }
       ],
       "cooldown_s": 0.0,
       "requires_mode": "running"
@@ -195,6 +232,7 @@
       "category": "navigation",
       "trigger": { "type": "rfid", "rfid_tag": "00AA", "requires_target": "point_1" },
       "actions": [
+        { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" }
       ],
       "cooldown_s": 5.0,
@@ -206,6 +244,7 @@
       "category": "navigation",
       "trigger": { "type": "rfid", "rfid_tag": "00AB", "requires_target": "point_2" },
       "actions": [
+        { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" }
       ],
       "cooldown_s": 5.0,
@@ -217,6 +256,7 @@
       "category": "navigation",
       "trigger": { "type": "rfid", "rfid_tag": "00AC", "requires_target": "point_3" },
       "actions": [
+        { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" }
       ],
       "cooldown_s": 5.0,
@@ -228,6 +268,7 @@
       "category": "navigation",
       "trigger": { "type": "rfid", "rfid_tag": "00AD", "requires_target": "point_4" },
       "actions": [
+        { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" }
       ],
       "cooldown_s": 5.0,
@@ -239,7 +280,333 @@
       "category": "navigation",
       "trigger": { "type": "rfid", "rfid_tag": "00AE", "requires_target": "point_5" },
       "actions": [
+        { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Fork ke titik 6 (CABANG 6). Tag placeholder: replace 00AF with the scanned tag.",
+      "name": "fork_to_point6",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00AF", "requires_target": "point_6" },
+      "actions": [
+        { "type": "set_speed", "speed": "SLOW", "corner": false },
+        { "type": "set_track", "side": "right" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Fork ke titik 7 (CABANG 7). Tag placeholder: replace 00B0 with the scanned tag.",
+      "name": "fork_to_point7",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00B0", "requires_target": "point_7" },
+      "actions": [
+        { "type": "set_speed", "speed": "SLOW", "corner": false },
+        { "type": "set_track", "side": "right" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Fork ke titik 8 (CABANG 8). Tag placeholder: replace 00B1 with the scanned tag.",
+      "name": "fork_to_point8",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00B1", "requires_target": "point_8" },
+      "actions": [
+        { "type": "set_speed", "speed": "SLOW", "corner": false },
+        { "type": "set_track", "side": "right" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Fork ke titik 9 (CABANG 9). Tag placeholder: replace 00B2 with the scanned tag.",
+      "name": "fork_to_point9",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00B2", "requires_target": "point_9" },
+      "actions": [
+        { "type": "set_speed", "speed": "SLOW", "corner": false },
+        { "type": "set_track", "side": "right" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Fork ke titik 10 (CABANG 10). Tag placeholder: replace 00B3 with the scanned tag.",
+      "name": "fork_to_point10",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00B3", "requires_target": "point_10" },
+      "actions": [
+        { "type": "set_speed", "speed": "SLOW", "corner": false },
+        { "type": "set_track", "side": "right" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Fork ke titik 11 (CABANG 11). Tag placeholder: replace 00B4 with the scanned tag.",
+      "name": "fork_to_point11",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00B4", "requires_target": "point_11" },
+      "actions": [
+        { "type": "set_speed", "speed": "SLOW", "corner": false },
+        { "type": "set_track", "side": "right" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "MEDIUM speed + follow LEFT track on branch 1 — only when CABANG 1 is selected (placed on that branch after the fork). Tag placeholder: replace 00C1 with the scanned tag.",
+      "name": "branch_medium_point1",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C1", "requires_target": "point_1" },
+      "actions": [
+        { "type": "set_speed", "speed": "MEDIUM" },
+        { "type": "set_track", "side": "left" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "MEDIUM speed + follow LEFT track on branch 2 — only when CABANG 2 is selected (placed on that branch after the fork). Tag placeholder: replace 00C2 with the scanned tag.",
+      "name": "branch_medium_point2",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C2", "requires_target": "point_2" },
+      "actions": [
+        { "type": "set_speed", "speed": "MEDIUM" },
+        { "type": "set_track", "side": "left" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "MEDIUM speed + follow LEFT track on branch 3 — only when CABANG 3 is selected (placed on that branch after the fork). Tag placeholder: replace 00C3 with the scanned tag.",
+      "name": "branch_medium_point3",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C3", "requires_target": "point_3" },
+      "actions": [
+        { "type": "set_speed", "speed": "MEDIUM" },
+        { "type": "set_track", "side": "left" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "MEDIUM speed + follow LEFT track on branch 4 — only when CABANG 4 is selected (placed on that branch after the fork). Tag placeholder: replace 00C4 with the scanned tag.",
+      "name": "branch_medium_point4",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C4", "requires_target": "point_4" },
+      "actions": [
+        { "type": "set_speed", "speed": "MEDIUM" },
+        { "type": "set_track", "side": "left" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "MEDIUM speed + follow LEFT track on branch 5 — only when CABANG 5 is selected (placed on that branch after the fork). Tag placeholder: replace 00C5 with the scanned tag.",
+      "name": "branch_medium_point5",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C5", "requires_target": "point_5" },
+      "actions": [
+        { "type": "set_speed", "speed": "MEDIUM" },
+        { "type": "set_track", "side": "left" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "MEDIUM speed + follow LEFT track on branch 6 — only when CABANG 6 is selected (placed on that branch after the fork). Tag placeholder: replace 00C6 with the scanned tag.",
+      "name": "branch_medium_point6",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C6", "requires_target": "point_6" },
+      "actions": [
+        { "type": "set_speed", "speed": "MEDIUM" },
+        { "type": "set_track", "side": "left" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "MEDIUM speed + follow LEFT track on branch 7 — only when CABANG 7 is selected (placed on that branch after the fork). Tag placeholder: replace 00C7 with the scanned tag.",
+      "name": "branch_medium_point7",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C7", "requires_target": "point_7" },
+      "actions": [
+        { "type": "set_speed", "speed": "MEDIUM" },
+        { "type": "set_track", "side": "left" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "MEDIUM speed + follow LEFT track on branch 8 — only when CABANG 8 is selected (placed on that branch after the fork). Tag placeholder: replace 00C8 with the scanned tag.",
+      "name": "branch_medium_point8",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C8", "requires_target": "point_8" },
+      "actions": [
+        { "type": "set_speed", "speed": "MEDIUM" },
+        { "type": "set_track", "side": "left" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "MEDIUM speed + follow LEFT track on branch 9 — only when CABANG 9 is selected (placed on that branch after the fork). Tag placeholder: replace 00C9 with the scanned tag.",
+      "name": "branch_medium_point9",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C9", "requires_target": "point_9" },
+      "actions": [
+        { "type": "set_speed", "speed": "MEDIUM" },
+        { "type": "set_track", "side": "left" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "MEDIUM speed + follow LEFT track on branch 10 — only when CABANG 10 is selected (placed on that branch after the fork). Tag placeholder: replace 00CA with the scanned tag.",
+      "name": "branch_medium_point10",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00CA", "requires_target": "point_10" },
+      "actions": [
+        { "type": "set_speed", "speed": "MEDIUM" },
+        { "type": "set_track", "side": "left" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "MEDIUM speed + follow LEFT track on branch 11 — only when CABANG 11 is selected (placed on that branch after the fork). Tag placeholder: replace 00CB with the scanned tag.",
+      "name": "branch_medium_point11",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00CB", "requires_target": "point_11" },
+      "actions": [
+        { "type": "set_speed", "speed": "MEDIUM" },
+        { "type": "set_track", "side": "left" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Same tag 00C1 when CABANG 1 is NOT the selected branch (another branch, or none selected): HIGH speed only, track unchanged. unless_target = runs for every target except this one.",
+      "name": "branch_high_point1",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C1", "unless_target": "point_1" },
+      "actions": [
+        { "type": "set_speed", "speed": "HIGH" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Same tag 00C2 when CABANG 2 is NOT the selected branch (another branch, or none selected): HIGH speed only, track unchanged. unless_target = runs for every target except this one.",
+      "name": "branch_high_point2",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C2", "unless_target": "point_2" },
+      "actions": [
+        { "type": "set_speed", "speed": "HIGH" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Same tag 00C3 when CABANG 3 is NOT the selected branch (another branch, or none selected): HIGH speed only, track unchanged. unless_target = runs for every target except this one.",
+      "name": "branch_high_point3",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C3", "unless_target": "point_3" },
+      "actions": [
+        { "type": "set_speed", "speed": "HIGH" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Same tag 00C4 when CABANG 4 is NOT the selected branch (another branch, or none selected): HIGH speed only, track unchanged. unless_target = runs for every target except this one.",
+      "name": "branch_high_point4",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C4", "unless_target": "point_4" },
+      "actions": [
+        { "type": "set_speed", "speed": "HIGH" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Same tag 00C5 when CABANG 5 is NOT the selected branch (another branch, or none selected): HIGH speed only, track unchanged. unless_target = runs for every target except this one.",
+      "name": "branch_high_point5",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C5", "unless_target": "point_5" },
+      "actions": [
+        { "type": "set_speed", "speed": "HIGH" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Same tag 00C6 when CABANG 6 is NOT the selected branch (another branch, or none selected): HIGH speed only, track unchanged. unless_target = runs for every target except this one.",
+      "name": "branch_high_point6",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C6", "unless_target": "point_6" },
+      "actions": [
+        { "type": "set_speed", "speed": "HIGH" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Same tag 00C7 when CABANG 7 is NOT the selected branch (another branch, or none selected): HIGH speed only, track unchanged. unless_target = runs for every target except this one.",
+      "name": "branch_high_point7",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C7", "unless_target": "point_7" },
+      "actions": [
+        { "type": "set_speed", "speed": "HIGH" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Same tag 00C8 when CABANG 8 is NOT the selected branch (another branch, or none selected): HIGH speed only, track unchanged. unless_target = runs for every target except this one.",
+      "name": "branch_high_point8",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C8", "unless_target": "point_8" },
+      "actions": [
+        { "type": "set_speed", "speed": "HIGH" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Same tag 00C9 when CABANG 9 is NOT the selected branch (another branch, or none selected): HIGH speed only, track unchanged. unless_target = runs for every target except this one.",
+      "name": "branch_high_point9",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00C9", "unless_target": "point_9" },
+      "actions": [
+        { "type": "set_speed", "speed": "HIGH" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Same tag 00CA when CABANG 10 is NOT the selected branch (another branch, or none selected): HIGH speed only, track unchanged. unless_target = runs for every target except this one.",
+      "name": "branch_high_point10",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00CA", "unless_target": "point_10" },
+      "actions": [
+        { "type": "set_speed", "speed": "HIGH" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Same tag 00CB when CABANG 11 is NOT the selected branch (another branch, or none selected): HIGH speed only, track unchanged. unless_target = runs for every target except this one.",
+      "name": "branch_high_point11",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00CB", "unless_target": "point_11" },
+      "actions": [
+        { "type": "set_speed", "speed": "HIGH" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -261,9 +628,87 @@
       "category": "navigation",
       "trigger": { "type": "rfid", "rfid_tag": "00BA" },
       "actions": [
+        { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" }
       ],
       "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Floor-spot zone START (placeholder tag 00D1 - replace with the real tag). From here the AGV drives straight WITHOUT the magnetic sensor (keeps the steering it had over the last ~1 s) until the straight_end tag; max STRAIGHT_ZONE_MAX_M (can_sensor) if the END tag is missed. Put it on a STRAIGHT, at least 1 m after a curve. Add {\"type\": \"set_speed\", \"speed\": \"SLOW\", \"corner\": false} before it to cross slowly.",
+      "name": "straight_zone_start",
+      "category": "navigation",
+      "trigger": {"type": "rfid", "rfid_tag": "00D1"},
+      "actions": [{"type": "straight_start"}],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Floor-spot zone END (placeholder tag 00D2 - replace with the real tag): magnetic sensor back on.",
+      "name": "straight_zone_end",
+      "category": "navigation",
+      "trigger": {"type": "rfid", "rfid_tag": "00D2"},
+      "actions": [{"type": "straight_end"}],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Add-on to the RFID tags: MGS1600 LEFT and RIGHT marker seen AT THE SAME TIME (opposite-polarity tape on both sides of the track) -> HIGH to MEDIUM. Only acts when the AGV is at HIGH (requires_speed); at any other speed, and with one marker alone, nothing happens. Fires once per marker pair (cooldown 3 s; the sensor reports markers every frame while they are under it). Not while a trolley-station approach is armed.",
+      "name": "marker_both_medium",
+      "category": "navigation",
+      "trigger": { "type": "marker", "marker_side": "both" },
+      "actions": [
+        { "type": "set_speed", "speed": "MEDIUM" }
+      ],
+      "cooldown_s": 3.0,
+      "requires_mode": "running",
+      "requires_speed": ["HIGH"]
+    },
+    {
+      "_comment": "Add-on to the RFID tags: MGS1600 LEFT marker alone (right marker off) seen without a break for hold_s (0.5 s) -> MEDIUM to HIGH. Only acts at MEDIUM (requires_speed). At 0.5 m/s, 0.5 s = 0.25 m, so lay the left marker longer than ~0.4 m. Once per marker (cooldown 3 s). Not while a trolley-station approach is armed.",
+      "name": "marker_left_high",
+      "category": "navigation",
+      "trigger": { "type": "marker", "marker_side": "left_only", "hold_s": 0.5 },
+      "actions": [
+        { "type": "set_speed", "speed": "HIGH" }
+      ],
+      "cooldown_s": 3.0,
+      "requires_mode": "running",
+      "requires_speed": ["MEDIUM"]
+    },
+    {
+      "_comment": "Add-on to the RFID tags: MGS1600 RIGHT marker alone (left marker off) seen without a break for 0.5 s (hold_s) -> MEDIUM to SLOW. Only acts at MEDIUM (requires_speed). No corner feedforward (corner false). At 0.5 m/s, 0.5 s = 0.25 m, so lay the right marker longer than ~0.4 m. Once per marker (cooldown 3 s). Not while a trolley-station approach is armed.",
+      "name": "marker_right_slow",
+      "category": "navigation",
+      "trigger": { "type": "marker", "marker_side": "right_only", "hold_s": 0.5 },
+      "actions": [
+        { "type": "set_speed", "speed": "SLOW", "corner": false }
+      ],
+      "cooldown_s": 3.0,
+      "requires_mode": "running",
+      "requires_speed": ["MEDIUM"]
+    },
+    {
+      "_comment": "HOMEPOST by marker (same as tag 0000): LEFT and RIGHT marker together, seen without a break for 0.5 s, while at SLOW -> brake and end AUTO (back to ARMED, run log saved); START / G starts the next trip. At HIGH the pair still means HIGH -> MEDIUM (marker_both_medium). Ignored in the first 5 s after START (the AGV may start on the markers). At 0.18 m/s, 0.5 s = 0.09 m, so lay the pair longer than ~0.15 m.",
+      "name": "homepost_marker",
+      "category": "sequence",
+      "trigger": { "type": "marker", "marker_side": "both", "hold_s": 0.5 },
+      "actions": [
+        { "type": "end_run", "ignore_first_s": 5.0 }
+      ],
+      "cooldown_s": 10.0,
+      "requires_mode": "running",
+      "requires_speed": ["SLOW"]
+    },
+    {
+      "_comment": "HOMEPOST (tag 0000): brake and end AUTO there (back to ARMED, run log saved); START / G starts the next trip. Ignored for the first 5 s after START (the AGV may start on this tag). Put a SLOW tag (e.g. 0014) before it so it arrives slowly.",
+      "name": "homepost_stop",
+      "category": "sequence",
+      "trigger": { "type": "rfid", "rfid_tag": "0000" },
+      "actions": [
+        { "type": "end_run", "ignore_first_s": 5.0 }
+      ],
+      "cooldown_s": 10.0,
       "requires_mode": "running"
     },
     {
@@ -289,13 +734,14 @@
         "approach_speed": "APPROACH"
       },
       "actions": [
-        { "type": "set_speed",        "speed": "APPROACH" },
-        { "type": "wait_marker",      "side": "prox", "timeout": 45.0 },
-        { "type": "stop_agv" },
-        { "type": "wait_seconds",     "duration": 1.0 },
-        { "type": "plc_request",      "seq_num": 0, "pulse_duration": 1.0 },
-        { "type": "wait_plc_complete","seq_num": 0, "clear_timeout": 10.0 },
-        { "type": "resume",           "speed": "SLOW" }
+        {"type": "set_speed", "speed": "APPROACH"},
+        {"type": "wait_marker", "side": "prox", "timeout": 45.0},
+        {"type": "stop_agv"},
+        {"type": "wait_seconds", "duration": 1.0},
+        {"type": "wait_in_position", "tolerance_mm": 15, "settle_s": 0.5, "timeout": 5.0, "require_prox": false},
+        {"type": "plc_request", "seq_num": 0, "pulse_duration": 1.0},
+        {"type": "wait_plc_complete", "seq_num": 0, "clear_timeout": 10.0},
+        {"type": "resume", "speed": "SLOW"}
       ],
       "cooldown_s": 10.0,
       "requires_mode": "running"
@@ -310,14 +756,15 @@
         "approach_timeout": 30.0
       },
       "actions": [
-        { "type": "set_speed",        "speed": "APPROACH" },
-        { "type": "wait_marker",      "side": "prox", "timeout": 30.0 },
-        { "type": "stop_agv" },
-        { "type": "wait_seconds",     "duration": 1.0 },
-        { "type": "plc_request",      "seq_num": 1, "pulse_duration": 1.0 },
-        { "type": "wait_plc_complete","seq_num": 1, "clear_timeout": 5.0, "done_timeout": 60.0 },
-        { "type": "wait_seconds",     "duration": 1.0 },
-        { "type": "resume",           "speed": "SLOW" }
+        {"type": "set_speed", "speed": "APPROACH"},
+        {"type": "wait_marker", "side": "prox", "timeout": 30.0},
+        {"type": "stop_agv"},
+        {"type": "wait_seconds", "duration": 1.0},
+        {"type": "wait_in_position", "tolerance_mm": 15, "settle_s": 0.5, "timeout": 5.0, "require_prox": false},
+        {"type": "plc_request", "seq_num": 1, "pulse_duration": 1.0},
+        {"type": "wait_plc_complete", "seq_num": 1, "clear_timeout": 5.0, "done_timeout": 60.0},
+        {"type": "wait_seconds", "duration": 1.0},
+        {"type": "resume", "speed": "SLOW"}
       ],
       "cooldown_s": 10.0,
       "requires_mode": "running"
@@ -332,12 +779,13 @@
         "approach_timeout": 15.0
       },
       "actions": [
-        { "type": "set_speed",        "speed": "SLOW" },
-        { "type": "wait_marker",      "side": "prox", "timeout": 30.0 },
-        { "type": "stop_agv" },
-        { "type": "plc_request",      "seq_num": 2, "pulse_duration": 1.0 },
-        { "type": "wait_plc_complete","seq_num": 2, "clear_timeout": 5.0, "done_timeout": 30.0 },
-        { "type": "resume",           "speed": "SLOW" }
+        {"type": "set_speed", "speed": "SLOW"},
+        {"type": "wait_marker", "side": "prox", "timeout": 30.0},
+        {"type": "stop_agv"},
+        {"type": "wait_in_position", "tolerance_mm": 15, "settle_s": 0.5, "timeout": 5.0, "require_prox": false},
+        {"type": "plc_request", "seq_num": 2, "pulse_duration": 1.0},
+        {"type": "wait_plc_complete", "seq_num": 2, "clear_timeout": 5.0, "done_timeout": 30.0},
+        {"type": "resume", "speed": "SLOW"}
       ],
       "cooldown_s": 10.0,
       "requires_mode": "running"

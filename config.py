@@ -188,6 +188,10 @@ V_RED_COEF_APPROACH   = _params["pid_tuning"].get("V_RED_COEF_APPROACH", 0)
 V_RED_COEF_MEDIUM     = _params["pid_tuning"].get("V_RED_COEF_MEDIUM", V_RED_COEF)
 V_RED_COEF_MAX        = _params["pid_tuning"].get("V_RED_COEF_MAX", V_RED_COEF)
 OUTPUT_CLAMP_RPM = _params["pid_tuning"]["OUTPUT_CLAMP_RPM"]
+# Steering direction for forward AUTO and auto-tune: e = ERROR_SIGN_FORWARD * pv.
+# -1 = AGV1 KIM2A (default). +1 for an AGV whose MGS1600 reads the other way
+# round (AGV Kayaba hardware: with -1 it steers AWAY from the tape).
+ERROR_SIGN_FORWARD = float(_params["pid_tuning"].get("ERROR_SIGN_FORWARD", -1.0))
 # Asymmetric APPROACH clamp (magnitudes, rpm). The station approach is guided by a
 # one-sided physical bar on the AGV's right, so steering INTO the bar is held tight
 # (the bar absorbs that correction mechanically) while steering off the bar keeps
@@ -370,6 +374,8 @@ def _validate():
     check(RPM_PER_VOLT_LEFT  != 0, f"RPM_PER_VOLT_LEFT must be != 0 (got {RPM_PER_VOLT_LEFT})")
     check(RPM_PER_VOLT_RIGHT != 0, f"RPM_PER_VOLT_RIGHT must be != 0 (got {RPM_PER_VOLT_RIGHT})")
     check(OUTPUT_CLAMP_RPM > 0, f"OUTPUT_CLAMP_RPM must be > 0 (got {OUTPUT_CLAMP_RPM})")
+    check(ERROR_SIGN_FORWARD in (-1.0, 1.0),
+          f"pid_tuning.ERROR_SIGN_FORWARD must be -1 or 1 (got {ERROR_SIGN_FORWARD})")
     check(OUTPUT_CLAMP_INTO_BAR_APPROACH > 0, f"OUTPUT_CLAMP_INTO_BAR_APPROACH must be > 0 (got {OUTPUT_CLAMP_INTO_BAR_APPROACH})")
     check(OUTPUT_CLAMP_AWAY_APPROACH     > 0, f"OUTPUT_CLAMP_AWAY_APPROACH must be > 0 (got {OUTPUT_CLAMP_AWAY_APPROACH})")
     check(N      > 0, f"N must be > 0 (got {N})")

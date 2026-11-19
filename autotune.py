@@ -63,7 +63,7 @@ MODE_INFO = {
     "APPROACH": ("AUTO_TARGET_APPROACH_SPEED", ("KP_APPROACH", "TD_APPROACH",
                                                 "N_APPROACH", "V_RED_COEF_APPROACH")),
 }
-ERROR_SIGN = -1.0          # forward: e = -pv, same as modes.auto_mode
+ERROR_SIGN = config.ERROR_SIGN_FORWARD   # forward: same sign as modes.auto_mode
 
 DEFAULTS = {"relay_rpm": 20.0, "hyst_mm": 1.5, "err_limit_mm": 50.0,
             "max_s": 30.0, "cycles": 4}
