@@ -46,6 +46,25 @@
     "LIGHT_MODE": "running"
   },
 
+  "lidar": {
+    "_comment": "Lidar safety, ONLY while AUTO is driving forward (RUNNING). Wiring: lidar Out1 -> DI12 = lidar on / ready, Out4 -> DI13 = OUTER field, Out3 -> DI14 = MIDDLE field, Out2 -> DI15 = INNER field; lidar In1 <- DO8, In2 <- DO9 = field-set (area) select. NO outputs (NORMALLY_CLOSED false): field DI ON = object. Note NO: a broken field wire reads as clear. DI_READY OFF while driving = lidar fault/off -> stop (also at stations). OUTER -> OUTER_PERCENT of the current speed, MIDDLE -> MIDDLE_PERCENT, slowing at DECEL_RATE. INNER -> brake; drives on RESUME_DELAY_S after it clears. ENABLED false = lidar ignored (also switchable live on PARAMS -> LIDAR SAFETY, until restart).",
+    "ENABLED": true,
+    "NORMALLY_CLOSED": false,
+    "DI_READY": 12,
+    "DI_OUTER": 13,
+    "DI_MIDDLE": 14,
+    "DI_INNER": 15,
+    "OUTER_PERCENT": 60,
+    "MIDDLE_PERCENT": 30,
+    "DECEL_RATE": 0.3,
+    "RESUME_DELAY_S": 2.0,
+    "_comment_area": "DO_AREA = [In1, In2] outputs. DEFAULT_AREA = pattern at start / reset (both off = area set 0). Change it on an RFID tag with the action {\"type\": \"set_lidar_area\", \"area\": [true, false]} - areas per tag still to be decided.",
+    "DO_AREA": [8, 9],
+    "DEFAULT_AREA": [false, false],
+    "_comment_station": "IGNORE_AT_STATIONS true = the lidar FIELDS are ignored while a trolley station (00CC / 0078 / 00CD) is armed or docking, so the trolley itself does not stop the AGV. The READY check still works. Set false once a station area (set_lidar_area) is in place.",
+    "IGNORE_AT_STATIONS": true
+  },
+
   "motor_channels": {
     "left":  { "do_fwd": 0, "do_rev": 1, "do_brake": 2, "do_alarm": 888, "ao_speed": 0 },
     "right": { "do_fwd": 3, "do_rev": 4, "do_brake": 5, "do_alarm": 888, "ao_speed": 1 }

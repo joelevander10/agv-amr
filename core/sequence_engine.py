@@ -81,6 +81,7 @@ class SequenceEngine:
             "wait_marker":       self._act_wait_marker,
             "stop_agv":          self._act_stop_agv,
             "end_run":           self._act_end_run,
+            "set_lidar_area":    self._act_set_lidar_area,
             "resume":            self._act_resume,
             "sequence_stop":     self._act_sequence_stop,
             "wait_seconds":      self._act_wait_seconds,
@@ -471,6 +472,26 @@ class SequenceEngine:
         # the tag the AGV starts on does not stop it again.
         self._state.end_run_request = float(p.get("ignore_first_s", 5.0))
         logger.info("[SEQ] End of run (homepost) — braking, back to ARMED")
+
+    async def _act_set_lidar_area(self, p: dict):
+        """Select the lidar field set: {"area": [In1, In2]} drives
+        lidar.DO_AREA (DO8 / DO9 on agv1). Stays until the next
+        set_lidar_area or a reset (back to lidar.DEFAULT_AREA)."""
+        area = p.get("area")
+        if not (isinstance(area, (list, tuple)) and len(area) == 2):
+            logger.warning("[SEQ] set_lidar_area: 'area' must be [bool, bool] — ignored")
+            return
+        self._state.lidar_area = [bool(area[0]), bool(area[1])]
+        logger.info("[SEQ] Lidar area → In1=%s In2=%s", *self._state.lidar_area)
+
+    @property
+    def station_busy(self):
+        """True while a trolley station is armed (rfid_then_marker approach)
+        or its sequence is running (docking, PLC, resume)."""
+        if self._state.pending_sequence:
+            return True
+        seq = self._current_seq if self._active_sequence else None
+        return bool(seq and seq.get("trigger", {}).get("type") == "rfid_then_marker")
 
     async def _act_resume(self, p: dict):
         self._state.sequence_stop = False

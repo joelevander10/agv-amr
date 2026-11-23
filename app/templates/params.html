@@ -331,6 +331,12 @@
       <span class="toggle-knob"></span>
     </button>
   </div>
+  <div class="setting-row">
+    <span class="setting-name">LIDAR SAFETY <span class="dep-note">(until restart; profile lidar.ENABLED)</span></span>
+    <button class="toggle" id="toggle-LIDAR_ENABLED" data-flag="LIDAR_ENABLED">
+      <span class="toggle-knob"></span>
+    </button>
+  </div>
   <div id="settings-msg" class="info">—</div>
 </div>
 
@@ -442,6 +448,7 @@ function loadParams() {
       setToggle('NAV_ENABLED',  data['Features']['RFID Navigation']);
       setToggle('SEQ_ENABLED',  data['Features']['RFID Sequence']);
       setToggle('SLMP_ENABLED', data['Features']['SLMP Enabled']);
+      setToggle('LIDAR_ENABLED', data['Features']['Lidar']);
       applyDeps();
     }
     document.getElementById('ts').textContent = new Date().toLocaleTimeString();
@@ -483,10 +490,11 @@ function applyResponse(d) {
   setToggle('NAV_ENABLED',  d.NAV_ENABLED);
   setToggle('SEQ_ENABLED',  d.SEQ_ENABLED);
   setToggle('SLMP_ENABLED', d.SLMP_ENABLED);
+  if ('LIDAR_ENABLED' in d) setToggle('LIDAR_ENABLED', d.LIDAR_ENABLED);
   applyDeps();
 }
 
-['CAN_ENABLED', 'NAV_ENABLED', 'SEQ_ENABLED', 'SLMP_ENABLED'].forEach(flag => {
+['CAN_ENABLED', 'NAV_ENABLED', 'SEQ_ENABLED', 'SLMP_ENABLED', 'LIDAR_ENABLED'].forEach(flag => {
   document.getElementById('toggle-' + flag).addEventListener('click', () => {
     if (_card.classList.contains('locked')) return;
     const btn = document.getElementById('toggle-' + flag);

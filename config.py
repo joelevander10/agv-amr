@@ -91,6 +91,32 @@ HORN_MODE      = str(_params["io_mapping"].get("HORN_MODE", "running")).lower()
 DO_LIGHT       = _params["io_mapping"].get("DO_LIGHT", -1)
 LIGHT_MODE     = str(_params["io_mapping"].get("LIGHT_MODE", "running")).lower()
 
+# ── Lidar safety (AUTO forward driving only) ──────────────────────────────────
+# Lidar outputs read as DI (as seen after DI_FLIPPED), -1 = not wired:
+#   DI_READY  lidar on / OK (ON = OK). OFF while driving -> stop (lidar fault).
+#   DI_INNER  -> stop; drives on RESUME_DELAY_S after it clears.
+#   DI_MIDDLE -> MIDDLE_PERCENT of the current speed mode's speed.
+#   DI_OUTER  -> OUTER_PERCENT of it. Slow-downs use DECEL_RATE.
+# NORMALLY_CLOSED false = NO: field output ON = object (true = NC: OFF = object).
+# DO_AREA: the two lidar inputs (In1 / In2) selecting the field set; pattern
+# from the "set_lidar_area" sequence action, DEFAULT_AREA at start / reset.
+# IGNORE_AT_STATIONS: fields ignored during a trolley-station approach /
+# docking (rfid_then_marker armed or running) so the trolley does not stop it.
+_lidar = _params.get("lidar", {})
+LIDAR_ENABLED         = bool(_lidar.get("ENABLED", False))
+LIDAR_NORMALLY_CLOSED = bool(_lidar.get("NORMALLY_CLOSED", False))
+LIDAR_DI_READY        = _lidar.get("DI_READY",  -1)
+LIDAR_DI_OUTER        = _lidar.get("DI_OUTER",  -1)
+LIDAR_DI_MIDDLE       = _lidar.get("DI_MIDDLE", -1)
+LIDAR_DI_INNER        = _lidar.get("DI_INNER",  -1)
+LIDAR_OUTER_PERCENT   = float(_lidar.get("OUTER_PERCENT",  60.0))
+LIDAR_MIDDLE_PERCENT  = float(_lidar.get("MIDDLE_PERCENT", 30.0))
+LIDAR_DECEL_RATE      = float(_lidar.get("DECEL_RATE", _params["speeds"]["DECEL_RATE"]))
+LIDAR_RESUME_DELAY_S  = float(_lidar.get("RESUME_DELAY_S", 2.0))
+LIDAR_DO_AREA         = list(_lidar.get("DO_AREA", [-1, -1]))
+LIDAR_DEFAULT_AREA    = [bool(v) for v in _lidar.get("DEFAULT_AREA", [False, False])]
+LIDAR_IGNORE_AT_STATIONS = bool(_lidar.get("IGNORE_AT_STATIONS", True))
+
 # ── Motor Channels (parameterized — avoids hardcoded DO 0-5 in motion.py) ────
 # Falls back to the hardcoded mapping if the profile doesn't have this section
 # (backwards-compat with old parameters.json).
@@ -429,6 +455,19 @@ def _validate():
         check(0 < CAL_V_MAX <= _MAX_SPEED_MPS,
               f"calibration V_MAX must be in (0, {_MAX_SPEED_MPS}] (got {CAL_V_MAX})")
         check(CAL_DWELL_S > 0, f"calibration DWELL_S must be > 0 (got {CAL_DWELL_S})")
+
+    if LIDAR_ENABLED:
+        for name, idx in [("lidar DI_READY", LIDAR_DI_READY), ("lidar DI_OUTER", LIDAR_DI_OUTER),
+                          ("lidar DI_MIDDLE", LIDAR_DI_MIDDLE), ("lidar DI_INNER", LIDAR_DI_INNER)]:
+            check(-1 <= idx < NUM_DI, f"{name} must be -1 or in [0, {NUM_DI}) (got {idx})")
+        check(0 < LIDAR_OUTER_PERCENT <= 100 and 0 < LIDAR_MIDDLE_PERCENT <= 100,
+              "lidar OUTER_PERCENT / MIDDLE_PERCENT must be in (0, 100]")
+        check(LIDAR_DECEL_RATE > 0, f"lidar DECEL_RATE must be > 0 (got {LIDAR_DECEL_RATE})")
+        check(LIDAR_RESUME_DELAY_S >= 0, "lidar RESUME_DELAY_S must be >= 0")
+    check(len(LIDAR_DO_AREA) == 2 and len(LIDAR_DEFAULT_AREA) == 2,
+          "lidar DO_AREA and DEFAULT_AREA must each have 2 entries")
+    for idx in LIDAR_DO_AREA:
+        check(-1 <= idx < NUM_DO, f"lidar DO_AREA channel must be -1 or in [0, {NUM_DO}) (got {idx})")
 
     if errors:
         raise ConfigError(

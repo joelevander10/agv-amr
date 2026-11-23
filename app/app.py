@@ -50,6 +50,15 @@ def _build_di_names():
         config.DI_LEFT:        "LEFT",
         config.DI_RIGHT:       "RIGHT",
     }
+    _nc = " NC" if config.LIDAR_NORMALLY_CLOSED else ""
+    for _idx, _lbl in ((config.LIDAR_DI_READY,  "LIDAR READY"),
+                       (config.LIDAR_DI_OUTER,  f"LIDAR OUTER{_nc} ({config.LIDAR_OUTER_PERCENT:g}%)"),
+                       (config.LIDAR_DI_MIDDLE, f"LIDAR MIDDLE{_nc} ({config.LIDAR_MIDDLE_PERCENT:g}%)"),
+                       (config.LIDAR_DI_INNER,  f"LIDAR INNER{_nc} (STOP)")):
+        if _idx >= 0:
+            mapping[_idx] = _lbl
+    if config.DI_PROX >= 0:
+        mapping.setdefault(config.DI_PROX, "STATION PROX")
     for idx, label in mapping.items():
         if 0 <= idx < config.NUM_DI:
             names[idx] = label
@@ -71,6 +80,9 @@ def _build_do_names():
         do_map[config.DO_HORN] = "HORN"
     if config.DO_LIGHT >= 0:
         do_map[config.DO_LIGHT] = "LIGHT" 
+    for _k, _ch in enumerate(config.LIDAR_DO_AREA):
+        if _ch >= 0:
+            do_map[_ch] = f"LIDAR AREA IN{_k + 1}"
     for idx, label in do_map.items():
         if 0 <= idx < config.NUM_DO:
             names[idx] = label
@@ -112,6 +124,10 @@ def _build_state_snapshot():
         "rotate_status":        dict(s.rotate_status or {}),
         "track_noise":          dict(s.track_noise or {}),
         "sensor_hold_active":   s.sensor_hold_active,
+        "lidar_enabled":        config.LIDAR_ENABLED,
+        "lidar_zone":           s.lidar_zone,
+        "lidar_ignored":        s.lidar_ignored,
+        "lidar_area":           list(s.lidar_area),
     }
 
     # ── What the AGV is writing to the PLC right now ──────────────────────────
@@ -611,6 +627,7 @@ def api_params():
             "RFID Navigation":    config.NAV_ENABLED,
             "RFID Sequence":      config.SEQ_ENABLED,
             "SLMP Enabled":       config.SLMP_ENABLED,
+            "Lidar":              config.LIDAR_ENABLED,
         },
         "Hardware": {
             "V Range":            config.V_RANGE,
@@ -637,13 +654,23 @@ def api_set_features():
         return jsonify({"error": "driver manager unavailable"}), 503
 
     data    = request.get_json(silent=True) or {}
-    allowed = {"CAN_ENABLED", "NAV_ENABLED", "SEQ_ENABLED", "SLMP_ENABLED"}
+    allowed = {"CAN_ENABLED", "NAV_ENABLED", "SEQ_ENABLED", "SLMP_ENABLED", "LIDAR_ENABLED"}
     updates = {k: v for k, v in data.items() if k in allowed}
     if not updates:
         return jsonify({"error": "no valid feature flags provided"}), 400
     for k, v in updates.items():
         if not isinstance(v, bool):
             return jsonify({"error": f"{k} must be true or false"}), 400
+
+    # Lidar is a plain flag read live by auto_mode (no driver to start/stop).
+    # Live only — back to the profile's lidar.ENABLED on restart.
+    if "LIDAR_ENABLED" in updates:
+        config.LIDAR_ENABLED = bool(updates.pop("LIDAR_ENABLED"))
+        _state.lidar_zone = None
+        if config.LIDAR_ENABLED:
+            logger.info("[HMI] Lidar safety ENABLED")
+        else:
+            logger.warning("[HMI] Lidar safety DISABLED from the web (until restart)")
 
     # The manager enforces the NAV -> SEQ -> SLMP hierarchy: disabling a parent
     # cascades to children; enabling a child whose parent is off is rejected.
@@ -662,6 +689,7 @@ def api_set_features():
         "NAV_ENABLED":  config.NAV_ENABLED,
         "SEQ_ENABLED":  config.SEQ_ENABLED,
         "SLMP_ENABLED": config.SLMP_ENABLED,
+        "LIDAR_ENABLED": config.LIDAR_ENABLED,
     })
 
 

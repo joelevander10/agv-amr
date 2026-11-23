@@ -599,6 +599,10 @@
       <span class="drive-label">TRACK</span>
       <span class="drive-value" id="track-follow-display">—</span>
     </div>
+    <div class="drive-field">
+      <span class="drive-label">LIDAR</span>
+      <span class="drive-value" id="lidar-display">—</span>
+    </div>
   </div>
 </div>
 
@@ -857,6 +861,22 @@ function fetchState() {
       trackEl.textContent = trackTxt;
       trackEl.style.color = (agv.sensor_hold_active || tn.locked) ? '#a00000'
                           : track === 'right' ? '#a05000' : '#000080';
+
+      // Lidar safety: OFF / CLEAR / OUTER / MIDDLE / INNER STOP / NOT READY
+      const lidarEl = document.getElementById('lidar-display');
+      if (lidarEl) {
+        const z = agv.lidar_zone;
+        let lt = !agv.lidar_enabled ? 'OFF'
+               : z === 'fault'  ? 'NOT READY'
+               : z === 'inner'  ? 'INNER · STOP'
+               : z === 'middle' ? 'MIDDLE · SLOW'
+               : z === 'outer'  ? 'OUTER · SLOW'
+               : agv.lidar_ignored ? 'STATION (IGNORED)' : 'CLEAR';
+        lidarEl.textContent = lt;
+        lidarEl.style.color = !agv.lidar_enabled ? '#808080'
+                            : (z === 'fault' || z === 'inner') ? '#a00000'
+                            : z ? '#a05000' : '#000080';
+      }
 
       // Operator-selected fork destination (HMI at homepost)
       const forkTargetEl = document.getElementById('fork-target-display');

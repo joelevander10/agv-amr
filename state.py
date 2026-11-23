@@ -143,6 +143,12 @@ class AMRState:
         # This bounds memory and prevents replay of stale commands after a
         # comms reconnect (a FIFO queue would replay the backlog).
         self.ao_setpoints = {}            # {channel_no: voltage}
+        # Lidar: what it sees now ("fault"|"inner"|"middle"|"outer"|None),
+        # whether its fields are being ignored (station), and the In1/In2
+        # field-set pattern driven on lidar.DO_AREA.
+        self.lidar_zone    = None
+        self.lidar_ignored = False
+        self.lidar_area    = [False, False]
         self.do_setpoints = {}            # {channel_no: bool}
         self.ao_dirty     = asyncio.Event()
         self.do_dirty     = asyncio.Event()

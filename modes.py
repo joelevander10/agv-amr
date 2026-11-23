@@ -23,6 +23,35 @@ logger = logging.getLogger(__name__)
 MARKER_GAP_S = 0.5      # a marker missing for less than this still counts as held (few lost ~10 Hz frames)
 
 
+def _lidar_zone(state, ignore_fields=False):
+    """What the lidar asks for right now: "fault" (ready output off), "inner",
+    "middle", "outer" or None (clear / lidar disabled). NO wiring: a field
+    output ON = object; NORMALLY_CLOSED: OFF = object. ignore_fields (station
+    docking) skips the fields but never the ready check."""
+    if not config.LIDAR_ENABLED:
+        return None
+    di = state.latest_di
+    if di is None:
+        return None
+    def has(idx):
+        return 0 <= idx < len(di)
+    if has(config.LIDAR_DI_READY) and not di[config.LIDAR_DI_READY]:
+        return "fault"
+    if ignore_fields:
+        return None
+    def on(idx):                      # True = object in this field
+        if not has(idx):
+            return False
+        return (not di[idx]) if config.LIDAR_NORMALLY_CLOSED else bool(di[idx])
+    if on(config.LIDAR_DI_INNER):
+        return "inner"
+    if on(config.LIDAR_DI_MIDDLE):
+        return "middle"
+    if on(config.LIDAR_DI_OUTER):
+        return "outer"
+    return None
+
+
 def _mode_gains(mode):
     """(KP, TD, N, V_RED_COEF, clamp_hi, clamp_lo) of a speed mode, read live
     from config so PARAMS changes apply at once. Unknown modes run as HIGH."""
@@ -78,6 +107,9 @@ async def auto_mode(state, engine=None):
     current_target_speed = 0.0
     tape_was_lost        = False
     was_sequence_stopped = False
+    lidar_stopped        = False  # braked by the lidar (INNER field or not ready)
+    lidar_clear_since    = None   # when it cleared (drive on after RESUME_DELAY_S)
+    lidar_cap            = None   # speed cap from the OUTER / MIDDLE field (m/s)
     last_speed_mode      = None   # tracks when gain set must change
     last_valid_pv        = None   # last accepted lateral offset (mm) for slew limit
     _dbg_count           = 0      # throttles the per-cycle PID debug log
@@ -139,6 +171,48 @@ async def auto_mode(state, engine=None):
                 logger.info("[AUTO] Sequence stop ended — resuming.")
                 await motion.set_forward(state, 0.0)
                 was_sequence_stopped = False
+
+            # ── Lidar safety (forward AUTO driving only) ──────────────────────
+            # Fields are ignored while a trolley station is armed / docking
+            # (lidar.IGNORE_AT_STATIONS) so the trolley itself does not stop it.
+            _ign = bool(config.LIDAR_ENABLED and config.LIDAR_IGNORE_AT_STATIONS
+                        and engine is not None and engine.station_busy)
+            if _ign != state.lidar_ignored:
+                state.lidar_ignored = _ign
+                logger.info("[AUTO] LIDAR fields %s", "ignored — trolley station"
+                            if _ign else "active again")
+            zone = _lidar_zone(state, ignore_fields=_ign)
+            state.lidar_zone = zone
+            if zone in ("inner", "fault"):
+                if not lidar_stopped:
+                    if zone == "fault":
+                        logger.error("[AUTO] LIDAR NOT READY (ready output DI%d off) — stopping",
+                                     config.LIDAR_DI_READY)
+                    else:
+                        logger.warning("[AUTO] LIDAR INNER field — stopping")
+                    await motion.set_brake(state)
+                    current_target_speed = 0.0
+                    state.target_speed   = 0.0
+                    pid.reset()
+                    last_valid_pv = None
+                    ff_filtered   = 0.0
+                    lidar_stopped = True
+                lidar_clear_since = None
+                await asyncio.sleep(config.DT)
+                continue
+            if lidar_stopped:
+                _lt = time.perf_counter()
+                if lidar_clear_since is None:
+                    lidar_clear_since = _lt
+                    logger.info("[AUTO] LIDAR clear — driving on in %.1f s",
+                                config.LIDAR_RESUME_DELAY_S)
+                if _lt - lidar_clear_since < config.LIDAR_RESUME_DELAY_S:
+                    await asyncio.sleep(config.DT)
+                    continue
+                logger.info("[AUTO] LIDAR — driving on")
+                await motion.set_forward(state, 0.0)
+                lidar_stopped     = False
+                lidar_clear_since = None
 
             # ── Target speed and PID gain selection ───────────────────────────
             # Speed modes, slowest to fastest: APPROACH, SLOW, MEDIUM, HIGH, MAX.
@@ -301,6 +375,15 @@ async def auto_mode(state, engine=None):
                 # Speeding up uses the TARGET mode's rate: ACCEL_RATE_MEDIUM /
                 # _HIGH / _MAX, else ACCEL_RATE (SLOW, APPROACH).
                 _rdt = _fdt if _fdt > 0 else config.DT
+                # Lidar OUTER / MIDDLE field: drive at a percentage of the
+                # current speed mode's speed (gains stay those of the mode).
+                lidar_cap = None
+                if zone == "middle":
+                    lidar_cap = target_speed * config.LIDAR_MIDDLE_PERCENT / 100.0
+                elif zone == "outer":
+                    lidar_cap = target_speed * config.LIDAR_OUTER_PERCENT / 100.0
+                if lidar_cap is not None and target_speed > lidar_cap:
+                    target_speed = lidar_cap
                 if current_target_speed < target_speed:
                     current_target_speed += config.accel_rate(state.speed_mode) * _rdt
                     if current_target_speed > target_speed:
@@ -312,6 +395,8 @@ async def auto_mode(state, engine=None):
                     decel_rate = (config.APPROACH_DECEL_RATE
                                   if state.speed_mode == "APPROACH"
                                   else config.DECEL_RATE)
+                    if lidar_cap is not None and target_speed == lidar_cap:
+                        decel_rate = config.LIDAR_DECEL_RATE
                     current_target_speed -= decel_rate * _rdt
                     if current_target_speed < target_speed:
                         current_target_speed = target_speed
@@ -428,6 +513,7 @@ async def auto_mode(state, engine=None):
                                 ff=ff_filtered,
                                 kp=pid._kp, td=pid._td, n=pid._n,
                                 hold=int(holding),
+                                lidar=zone or "",
                                 left_v=left_v, right_v=right_v,
                                 event=" | ".join(_ev))
                 if state.runlog_save_request:      # web "SAVE CURRENT RUN"
@@ -631,6 +717,7 @@ async def mode_manager(state, engine=None, manager=None):
         state.autotune_request    = False
         state.rotate_request      = None    # a T/Y press before this transition is dropped
         state.end_run_request     = None
+        state.lidar_area          = list(config.LIDAR_DEFAULT_AREA)
         # selected_fork_target is intentionally NOT reset here — it's the
         # operator's chosen destination from the homepost HMI and should
         # survive a RESET/EMERGENCY/mode-switch so the operator doesn't have
@@ -640,6 +727,7 @@ async def mode_manager(state, engine=None, manager=None):
             engine.cancel_armed()
 
     run_started_at = 0.0        # time of the last START (homepost tag guard)
+    state.lidar_area = list(config.LIDAR_DEFAULT_AREA)
 
     while True:
         # ── Horn (DO_HORN) and light (DO_LIGHT) ───────────────────────────
@@ -651,6 +739,12 @@ async def mode_manager(state, engine=None, manager=None):
             state.set_do(config.DO_HORN, _moving if config.HORN_MODE == "moving" else _running)
         if config.DO_LIGHT >= 0:
             state.set_do(config.DO_LIGHT, _moving if config.LIGHT_MODE == "moving" else _running)
+        # Lidar field-set select (In1 / In2), pattern from set_lidar_area.
+        for _k, _ch in enumerate(config.LIDAR_DO_AREA):
+            if _ch >= 0:
+                state.set_do(_ch, state.lidar_area[_k])
+        if state.current_mode != "running":
+            state.lidar_zone, state.lidar_ignored = None, False
 
         if state.latest_di is None:
             await asyncio.sleep(0.01)
