@@ -661,7 +661,7 @@
   <select id="fork-target-select">
     <option value="null">— BELUM DIPILIH —</option>
     {% for key, name in cabang_names.items() %}
-    <option value="{{ key }}">{{ name }}{% if not name.startswith('CABANG') %} (CABANG {{ key[6:] }}){% endif %}</option>
+    <option value="{{ key }}">{{ name }}</option>
     {% endfor %}
   </select>
   <button id="btn-fork-set">SET</button>

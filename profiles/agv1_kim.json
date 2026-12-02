@@ -3,9 +3,19 @@
   "_description": "AGV1 KIM2A — primary unit",
 
   "cabang_names": {
-    "_comment": "Names shown for the branches (CABANG) on the HOME page and in the log. Branches not listed show as CABANG n.",
+    "_comment": "Line name shown for each branch (CABANG) on the HOME page, in the keypad log and the run log. A branch not listed shows as CABANG n.",
     "point_1": "SCB",
-    "point_2": "Companion"
+    "point_2": "C Flank",
+    "point_3": "Hsg End",
+    "point_4": "Shaft Yoke/Spline",
+    "point_5": "Tube Yoke C",
+    "point_6": "Flange Yoke A",
+    "point_7": "Tube Yoke A",
+    "point_8": "Sleeve Yoke B",
+    "point_9": "Sleeve Yoke A",
+    "point_10": "Tube Yoke",
+    "point_11": "Flange Yoke B",
+    "point_12": "Flange Yoke C"
   },
 
   "networking": {
@@ -378,6 +388,18 @@
       "requires_mode": "running"
     },
     {
+      "_comment": "Fork ke titik 12 (CABANG 12, Flange Yoke C). Tag placeholder: replace 00B5 with the scanned tag.",
+      "name": "fork_to_point12",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00B5", "requires_target": "point_12" },
+      "actions": [
+        { "type": "set_speed", "speed": "SLOW", "corner": false },
+        { "type": "set_track", "side": "right" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
       "_comment": "MEDIUM speed + follow LEFT track on branch 1 — only when CABANG 1 is selected (placed on that branch after the fork). Tag placeholder: replace 00C1 with the scanned tag.",
       "name": "branch_medium_point1",
       "category": "navigation",
@@ -510,6 +532,18 @@
       "requires_mode": "running"
     },
     {
+      "_comment": "MEDIUM speed + follow LEFT track on branch 12 — only when CABANG 12 is selected. Tag 00CE (00CC is the station tag). Placeholder: replace 00CE with the scanned tag.",
+      "name": "branch_medium_point12",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00CE", "requires_target": "point_12" },
+      "actions": [
+        { "type": "set_speed", "speed": "MEDIUM" },
+        { "type": "set_track", "side": "left" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
       "_comment": "Same tag 00C1 when CABANG 1 is NOT the selected branch (another branch, or none selected): HIGH speed only, track unchanged. unless_target = runs for every target except this one.",
       "name": "branch_high_point1",
       "category": "navigation",
@@ -624,6 +658,17 @@
       "name": "branch_high_point11",
       "category": "navigation",
       "trigger": { "type": "rfid", "rfid_tag": "00CB", "unless_target": "point_11" },
+      "actions": [
+        { "type": "set_speed", "speed": "HIGH" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Same tag 00CE when CABANG 12 is NOT the selected branch (another branch, or none selected): HIGH speed only, track unchanged.",
+      "name": "branch_high_point12",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00CE", "unless_target": "point_12" },
       "actions": [
         { "type": "set_speed", "speed": "HIGH" }
       ],

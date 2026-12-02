@@ -31,10 +31,10 @@ Actions (one press)
           stops AUTO back to ARMED)
     T / Y rotate 180° on the tape LEFT (CCW) / RIGHT (CW)   (MANUAL/ARMED;
           press T or Y again during the turn to stop it)
-    F1 … F11  select CABANG 1 … 11 (same as "Pilih Cabang" on the HOME page;
-          any mode, kept through RESET).  F12 clears the selection.
+    F1 … F12  select CABANG 1 … 12 (same as "Pilih Cabang" on the HOME page;
+          any mode, kept through RESET).  0 clears the selection.
     R  auto reverse — not on this AGV
-    7 / 8 / 9 / 0  not used (cabang is on F1 … F11)
+    7 / 8 / 9  not used (cabang is on F1 … F12)
 """
 import logging
 import time
@@ -67,14 +67,13 @@ PLC_OPPOSITES = (("z", "x"), ("u", "i"), ("b", "n"))
 # Kayaba keys with no matching hardware/feature on KIM2A.
 UNSUPPORTED_KEYS = {
     "r": "this AGV has no AUTO REVERSE",
-    "7": "cabang is on F1 … F11",
-    "8": "cabang is on F1 … F11",
-    "9": "cabang is on F1 … F11",
-    "0": "cabang is on F1 … F11",
+    "7": "cabang is on F1 … F12",
+    "8": "cabang is on F1 … F12",
+    "9": "cabang is on F1 … F12",
 }
-# F1 … F11 = CABANG 1 … 11 (fork target point_1 … point_11), F12 = clear.
-BRANCH_KEYS = {f"f{i}": f"point_{i}" for i in range(1, 12)}
-BRANCH_CLEAR_KEY = "f12"
+# F1 … F12 = CABANG 1 … 12 (fork target point_1 … point_12), 0 = clear.
+BRANCH_KEYS = {f"f{i}": f"point_{i}" for i in range(1, 13)}
+BRANCH_CLEAR_KEY = "0"
 ACTION_KEYS = (set(SPEED_KEYS) | set(TRACK_KEYS) | set(ROTATE_KEYS)
                | set(UNSUPPORTED_KEYS) | set(BRANCH_KEYS)
                | {BRANCH_CLEAR_KEY, "q", "e", "g", "enter"})

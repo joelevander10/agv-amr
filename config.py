@@ -71,13 +71,14 @@ DI_START       = _params["io_mapping"]["DI_START"]
 DI_RESET       = _params["io_mapping"]["DI_RESET"]
 # Magnetic proximity sensor used as a station marker for sequences (-1 = none).
 DI_PROX        = _params["io_mapping"].get("DI_PROX", -1)
-# Branch (CABANG) display names: point_n -> name; missing -> "CABANG n".
+# Branch (CABANG) display names (line names): point_n -> name; missing -> "CABANG n".
 _cn = _params.get("cabang_names", {}) or {}
-CABANG_NAMES = {f"point_{i}": str(_cn.get(f"point_{i}") or f"CABANG {i}") for i in range(1, 12)}
+CABANG_COUNT = 12
+CABANG_NAMES = {f"point_{i}": str(_cn.get(f"point_{i}") or f"CABANG {i}") for i in range(1, CABANG_COUNT + 1)}
 
 
 def cabang_label(target):
-    """Display name of a fork target ("point_2" -> "Companion"), "—" for None."""
+    """Display name of a fork target ("point_2" -> "C Flank"), "—" for None."""
     if not target:
         return "—"
     return CABANG_NAMES.get(target, str(target).replace("point_", "CABANG "))

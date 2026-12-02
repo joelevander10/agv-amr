@@ -251,9 +251,9 @@ def api_rotate():
     return jsonify({"ok": True, "message": msg})
 
 
-# CABANG 1..11 (point_1..point_11) plus any requires_target used in the profile.
+# CABANG 1..12 (point_1..point_12) plus any requires_target used in the profile.
 import config as _cfg
-_VALID_FORK_TARGETS = ({f"point_{i}" for i in range(1, 12)}
+_VALID_FORK_TARGETS = ({f"point_{i}" for i in range(1, _cfg.CABANG_COUNT + 1)}
                        | {s.get("trigger", {}).get("requires_target")
                           for s in _cfg.SEQUENCES} - {None})
 
@@ -334,11 +334,11 @@ def api_sequence():
     if not MANUAL_SEQ_ENABLED:
         logger.warning("[HMI] Manual PLC SEQ %d refused — manual sequence requests are off", seq)
         return jsonify({"error": "manual sequence requests are disabled — "
-                                 "use Pilih Cabang / F1–F11 to choose a branch"}), 403
+                                 "use Pilih Cabang / F1–F12 to choose a branch"}), 403
     if _state.current_mode == "running" and not _state.sequence_stop:
         logger.warning("[HMI] Manual PLC SEQ %d refused — AGV is driving in AUTO", seq)
         return jsonify({"error": "AGV is driving — a manual SEQ would move the trolley now. "
-                                 "To choose a branch use Pilih Cabang (or F1–F11)."}), 409
+                                 "To choose a branch use Pilih Cabang (or F1–F12)."}), 409
     logger.warning("[HMI] Manual PLC SEQ %d sent from the HOME page (AGV %s)",
                    seq, _state.current_mode)
     _state.plc.last_request = {"seq": seq, "t": time.time(), "source": "HOME page SEQ (manual)"}
