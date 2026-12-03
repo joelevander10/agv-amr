@@ -4,10 +4,11 @@ META = {
     "lang": "en",
     "title": "AMR New Gen (AMR QR-01)",
     "subtitle": "Operation, Maintenance and Troubleshooting Manual",
-    "edition": "Edition 1.1 · November 2026 · software: AMR SLAM New Gen (profile amr-qr-01)",
+    "edition": "Edition 2.0 · December 2026 · software: AMR SLAM New Gen (profile amr-qr-01, branch amr-slam)",
     "fill_title": "Fill in for this vehicle",
     "fill": [("Web page address", "http://______________________:5001"), ("Wi-Fi network", ""),
-             ("Engineer / contact", ""), ("Phone", ""), ("Map in use (map id, revision)", "")],
+             ("Engineer / contact", ""), ("Phone", ""), ("Map in use (map id, revision)", ""),
+             ("Maximum load (after the load test, Chapter 9)", "__________ kg")],
     "contents": "Contents",
     "part": "Part",
     "page": "page",
@@ -35,6 +36,7 @@ A(("bul", [
     "A stopped AMR may <b>start again by itself</b>: after something leaves the scanner field, after it found its position again, "
     "or after a 2-second warning when someone presses START. The AMR has no horn - watch it.",
     "Before you put your hands near the wheels, press the E-stop.",
+    "A load must be centred, low and tied down. Do not carry more than the maximum load written on the cover (Chapter 6).",
     "<b>Push mode</b> (brakes released) only on a level floor: the AMR rolls freely.",
     "Do not cut the main power while the AMR is driving (see Chapter 8, End of shift).",
     "Only trained people change maps, routes or settings (Part 3).",
@@ -48,6 +50,9 @@ A(("table", ["Word", "Meaning"], [
     ["POS 1-4", "The four stop points (stations). Each POS route goes from the homepost to its stop point and back."],
     ["Localisation", "The AMR knowing where it is on the map. It must read <b>READY</b> before a mission can run."],
     ["MANUAL / AUTO", "MANUAL: you drive it by hand. AUTO: the mission drives it."],
+    ["Stop point / Wait", "A place in a route where the AMR stops and waits until someone presses Continue or START."],
+    ["Start-up map", "The map the AMR switches on by itself after power-on (set by the engineer)."],
+    ["Cycle time", "How long a trip takes: homepost → stop point → homepost. Shown on the Run page."],
     ["E-stop", "Emergency stop button (red)."],
 ], [0.22, 0.78]))
 
@@ -59,7 +64,8 @@ A(("fig", "overview", "The main parts (schematic top view). The E-stop is at the
 A(("table", ["", ""], [
     ["Size", "1.18 m long × 0.675 m wide"],
     ["Drive", "Two driven wheels (left and right) with encoders; casters carry the rest"],
-    ["Speed in a mission", "0.70 m/s on straights, 0.40 m/s in curves (each curve can have its own speed), slower in slow zones"],
+    ["Speed in a mission", "0.70 m/s on straights, 0.40 m/s in curves (each curve can have its own speed), slower in slow zones; the last 1.5 m into the homepost at 0.25 m/s"],
+    ["Load", "Carried on the top table. Maximum: as written on the cover after the load test (Chapter 6 and 9)"],
     ["Speed by hand", "0.10-0.40 m/s from the web page, 0.50 m/s from the USB keypad"],
     ["Sensors", "SICK nanoScan3 safety laser scanner (front), wheel encoders, gyroscope (IMU)"],
     ["Control", "Industrial PC; web page on a tablet, phone or laptop over Wi-Fi; START / STOP buttons; E-stop; USB keypad"],
@@ -126,7 +132,9 @@ A(("steps", [
     "Do not touch or push the AMR for a few seconds after it starts: the gyroscope calibrates itself while it stands still.",
     "If the Home page says <b>\"The vehicle lost power last time\"</b> (UNCLEAN_SHUTDOWN): switch the drive power off and on once "
     "(ask the technician where the switch is) before the first mission.",
-    "Continue with Chapter 5 (position) and Chapter 6 (run a mission).",
+    "<b>Start-up map:</b> if the engineer set one, Mode changes to <b>NAVIGATION</b> by itself a few seconds after the AMR is ready "
+    "(Alarms: \"The start-up map was switched on\"). You do not have to choose the map. If Mode stays IDLE, choose it yourself (Chapter 5).",
+    "Continue with Chapter 5 (position) and Chapter 6 (run a mission). The position must always be set, also with a start-up map.",
 ]))
 A(("tip", "Daily 1-minute check: E-stop stops the motors; START switches to AUTO and STOP back to MANUAL; the scanner LED is green with "
           "nothing in front. Write problems in the logbook."))
@@ -162,6 +170,17 @@ A(("steps", [
 A(("fig", "localise", "Check before you confirm: the scanner dots must lie on the walls of the map.", 0.95))
 A(("tip", "If Can confirm stays NO, drive the AMR about half a metre forward and back and turn it a little in MANUAL - this helps it settle."))
 
+A(("h2", "Park exactly on the homepost"))
+A(("p", "The route's homepost is the start pose drawn on the map, not the place where the AMR stands. START accepts the AMR up to "
+        "<b>0.20 m and 10°</b> away, but every centimetre off shows: the AMR makes a small S in the first metres, and a loop ends "
+        "where the drawn homepost is, not where it started."))
+A(("bul", [
+    "Mark the AMR's <b>outline</b> on the floor (two corner L-marks and a line along one side), not only a point. Park inside the outline.",
+    "Use <b>Initial pose = route start</b> only when the AMR stands exactly on the marks.",
+    "The run summary (Alarms page, <b>RUN_SUMMARY</b>) says how far it started from the route start and how far its last stop was "
+    "from the end, in mm ahead / left. Chapter 12 explains what the numbers mean.",
+]))
+
 A(("h1", "Running a mission", True))
 A(("h2", "The quick way: POS buttons"))
 A(("steps", [
@@ -191,6 +210,37 @@ A(("table", ["You want to ...", "Do"], [
     ["Continue a mission that was aborted or faulted", "Run page, Mission tab: <b>Continue route from here</b>, then START (Chapter 7)"],
 ], [0.4, 0.6]))
 A(("note", "The Run page map keeps the AMR in the middle (FOLLOW is lit). Drag the map to look elsewhere; press FOLLOW to come back."))
+A(("h2", "Slowing down and coming home"))
+A(("bul", [
+    "Before every stop (a wait point, the end of a route) the AMR brakes gently by itself. From 0.70 m/s it starts about 1.2 m before the stop.",
+    "On the <b>last pass</b> of a run, the last <b>1.5 m into the homepost</b> run at <b>0.25 m/s</b>, so it stops exactly on the mark. "
+    "A pass that goes on round the loop does not slow down there.",
+    "Slow zones drawn by the engineer (doors, crossings, stop points) slow it down in the same way, on every pass.",
+]))
+A(("h2", "Cycle time"))
+A(("fig", "cycle", "What the three numbers measure. The 2-second warning after START is not part of the cycle; the warning after Continue counts as time at the stop.", 1.0))
+A(("p", "Run page, <b>Mission</b> tab, section <b>Cycle time</b>. Every run is timed by itself; nothing has to be switched on."))
+A(("table", ["Number", "From → to"], [
+    ["<b>HP → stop</b>", "The AMR leaves the homepost → it stands at the stop point (WAITING). Stops on the way (scanner field, E-stop, Pause) count, and are also shown as <b>held</b>."],
+    ["<b>At stop</b>", "It arrives at the stop point → it moves on again (the work, Continue / START and the 2-second warning)."],
+    ["<b>Stop → HP</b>", "It moves on → the route is DONE at the homepost."],
+    ["<b>Total</b> (Last cycle)", "Leaves the homepost → DONE."],
+], [0.22, 0.78]))
+A(("bul", [
+    "<b>Now</b> runs live while a route runs: which part, how long, and the cycle so far.",
+    "<b>Average per route</b>: per POS route, over its newest 50 finished cycles. Hold a finger or the mouse on a time to see the best and the worst.",
+    "<b>Last cycles</b>: the newest 20. Hold on a row to see every part of that cycle.",
+    "A cycle that ended in FAULT or Abort is listed with that word and is <b>not</b> in the averages.",
+    "<b>Download CSV</b>: every cycle kept on the AMR, one row each, for a spreadsheet. They survive a restart.",
+]))
+A(("h2", "Carrying a load"))
+A(("bul", [
+    "Put the load in the <b>middle</b> of the table, as <b>low</b> as possible, and tie it down: the AMR can stop hard (E-stop, scanner).",
+    "Never more than the <b>maximum load</b> written on the cover. Until the load test is done (Chapter 9), only the weights already tried "
+    "(30-50 kg in December 2026) are known to work.",
+    "Signs the load is too much: the wheels slip when it starts, turns on the spot fault (\"turn centre drifted\"), it stops later than "
+    "usual, the homepost offset grows, or the drives report \"stalled\". Stop and tell the engineer.",
+]))
 
 A(("h1", "When the AMR stops", True))
 A(("p", "Read the <b>Run state</b> and the line under it on the Run page. The Home page also says in one sentence what to do."))
@@ -204,6 +254,8 @@ A(("table", ["You see", "Why", "Do"], [
     ["FAULT", "A problem it cannot solve alone (see the reason)", "Fix the cause, press <b>Ack fault</b> (or STOP in MANUAL), then <b>Continue route from here</b> + START, or start the mission again from the homepost"],
     ["FAULT - could not find the position again", "Relocalisation failed (often where the floor changed)", "Set the position by hand (Chapter 5), Confirm, Ack fault, Continue route from here"],
     ["FAULT - turn centre drifted", "During a turn on the spot it slid sideways (slippery floor, something under a wheel, a hitched trolley)", "Check the wheels and floor; Ack fault; Continue"],
+    ["FAULT - endpoint missed", "At the end of a move it stood more than 0.20 m / 8° from the step's end point - usually its position was corrected just as it stopped", "Ack fault; Continue route from here. Same place often → the engineer checks the map there (Chapter 12)"],
+    ["DONE, but beside the homepost mark", "It started off the mark, or the map is weak at the homepost", "Park exactly on the marks next time (Chapter 5); tell the engineer if it repeats"],
     ["Localisation LOST", "Position lost while not in a mission", "Set the position again (Chapter 5)"],
     ["Drives not ARMED", "E-stop, push mode left on, or a drive / I/O problem", "Chapter 10"],
 ], [0.24, 0.36, 0.4]))
@@ -247,10 +299,25 @@ A(("table", ["When", "Check", "How / OK when"], [
     ["Monthly", "Drive straight test", "Drive 10 m straight by hand: it does not pull to one side (Wheels tile R − L near 0)"],
     ["Monthly", "Map backup", "Engineer: push the maps to GitHub (Chapter 17)"],
     ["Monthly", "Disk space", "No DISK_LOW alarm. Engineer removes old reports / trash if needed"],
+    ["Monthly", "Cycle time", "Compare the averages with last month (Run page). Slowly growing = more holds, a slipping wheel or the map getting worse"],
     ["After any collision", "Scanner and mounting", "Scanner not moved or loose; do a scanner stop test before running AUTO again"],
     ["After a power cut", "Drives", "Switch the drives off and on; check Home shows no UNCLEAN_SHUTDOWN"],
     ["When the floor layout changes", "Map", "Engineer updates the map (dynamic areas or Re-map area, Part 3)"],
 ], [0.17, 0.22, 0.61]))
+
+A(("h2", "Load test (before carrying more weight)"))
+A(("p", "Done by the technician with the engineer, every time the load goes up. Use sandbags or test weights and raise the load in steps, "
+        "for example <b>100 → 200 → 300 kg</b>. At every step:"))
+A(("table", ["Check", "How", "OK when"], [
+    ["Wheel slip", "Drive 10 m straight in MANUAL; compare a tape measure with the distance on the Run page (Wheels tiles)", "Difference under 1 % (10 cm)"],
+    ["Turns on the spot", "A route with 90° and 180° turns, 3 times", "No EXEC_TURN_FAILED, no \"turn centre drifted\""],
+    ["Stopping distance", "From 0.70 m/s: E-stop, and a box placed in the path (scanner stop). Measure the distance", "Stops before the box; the red field (about 1.0 m) is still long enough"],
+    ["Laps", "5 full laps of the normal route", "No stall / runaway faults; localisation losses not more than without load"],
+    ["Temperature and battery", "Touch-check motors and drivers after the laps; battery after a full shift", "Warm, not hot; battery lasts the shift"],
+    ["Mechanics", "Casters, frame, table, suspension", "Within their rated load; the drive suspension does not bottom out"],
+], [0.2, 0.5, 0.3]))
+A(("note", "The drive wheels sit on spring-loaded modules, so extra weight goes mostly onto the casters, not the drive wheels: the AMR moves more "
+           "mass with about the same grip. Slip is therefore the first limit to look for. Write the tested maximum on the cover."))
 
 A(("h1", "Troubleshooting", True))
 A(("fig", "trouble", None, 1.0))
@@ -270,6 +337,11 @@ A(("table", ["Symptom", "Likely cause", "What to do"], [
     ["Start refused \"... from the route start\"", "The AMR is not on the homepost (more than 0.20 m / 10° off)", "STOP (MANUAL), drive onto the mark, START twice"],
     ["\"localisation not READY\"", "Position not set or not confirmed", "Chapter 5"],
     ["Keypad does nothing", "Dongle unplugged; keypad battery; keypad E pressed", "Plug the dongle in; batteries; press ENTER to release the keypad stop"],
+    ["Red bar \"Page error - reload this page\"", "The browser kept an old page after a software update", "Reload with Ctrl+Shift+R (or ↻). If it stays, Save report and call the engineer"],
+    ["After power-on no map is active", "No start-up map set, or it could not be switched on (Alarms: DEFAULT_MAP_FAILED)", "Pick the map, Use this map on the vehicle; engineer: set the start-up map (Chapter 15)"],
+    ["POS button refused: \"no saved mission for route posN\"", "That POS route has no mission on the map revision in use", "Engineer: Routes → Create mission, or bring the routes along (Chapter 15)"],
+    ["Faults at the same place again and again (LOC_JUMP)", "The map no longer matches that place", "Chapter 12, \"A place where it always faults\""],
+    ["Cycle time longer than usual", "Holds on the way (\"held\"), things in the path, slow zones, other vehicles", "Run page: Last cycles (hold on the row); Alarms at that time"],
     ["Home: \"The vehicle lost power last time\"", "Power was cut while the software ran", "Switch the drives off and on"],
     ["Home: a \"Needs service\" message", "Part of the software stopped", "Press <b>Recover</b> or <b>Restart</b> on the Home page as it says. Wait 1 minute"],
 ], [0.26, 0.37, 0.37]))
@@ -292,6 +364,10 @@ A(("table", ["Code", "Means", "Do"], [
     ["EXEC_OFF_PATH / EXEC_ENDPOINT_MISSED / EXEC_TURN_FAILED / EXEC_OVERSHOOT", "The AMR did not follow the route within its limits", "Ack fault; check for an obstacle or slippery floor; Continue route from here"],
     ["EXEC_PREREQ_LOST", "A sensor or the panel dropped out in a mission", "Ack fault, look at the Alarms page"],
     ["DRIVES_NOT_READY", "Motors not powered", "Release E-stop, Brakes ON; in AUTO press START"],
+    ["DEFAULT_MAP_STARTED", "The start-up map was switched on after power-on", "Set the position (Chapter 5)"],
+    ["DEFAULT_MAP_FAILED", "The start-up map could not be switched on (the text says why)", "Pick the map on the Run page, Use this map"],
+    ["RUN_SUMMARY", "A mission finished: time, distance, stops, start and end offsets", "Nothing; the engineer reads it"],
+    ["COSTMAP_CLEARED", "The AMR refreshed its picture of nearby obstacles", "Nothing"],
     ["UNCLEAN_SHUTDOWN", "Power was cut last time", "Switch the drives off and on"],
     ["AUTO_LOAD_REFUSED", "The last mission could not load itself (other map active)", "Load a mission on the Run page"],
     ["DEST_REFUSED", "POS button did not start", "Read the detail: MANUAL, a mission running, not on the homepost ..."],
@@ -316,6 +392,28 @@ A(("table", ["The report says", "Means", "Who / what"], [
     ["Speed in the report far above the route speed (0.7 m/s)", "Wheel measurement problem, not real speed", "Engineer: check encoders (Chapter 18)"],
 ], [0.32, 0.34, 0.34]))
 A(("tip", "Write down the time and place when the AMR stops or wobbles. The engineer can find it in the report."))
+
+A(("h2", "A place where it always faults"))
+A(("p", "Example (December 2026): the AMR faulted again and again at one corner with <b>LOC_JUMP \"localisation corrected by 0.16 m / 4.0°\"</b>, "
+        "50 % of the scan on things not on the map. What happens there:"))
+A(("steps", [
+    "On the straight before the corner the scanner sees little across the aisle; the position along the aisle slowly drifts (here 16 cm).",
+    "At the corner it sees across again and corrects the drift in one step.",
+    "A correction over <b>0.15 m or 5°</b> is accepted only if afterwards at least <b>75 %</b> of the scan lies on the map (beams into "
+    "dynamic areas do not count). Here only 47 % did - half of what it saw was not on the map.",
+    "So the correction counts as \"position lost\". The AMR stops and tries to find its position again (up to 3 times); at the same "
+    "place that fails too, and the run ends in FAULT.",
+]))
+A(("p", "The fix is the map, not the software: <b>re-map that corner as it is now</b> (Chapter 15), make the dynamic area cover only "
+        "where trolleys really stand, and give the scanner something fixed to see - 2-3 flat boards (about 30 × 30 cm) on pillars "
+        "or machine sides at scanner height, then re-map once more so they are on the map. A slow zone (0.25 m/s) through the corner helps too."))
+A(("h2", "Reading the run summary (homepost offset)"))
+A(("table", ["RUN_SUMMARY shows", "Cause", "Fix"], [
+    ["<b>started</b> large, <b>last stop</b> small", "The AMR was parked off the mark, or the floor mark is not under the drawn start", "Park inside the outline marks; or re-mark the floor where the AMR stops after a loop"],
+    ["<b>last stop</b> large, always about the same", "It ends each loop off the homepost (late braking, the last leg is a curve)", "End the route with a straight of at least 1.5 m on the homepost's line; engineer can tune where it aims"],
+    ["<b>last stop</b> different every time", "Wheel slip or a weak map at the homepost", "Check the wheels and load (Chapter 9); keep fixed walls in the scanner's view at the homepost"],
+    ["Both small, but visibly off the mark", "The map at the homepost is off", "Engineer: re-map the homepost area"],
+], [0.28, 0.38, 0.34]))
 
 A(("h1", "Collecting evidence for the engineer", True))
 A(("steps", [
@@ -353,8 +451,51 @@ A(("table", ["Change on the floor", "Tool (Maps → Edit areas)"], [
     ["Add a new area", "<b>Continue mapping</b> from the revision in use"],
 ], [0.4, 0.6]))
 A(("p", "Edit areas also shows <b>Changes seen during runs</b>: red = mapped but gone, yellow = there now but not on the map, with advice "
-        "per area. After every new revision: in Routes open each route on it, <b>Validate</b>, <b>Save revision</b>, <b>Create mission</b>, then use "
-        "the new revision on the Run page."))
+        "per area. Every save (an edit, a re-map, a rotation) makes a <b>new revision</b>; the old one stays as it was. Routes and missions "
+        "are bound to the exact revision they were checked on, so they have to come along to the new one (see below)."))
+A(("h2", "Dynamic areas"))
+A(("bul", [
+    "Draw the yellow rectangle over exactly the places where trolleys, pallets or bins come and go - not over walls, pillars or machines.",
+    "The scanner beams that land in a dynamic area are not used to check the position. Too much dynamic area leaves the AMR little to hold on to.",
+    "After saving, look at the Run page while the AMR drives past: the red dots must still lie on the fixed walls.",
+]))
+A(("h2", "Routes and missions come along to the new revision"))
+A(("p", "Under <b>Note</b> in Edit areas, the box <b>Bring routes and missions to the new revision</b> is ticked by default. With it, "
+        "<b>Save as new revision</b> and <b>Save re-mapped revision</b> also:"))
+A(("bul", [
+    "copy the newest version of every route drawn on the revision you edited onto the new one, and check it again there (main routes first; "
+    "a POS route is pointed at its main route's new version by itself);",
+    "make the mission again for every route that had one - the POS buttons and F1-F4 work on the new revision at once;",
+    "list every route in the log (\"pos2 rev3 → rev4 · mission ...\"). A route that no longer fits the new map is listed as <b>NOT brought</b> "
+    "with the reason: fix only that one in Routes.",
+]))
+A(("p", "Nothing is carried after a <b>rotation</b> (the routes would point elsewhere): draw them again. Then: Run page, pick the new revision, "
+        "<b>Use this map on the vehicle</b>, and press <b>Make default at start-up</b> again if it is the start-up map."))
+A(("h2", "Re-map area, step by step"))
+A(("fig", "remap", "Re-map area: a short drive records the stretch as it is now; boxes decide where the map takes it.", 1.0))
+A(("steps", [
+    "Choose a moment when the stretch looks as it <b>normally</b> does in production. Selector MANUAL, no route running, the floor clear of people.",
+    "<b>Maps</b> → select the revision in use (rev N) → <b>Continue mapping</b>. Drive the AMR onto the map's survey mark, facing as when it was "
+    "mapped, stand still, press <b>Continue … (start survey)</b>. (A rotated map looks turned the old way during the drive - that is normal.)",
+    "Drive <b>slowly</b> to the stretch; check the red dots stay on the known walls. Drive through it in both directions if you can, stop for 3-5 s "
+    "facing into any grey (never seen) area, and go a few metres past it into walls that did not change.",
+    "Back on the survey mark, same direction: <b>Returned to start</b>. The closure must be a few cm; if it is tens of cm, do not save - drive again, slower. "
+    "<b>Save map revision</b> → rev N+1 (the old map plus the drive's scans).",
+    "Maps → rev N+1 → <b>Edit areas</b>. Under Draw choose <b>Re-map box</b> and drag it over the stretch, or type two corners (x / y in metres) "
+    "and <b>Add box by numbers</b>. The box must reach into walls or machines that did <b>not</b> change.",
+    "<b>Preview</b>. OK: tick <b>Show after</b> to see the result. \"displaced about N cm\": the drive slipped - repeat step 3-4 slower. "
+    "\"not checked\": make the box bigger so it reaches fixed structure.",
+    "<b>Save re-mapped revision</b> → rev N+2 (routes and missions come along). Fix the dynamic rectangle in Edit areas if needed.",
+    "Run page: use rev N+2, Make default at start-up, set the position, run a few laps and check Alarms → Localisation losses.",
+]))
+A(("h2", "The start-up map"))
+A(("bul", [
+    "Run page, <b>Map & pose</b>: pick the revision under View / activate, press <b>Make default at start-up</b>. The line under the buttons says which one is set.",
+    "After power-on or a restart the AMR switches it on by itself within a few seconds (as Use this map). If it cannot (E-stop pressed for 2 minutes, "
+    "the revision removed), Alarms says why and the AMR stays in IDLE.",
+    "<b>No default</b> goes back to starting in IDLE. After every new revision press Make default at start-up again on the new one.",
+    "The position still has to be set and confirmed after every start.",
+]))
 
 A(("h1", "Routes, missions and POS", True))
 A(("bul", [
@@ -367,12 +508,71 @@ A(("bul", [
 ]))
 A(("warn", "At 0.70 m/s the AMR needs about 0.6 m to stop. Check the scanner's red field is long enough (about 1.0 m, yellow about 1.8 m) "
            "and test the stopping distance against a box after any speed or field change."))
+A(("h2", "Stop points (POS 1-4)"))
+A(("p", "Each POS is a route of its own, named exactly <b>pos1</b> ... <b>pos4</b>: the main route with one Wait. The POS buttons and F1-F4 load the "
+        "newest mission of that route id on the map in use. Draw the main route (route id <b>main</b>) first: start pose, straights, arcs, "
+        "turns, <b>Go home</b> as the last step; Validate, Save revision. There are three kinds of stop point:"))
+A(("fig", "stops", "A stops on the line itself. B (the default) and C leave the line, so others can pass if there is room.", 1.0))
+A(("h2", "A. Stop point ON the route"))
+A(("steps", [
+    "The route needs a step that ends exactly at the stop. Open <b>main</b>; with <b>Measure</b> (Snap on) click the start of the straight and "
+    "the stop: note the distance in mm.",
+    "<b>Speed waypoint</b>: pick that straight, type the mm, split. The straight now ends at the stop; the rest of it gets the next free id "
+    "(e.g. s9). A second stop on the same straight: split the rest part, measuring from <b>its</b> start. Write down which step ends at which stop.",
+    "Validate, Save revision (main rev N).",
+    "<b>Branch</b>: Main route = main rev N, <b>Leave after</b> = the step that ends at the stop, <b>Start branch</b>.",
+    "Type the Wait name (e.g. \"POS 2 - unload\", at most 40 characters) and press <b>Wait</b>.",
+    "Leave <b>Rejoin after</b> on the same step, press <b>Rejoin main</b>: the rest of the loop to the homepost is added.",
+    "Route id <b>pos2</b>, Validate, Save revision, <b>Create mission from saved revision</b>. Repeat for the other POS.",
+]))
+A(("h2", "B. Beside the route, sideways (the default)"))
+A(("steps", [
+    "<b>Branch</b>: Main route = main. Type the route id (pos1 ... pos4) and the Wait name.",
+    "Leave the way-back choice on <b>sideways: S-curves, keeps its heading (no rotation)</b>.",
+    "Press <b>Stop point on map</b> and click where the AMR's centre must stop. The map previews the S-curves while you move the mouse.",
+    "Validate, Save revision, Create mission.",
+]))
+A(("p", "The AMR leaves the main straight on an S-curve (two arcs of the <b>Arc</b> radius, at least 1 m, at the arc speed), drives 0.40 m "
+        "straight, stops facing the same way as the main route, and after Continue / START takes an S-curve back onto the same straight "
+        "further on. Limits:"))
+A(("table", ["Limit", "Value (R 1 m)"], [
+    ["Distance of the stop point from the route", "at least 0.59 m (2R(1 − cos 45°)); more with a larger radius"],
+    ["Room on the main straight", "about 1.9 m before and 1.6 m after the stop point (at 0.7 m off); the editor says how much is missing"],
+    ["Beyond 2R off the route", "a straight square to the route joins two 90° arcs"],
+], [0.4, 0.6]))
+A(("h2", "C. Beside the route with a 90° turn"))
+A(("p", "Choose <b>back: turn round, forward</b> or <b>back: reverse (≤ 2 m, rear not scanned)</b> before clicking the stop point. The AMR "
+        "turns 90° off the main straight, drives to the point, waits, comes back and turns onto the main heading. The point must be at least "
+        "0.30 m off the route. Turning on the spot is slower and needs grip - prefer B where there is room."))
+A(("h2", "Slowing down before a stop"))
+A(("p", "The AMR always brakes gently before a stop. For a slower approach (precise stop, people nearby), add a slow piece in <b>main</b> "
+        "before the stop: <b>Slow zone on map</b> (type 0.30, click A about 2 m before the stop and B at the stop) or a Speed waypoint with a "
+        "speed in the step list. Main slows there on every pass. Add slow pieces <b>before</b> making the POS routes: splitting changes "
+        "which step ends at the stop, so POS routes made earlier must be made again."))
+A(("h2", "After changing main"))
+A(("p", "Save main as a new revision, then load each POS route and press <b>Rebase on newest main</b>, Validate, Save revision, Create "
+        "mission. Rebase is refused if the junction or the rejoin step moved: make that POS route again. Keep stop points off the "
+        "AGVs' line where possible (Chapter 20)."))
 
 A(("h1", "Software updates, restarts and backups", True))
 A(("h2", "Update the software"))
-A(("code", "sudo systemctl stop amr.service\ncd ~/agv_can && git pull\ncd amr_ws && source /opt/ros/jazzy/setup.bash\n"
+A(("p", "The software is kept in the GitHub repository <b>agv-amr</b>, branch <b>amr-slam</b> (the AGVs have their own branches in the same "
+        "repository). On the engineer's computer: commit, then <b>Push origin</b> in GitHub Desktop on branch amr-slam. "
+        "<b>Never merge main (or another vehicle's branch) into amr-slam</b> - they are different programs (\"unrelated histories\")."))
+A(("code", "sudo systemctl stop amr.service\ncd ~/agv_can && git checkout amr-slam && git pull origin amr-slam\n"
+           "cd amr_ws && source /opt/ros/jazzy/setup.bash\n"
            "colcon build --packages-select <changed packages>\nsudo systemctl start amr.service"))
-A(("p", "Then reload the web page with the ↻ button (or Ctrl+Shift+R)."))
+A(("table", ["Changed", "Build"], [
+    ["Web pages (Run, Routes, Maps, cycle time)", "amr_web"],
+    ["How routes run (speeds, stops, checks)", "amr_mission"],
+    ["Launch settings, start-up map, supervisor", "amr_bringup"],
+    ["Route rules, editor checks", "amr_navigation"],
+    ["Localisation", "amr_localization"],
+    ["Drives, encoders, keypad, panel", "amr_base"],
+    ["Only the profile (profiles/amr-qr-01.json)", "nothing - a restart is enough"],
+], [0.6, 0.4]))
+A(("p", "Then reload the web page with <b>Ctrl+Shift+R</b> (or the ↻ button) so the browser loads the new pages; a red \"Page error\" bar "
+        "after an update usually means the old page was kept."))
 A(("h2", "Back up the maps (GitHub, private repository amr-maps)"))
 A(("code", "cd ~/amr_maps && git add -A && git commit -m \"maps $(date +%F)\" && git push"))
 A(("p", "Do it after every new map revision, route or mission. To restore on a new PC: stop the service, "
@@ -400,6 +600,42 @@ A(("table", ["Problem", "Tool / command"], [
 A(("p", "Before running a tool by hand: <b>source ~/agv_can/amr_ws/install/setup.bash</b> and <b>source ~/agv_can/amr_ws/env/vehicle.sh</b>. "
         "Tools that drive the motors need the service stopped and the AMR on blocks or in a clear area."))
 
+A(("h1", "Vehicle settings", True))
+A(("p", "The settings of this AMR are in <b>~/agv_can/profiles/amr-qr-01.json</b> (in the repository: profiles/amr-qr-01.json). Change them "
+        "in the repository and update, or on the robot for a test; then <b>restart</b> the service. A value out of range is refused at start "
+        "with the reason in the log - the AMR then does not start until it is fixed."))
+A(("table", ["Setting (qr_base.*)", "Now", "What it does"], [
+    ["route_v_mps", "0.70", "Speed of every straight (m/s). At most 95 % of the top speed the motors give"],
+    ["arc_v_mps", "0.40", "Speed of arcs and the Go home curve without their own speed; never above route_v_mps"],
+    ["home_slow_m", "1.5", "The last metres into the homepost run slow (end of the run only). 0 = off, at most 5"],
+    ["home_slow_v_mps", "0.25", "The speed there"],
+    ["keypad_*", "-", "The USB keypad: which device, its keys"],
+], [0.28, 0.12, 0.6]))
+A(("table", ["Setting (other)", "Now", "What it does"], [
+    ["panel.destinations", "POS 1-4 → pos1 ... pos4", "The POS buttons and F1-F4: name and route id each"],
+    ["Start check", "0.20 m / 10°", "How far from the route start START is accepted"],
+    ["End-of-step check", "0.20 m / 8°", "How far from a step's end point a stop may be (also the wait point and Continue route from here)"],
+    ["Relocalisation", "3 per run", "How often a lost position is searched again before FAULT"],
+    ["Position correction check", "0.15 m / 5°, 75 % fit", "Bigger corrections need the scan to fit the map afterwards (Chapter 12)"],
+    ["Scanner fields", "red ≈ 1.0 m, yellow ≈ 1.8 m", "Set in the SICK scanner itself (Safety Designer); test after any speed change"],
+], [0.28, 0.24, 0.48]))
+A(("note", "The check limits are set in amr_ws/src/amr_bringup/launch/navigation_layer.launch.py (AMR QR settings) - change them only with "
+           "the software engineer, and test after each change."))
+
+A(("h1", "Sharing the floor with the AGVs", True))
+A(("p", "The AMR shares aisles with the magnetic-tape AGVs, and there is no room to pass. The AGVs keep the production line going, so they "
+        "must never wait for the AMR. Rules for drawing the AMR's routes (status December 2026: routes and traffic control still being planned):"))
+A(("bul", [
+    "<b>Same direction everywhere</b> on shared stretches, so nobody ever meets head-on or has to reverse.",
+    "<b>The AMR yields.</b> It may block an AGV only by standing in front of it - behind an AGV it never can. So the AMR enters a shared "
+    "stretch right after an AGV has passed and leaves before the next one catches up.",
+    "<b>Keep stop points off the AGV line</b> (stop points B or C, Chapter 16) wherever there is room; a stop on the line holds every vehicle behind it.",
+    "<b>Keep shared stretches short</b>; use the AMR's own track wherever it has one (the bottom aisle).",
+    "<b>Merges</b> (where the AMR joins the AGV line) are the risky places: the scanners see each other late. The AMR waits on its own track, "
+    "outside the AGVs' scanner fields.",
+    "<b>An AMR fault on a shared stretch stops the line</b>: make localisation especially good there, and practise driving it out with the keypad.",
+]))
+
 A(("h1", "Quick reference card", True))
 A(("table", ["", ""], [
     ["Start a mission", "Position READY · AMR on homepost · START (AUTO) · START (go)"],
@@ -411,5 +647,7 @@ A(("table", ["", ""], [
     ["Position lost", "Run page: set initial pose · check dots on walls · Confirm"],
     ["Drives OFF", "E-stop released? push mode off (Brakes ON)?"],
     ["Strange problem", "Alarms → Save report · note time and place · call the engineer"],
+    ["After power-on", "Start-up map switches on by itself · set position · Confirm"],
+    ["Cycle time", "Run page → Mission → Cycle time (Now, averages, CSV)"],
     ["End of shift", "STOP · Return to idle · park · PC shut down · power off"],
 ], [0.3, 0.7], False))

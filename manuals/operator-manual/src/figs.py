@@ -11,6 +11,7 @@ from matplotlib.patches import Circle, FancyArrowPatch, FancyBboxPatch, Polygon,
 INK, INK2, GRID = "#0b0b0b", "#52514e", "#e1e0d9"
 BLUE, ORANGE, AQUA, YELLOW = "#2a78d6", "#eb6834", "#1baf7a", "#eda100"
 GOOD, WARN, SERIOUS, CRIT, GRAY, PAPER = "#0ca30c", "#fab219", "#ec835a", "#d03b3b", "#a9a89f", "#f4f3ef"
+NAVY_ = "#1d3a66"
 plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9})
 
 L = {
@@ -48,6 +49,21 @@ L = {
         "web_t": "The web page (operator view)", "rail": "status tiles\n(left rail)", "tabs": "page tabs",
         "map": "map: AMR (blue arrow + outline),\nroute (line), scanner dots", "zoom": "+ / − / FIT /\nFOLLOW",
         "side": "left column:\nMap & pose / Mission\nbuttons and tiles", "foot": "Pause · Abort · Ack fault\n(always visible)",
+        "st_a": "A. ON the route", "st_a1": "Wait on the line.\nEveryone behind waits.",
+        "st_b": "B. Beside it, sideways (default)", "st_b1": "S-curve out and back,\nsame heading - no turning",
+        "st_b2": "≥ 0.59 m\n(R 1 m)", "st_b3": "≈ 1.9 m", "st_b4": "≈ 1.6 m",
+        "st_c": "C. Beside it, 90° turn", "st_c1": "turn round, or\nreverse ≤ 2 m back", "st_c2": "≥ 0.30 m",
+        "st_stop": "stop", "st_main": "main route",
+        "cy_t": "How the cycle time is measured (POS route)", "cy_start": "START /\nPOS button", "cy_warn": "2 s\nwarning",
+        "cy_leave": "leaves HP", "cy_arr": "WAITING\nat the stop", "cy_cont": "Continue /\nSTART", "cy_move": "moves on",
+        "cy_done": "DONE\nat HP", "cy_go": "HP → stop", "cy_at": "At stop", "cy_back": "Stop → HP",
+        "cy_held": "held (field, E-stop, Pause):\ncounted, also shown as 'held'", "cy_total": "Total cycle",
+        "cy_not": "not counted",
+        "rm": ["Maps: Continue mapping\nfrom rev N; drive the\nchanged stretch slowly",
+               "Edit areas on rev N+1:\nRe-map box over the\nstretch + fixed walls",
+               "Preview: the new scans\nmust line up with the\nmap around the box",
+               "Save re-mapped revision\n→ rev N+2; routes and\nmissions come along",
+               "Run: Use this map;\nMake default at start-up;\nset position, Confirm"],
     },
     "id": {
         "front": "DEPAN", "lidar": "Laser scanner safety\n(SICK nanoScan3)", "estop": "E-stop (merah),\ndi depan",
@@ -83,6 +99,21 @@ L = {
         "web_t": "Halaman web (tampilan operator)", "rail": "tile status\n(kolom kiri)", "tabs": "tab halaman",
         "map": "peta: AMR (panah biru + outline),\nroute (garis), titik scanner", "zoom": "+ / − / FIT /\nFOLLOW",
         "side": "kolom kiri:\nMap & pose / Mission\ntombol dan tile", "foot": "Pause · Abort · Ack fault\n(selalu terlihat)",
+        "st_a": "A. Di jalur", "st_a1": "Menunggu di jalur.\nYang di belakang ikut menunggu.",
+        "st_b": "B. Samping, menyamping", "st_b1": "(default) Kurva S keluar dan kembali,\narah sama - tanpa berputar",
+        "st_b2": "≥ 0,59 m\n(R 1 m)", "st_b3": "≈ 1,9 m", "st_b4": "≈ 1,6 m",
+        "st_c": "C. Samping, putar 90°", "st_c1": "putar balik, atau\nmundur ≤ 2 m", "st_c2": "≥ 0,30 m",
+        "st_stop": "stop", "st_main": "main route",
+        "cy_t": "Cara cycle time diukur (route POS)", "cy_start": "START /\ntombol POS", "cy_warn": "peringatan\n2 detik",
+        "cy_leave": "keluar HP", "cy_arr": "WAITING\ndi titik stop", "cy_cont": "Continue /\nSTART", "cy_move": "jalan lagi",
+        "cy_done": "DONE\ndi HP", "cy_go": "HP → stop", "cy_at": "Di stop", "cy_back": "Stop → HP",
+        "cy_held": "tertahan (field, E-stop, Pause):\ndihitung, juga ditampilkan 'held'", "cy_total": "Total cycle",
+        "cy_not": "tidak dihitung",
+        "rm": ["Maps: Continue mapping\ndari rev N; jalankan\npelan di bagian berubah",
+               "Edit areas di rev N+1:\nRe-map box di bagian itu\n+ dinding yang tetap",
+               "Preview: scan baru harus\npas dengan peta di\nsekitar kotak",
+               "Save re-mapped revision\n→ rev N+2; route dan\nmisi ikut dibawa",
+               "Run: Use this map;\nMake default at start-up;\nset posisi, Confirm"],
     },
 }
 
@@ -286,12 +317,98 @@ def webpage(t, out):
     fig.savefig(out, dpi=200); plt.close(fig)
 
 
+def stops(t, out):
+    """The three kinds of stop point (2026-12-03)."""
+    fig, ax = _ax(7.2, 3.0)
+    def amr(x, y, ang=0, col=BLUE):
+        import matplotlib.transforms as mt
+        r = Rectangle((x - 2.2, y - 1.3), 4.4, 2.6, fc="#eef3fb", ec=col, lw=1.3)
+        r.set_transform(mt.Affine2D().rotate_deg_around(x, y, ang) + ax.transData)
+        ax.add_patch(r)
+        ax.annotate("", (x + 3.0 * math.cos(math.radians(ang)), y + 3.0 * math.sin(math.radians(ang))), (x, y),
+                    arrowprops=dict(arrowstyle="-|>", color=col, lw=1.4))
+    for k, (title, x0) in enumerate(((t["st_a"], 1), (t["st_b"], 25), (t["st_c"], 49))):
+        ax.text(x0, 28, title, fontsize=8.6, fontweight="bold", color=INK)
+        ax.plot([x0, x0 + 22], [8, 8], color=INK2, lw=2.2)
+        ax.annotate("", (x0 + 22, 8), (x0 + 19, 8), arrowprops=dict(arrowstyle="-|>", color=INK2, lw=2))
+        ax.text(x0, 5.2, t["st_main"], fontsize=6.6, color=INK2)
+    # A: on the line
+    amr(12, 8)
+    ax.add_patch(Circle((12, 8), 0.6, fc=CRIT, ec="none"))
+    ax.text(12, 17.5, t["st_a1"], ha="center", fontsize=7, color=INK2)
+    # B: sideways S-curve
+    import numpy as np
+    xs = np.linspace(0, 1, 40)
+    def scurve(xa, xb, ya, yb):
+        u = (1 - np.cos(np.pi * xs)) / 2
+        return xa + (xb - xa) * xs, ya + (yb - ya) * u
+    x1, y1 = scurve(27, 33, 8, 15)
+    x2, y2 = scurve(38, 44, 15, 8)
+    ax.plot(x1, y1, color=AQUA, lw=2); ax.plot([33, 38], [15, 15], color=AQUA, lw=2); ax.plot(x2, y2, color=AQUA, lw=2)
+    amr(36, 15, 0, AQUA)
+    ax.add_patch(Circle((36, 15), 0.6, fc=CRIT, ec="none"))
+    ax.annotate("", (46, 15), (46, 8), arrowprops=dict(arrowstyle="<->", color=INK2, lw=0.9))
+    ax.text(46.4, 11.4, t["st_b2"], fontsize=6.2, color=INK2, va="center")
+    ax.annotate("", (36, 3.0), (27, 3.0), arrowprops=dict(arrowstyle="<->", color=INK2, lw=0.8))
+    ax.text(31.5, 0.6, t["st_b3"], fontsize=6.2, color=INK2, ha="center")
+    ax.annotate("", (44, 3.0), (36, 3.0), arrowprops=dict(arrowstyle="<->", color=INK2, lw=0.8))
+    ax.text(40, 0.6, t["st_b4"], fontsize=6.2, color=INK2, ha="center")
+    ax.text(36, 21.5, t["st_b1"], ha="center", fontsize=7, color=INK2)
+    # C: 90 deg spur
+    ax.plot([59, 59], [8, 18], color=ORANGE, lw=2)
+    amr(59, 18, 90, ORANGE)
+    ax.add_patch(Circle((59, 18), 0.6, fc=CRIT, ec="none"))
+    ax.text(60.8, 13, t["st_c1"], fontsize=6.2, color=INK2, va="center")
+    ax.text(58.2, 12, t["st_c2"], fontsize=6.2, color=INK2, va="center", ha="right")
+    fig.savefig(out, dpi=200); plt.close(fig)
+
+
+def cycle(t, out):
+    """What the cycle-time legs measure (2026-12-03)."""
+    fig, ax = _ax(7.2, 2.7)
+    y = 11
+    seg = [(2, 11, GRAY, t["cy_not"]), (11, 31, BLUE, t["cy_go"]), (31, 46, YELLOW, t["cy_at"]), (46, 69, BLUE, t["cy_back"])]
+    for xa, xb, col, lab in seg:
+        ax.add_patch(Rectangle((xa, y), xb - xa, 4, fc=col, ec="white", lw=1.5, alpha=0.9 if col != GRAY else 0.5))
+        ax.text((xa + xb) / 2, y + 2, lab, ha="center", va="center", fontsize=7.6 if col != GRAY else 6.0,
+                color="white" if col == BLUE else INK, fontweight="bold" if col != GRAY else "normal")
+    ax.add_patch(Rectangle((25.5, y), 4, 4, fc="none", ec=CRIT, lw=1.3, hatch="///"))
+    ax.annotate(t["cy_held"], (27.5, y), (24, 3.2), fontsize=6.4, ha="center", color=CRIT,
+                arrowprops=dict(arrowstyle="-", color=CRIT, lw=0.8))
+    ax.add_patch(Rectangle((41, y), 5, 4, fc="none", ec=INK2, lw=1, ls="--"))
+    marks = [(2, t["cy_start"]), (11, t["cy_leave"]), (31, t["cy_arr"]), (41, t["cy_cont"]), (46, t["cy_move"]), (69, t["cy_done"])]
+    for x, lab in marks:
+        ax.plot([x, x], [y + 4, y + 6.5], color=INK2, lw=0.8)
+        ax.text(x, y + 7.2, lab, ha="left" if x == 2 else "center", va="bottom", fontsize=6.4, color=INK2)
+    ax.text(6.5, y - 1.6, t["cy_warn"], ha="center", va="top", fontsize=5.8, color=INK2)
+    ax.text(43.5, y - 1.6, t["cy_warn"], ha="center", va="top", fontsize=5.8, color=INK2)
+    ax.annotate("", (69, 7.6), (11, 7.6), arrowprops=dict(arrowstyle="<->", color=NAVY_, lw=1))
+    ax.text(58, 6.2, t["cy_total"], ha="center", fontsize=7.2, color=NAVY_, fontweight="bold")
+    ax.text(1, 25.5, t["cy_t"], fontsize=9.5, fontweight="bold")
+    fig.savefig(out, dpi=200); plt.close(fig)
+
+
+def remap(t, out):
+    fig, ax = _ax(7.2, 1.7)
+    n = len(t["rm"])
+    w = 12.4
+    for i, s_ in enumerate(t["rm"]):
+        x = 1 + i * 14.2
+        last = i == n - 1
+        box(ax, x, 2, w, 12.5, s_, fc="#eef8ee" if last else PAPER, ec=GOOD if last else INK2, fs=6.3)
+        ax.text(x + 0.8, 12.6, str(i + 1), fontsize=8.5, fontweight="bold", color=BLUE)
+        if not last:
+            arrow(ax, (x + w + 0.1, 8.2), (x + 14.1, 8.2))
+    fig.savefig(out, dpi=200); plt.close(fig)
+
+
 def make_all(lang: str, outdir: str) -> dict:
     os.makedirs(outdir, exist_ok=True)
     t = L[lang]
     out = {}
     for name, fn in (("overview", overview), ("panel", panel), ("modes", modes), ("localise", localise), ("fields", fields),
-                     ("startflow", startflow), ("trouble", trouble), ("webpage", webpage)):
+                     ("startflow", startflow), ("trouble", trouble), ("webpage", webpage), ("stops", stops),
+                     ("cycle", cycle), ("remap", remap)):
         p = os.path.join(outdir, f"{name}.png")
         fn(t, p)
         out[name] = p
