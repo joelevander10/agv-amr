@@ -58,6 +58,8 @@ def executor_overrides() -> dict:
         releases a route wait step (START does too).
       * taper_decel / taper_jerk / end_decel: amr_navigation.route.QR_AUTO_* (2026-11-06).
       * auto_reloc_max 3: a localisation loss during a run relocalises and continues (2026-11-09).
+      * verify_position_m 0.20 (default 0.15): the end-of-step, wait and rejoin position check
+        (owner 2026-12-03).
     The protective field is used again (use_protective_field false 2026-09-24..11-02, while
     the QR ran on a broken nanoScan3)."""
     from agv_core import config  # noqa: PLC0415 - the vehicle profile (AGV_PROFILE)
@@ -91,6 +93,10 @@ def executor_overrides() -> dict:
             # an in-place turn may wander 0.15 m (default 0.10): 2026-11-11 three start spins
             # faulted at 0.11-0.14 m (EXEC_TURN_FAILED "turn centre drifted")
             "centre_drift_m": 0.15,
+            # end-of-step check 0.15 -> 0.20 m (owner 2026-12-03): EXEC_ENDPOINT_MISSED at
+            # 0.150 m / 3.8 deg - an AMCL correction worked in when the AMR stood still (the
+            # pose smoother takes AMCL's pose at once at a stop). Also the wait / rejoin gate.
+            "verify_position_m": 0.20,
         }
     return {}
 

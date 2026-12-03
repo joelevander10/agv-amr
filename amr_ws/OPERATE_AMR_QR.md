@@ -498,7 +498,7 @@ started, the body speed and **R − L** in mm/s (0 when driving straight; it sho
      has waited; the drives are off and the brakes held. Do the job, step clear, then
      press **Continue** on the Run page (bottom of the left column; it is only enabled
      while WAITING) or **START** on the panel. Everything is checked again first: AUTO,
-     localisation READY, the vehicle still and within 0.15 m / 8° of the wait point (if it
+     localisation READY, the vehicle still and within 0.20 m / 8° of the wait point (if it
      was nudged in MANUAL, put it back or Abort). Then the 2 s pre-move warning, then it
      drives on. A refused Continue says why under the run state.
    - Something in front: the scanner's warning fields slow the vehicle and the
@@ -571,7 +571,7 @@ restart or power cut. Operator and engineer can both use it.
    checks the AMR is **on the step where it stopped**:
    - straight / arc / reverse / go-home: at most **0.30 m** beside the path, not before the
      step's start, heading within **20°** of the path's there;
-   - turn in place: within 0.15 m of the turn point and facing somewhere on that turn. It
+   - turn in place: within 0.20 m of the turn point and facing somewhere on that turn. It
      turns **only the part that is left** (stopped at 30° of a 90° turn: it turns 60°);
    - wait step: at the wait point, then it waits again.
 
