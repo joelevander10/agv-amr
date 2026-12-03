@@ -770,6 +770,111 @@ def create_app(
             {"ok": True, "route_id": route.route_id, "revision": revision, "sha256": sha, "path": path}
         )
 
+    # Carry routes and missions onto a new revision (owner 2026-12-03). Edit areas and Re-map
+    # save a NEW revision on purpose - a route and its mission stay bound (sha256) to the map
+    # they were checked on - but redoing every route by hand after a dynamic box was the cost.
+    # This copies the newest revision of every route drawn on `from_revision` onto this one,
+    # checks each again on the new map (main routes first: a POS route is re-pointed at its
+    # main route's new revision), saves it and makes a mission for each route that had one on
+    # the old revision. A route that fails the check is reported and left for the Routes page.
+    # Same orientation only: never across a rotation (the routes would point elsewhere).
+    @app.post("/api/maps/<map_id>/<int:rev>/carry")
+    def api_route_carry(map_id: str, rev: int):
+        d, err = _body()
+        if err:
+            return err
+        src = d.get("from_revision")
+        if isinstance(src, bool) or not isinstance(src, int) or src < 1 or src == rev:
+            return _result(False, "from_revision must be another revision of this map", 400)
+        maps_dir = app.config["MAPS_DIR"]
+        try:
+            m_new, _g = bundle(map_id, rev)
+            m_old, _g = bundle(map_id, src)
+        except (mb.BundleError, gridio.GridError) as e:
+            return _result(False, str(e), 404)
+        if abs(mb.slam_frame_rad(m_new) - mb.slam_frame_rad(m_old)) > 1e-6:
+            return _result(False, f"rev{src} and rev{rev} are turned differently: draw the routes again", 409)
+        old: dict[str, tuple[Route, int]] = {}  # route id -> its newest revision drawn on src
+        on_new: dict[str, int] = {}  # route id -> its newest revision already on this revision
+        for rid, revs in store.list_routes(maps_dir, map_id).items():
+            for rr in reversed(revs):
+                try:
+                    r, _sha = store.load_route(maps_dir, map_id, rid, rr)
+                except (store.StoreError, RouteError):
+                    continue
+                if r.map.revision == rev:
+                    on_new.setdefault(rid, rr)
+                elif r.map.revision == src:
+                    old.setdefault(rid, (r, rr))
+        had_mission = {
+            str(x.get("route", {}).get("id"))
+            for x in store.list_missions(maps_dir)
+            if x.get("map", {}).get("id") == map_id and x.get("map", {}).get("revision") == src
+        }
+        carried, failed, already = [], [], []
+        order = sorted(old, key=lambda k: (old[k][0].branch is not None, k))  # main routes first
+        for rid in order:
+            route, rr = old[rid]
+            if rid in on_new:
+                already.append({"route_id": rid, "revision": on_new[rid]})
+                continue
+            payload = route.to_dict()
+            if route.branch is not None:
+                main_id = route.branch.main_route_id
+                if main_id not in on_new:
+                    failed.append({"route_id": rid, "why": f"its main route {main_id} is not on rev{rev}"})
+                    continue
+                payload["branch"]["main_revision"] = on_new[main_id]
+            try:
+                new_route, v = _validate_payload(map_id, rev, payload)
+            except RouteError as e:
+                failed.append({"route_id": rid, "why": str(e)})
+                continue
+            if not v.ok:
+                why = "; ".join(f"{i.step_id + ': ' if i.step_id else ''}{i.message}" for i in v.issues[:3])
+                failed.append({"route_id": rid, "why": why or "does not validate on the new map"})
+                continue
+            try:
+                new_rr, _path, _sha = store.save_route(maps_dir, new_route)
+            except store.StoreError as e:
+                failed.append({"route_id": rid, "why": str(e)})
+                continue
+            on_new[rid] = new_rr
+            row = {"route_id": rid, "from": rr, "revision": new_rr, "mission_id": None}
+            if rid in had_mission:
+                out, _status = _create_mission(map_id, rev, rid, new_rr)
+                if out.get("ok"):
+                    row["mission_id"] = out["mission_id"]
+                else:
+                    row["mission_error"] = out.get("message") or "; ".join(
+                        i.get("message", "") for i in out.get("issues", [])[:2]
+                    )
+            carried.append(row)
+        n_mis = sum(1 for c in carried if c["mission_id"])
+        msg = (
+            f"{len(carried)} route(s) brought from rev{src} to rev{rev} ({n_mis} mission(s) made)"
+            if carried or not old
+            else f"no route brought from rev{src}"
+        )
+        if not old:
+            msg = f"rev{src} has no routes to bring along"
+        if failed:
+            msg += "; NOT brought: " + ", ".join(f["route_id"] for f in failed) + " - fix them in Routes"
+        if already:
+            msg += "; already on it: " + ", ".join(a["route_id"] for a in already)
+        return jsonify(
+            {
+                "ok": True,
+                "map_id": map_id,
+                "revision": rev,
+                "from_revision": src,
+                "carried": carried,
+                "failed": failed,
+                "already": already,
+                "message": msg,
+            }
+        )
+
     # The route editor's Measure tool snaps to saved routes (2026-11-03). All revisions of a map
     # share one frame (edits repaint cells, never move the origin), so every route of the map id
     # is a valid target. Compiled only: no clearance sweep and no ROS route preview, unlike
@@ -859,26 +964,32 @@ def create_app(
         ):
             return _result(False, "map_id, map_revision, route_id, route_revision required", 400)
         map_id, rev, route_id, rrev = req
+        out, status = _create_mission(map_id, rev, route_id, rrev, d.get("mission_id") or "")
+        return jsonify(out), status
+
+    def _create_mission(map_id: str, rev: int, route_id: str, rrev: int, mission_id: str = "") -> tuple:
+        """A mission for a saved route on a map revision, validated again (the web's Create
+        mission and the route carry-over). (body, HTTP status)."""
         try:
             m, g = bundle(map_id, rev)
             route, sha = store.load_route(app.config["MAPS_DIR"], map_id, route_id, rrev)
             # a mission binds the newest label set of its map revision (gls-wait-coding-plan §C.1)
             lab = labels_for(map_id, rev)
         except RouteError as e:
-            return _result(False, f"stored route unreadable: {e}", 422)
+            return {"ok": False, "message": f"stored route unreadable: {e}"}, 422
         except (store.StoreError, mb.BundleError, gridio.GridError) as e:
-            return _result(False, str(e), 404)
+            return {"ok": False, "message": str(e)}, 404
         if lab is not None and lab[0]["map"].get("sha256") != m.sha256:
             lab = None  # recorded on another bundle of this revision: not this map's labels
         ex = extras(map_id, rev)
         v = validate(route, m, g, fp, ex["keepout"], ex["dynamic"], lab[0] if lab else None)
         v = _branch_check(map_id, route, v)
         if not v.ok:
-            return jsonify({"ok": False, "issues": [i.to_dict() for i in v.issues]}), 422
+            return {"ok": False, "issues": [i.to_dict() for i in v.issues]}, 422
         # route ids/revisions are per map; missions share one directory: the default id names the
         # map, and the label set when one is bound (a newer set is a new mission, not a conflict)
         bound = {"revision": lab[0]["revision"], "sha256": lab[1]} if lab else None
-        mission_id = d.get("mission_id") or (
+        mission_id = mission_id or (
             f"{map_id}_rev{rev}_{route_id}_rev{rrev}" + (f"_labels{bound['revision']}" if bound else "")
         )
         try:
@@ -886,10 +997,10 @@ def create_app(
                 app.config["MAPS_DIR"], mission_id, map_id, rev, m.sha256, route_id, rrev, sha, bound
             )
         except store.StoreConflict as e:
-            return _result(False, str(e), 409)
+            return {"ok": False, "message": str(e)}, 409
         except store.StoreError as e:
-            return _result(False, str(e), 400)
-        return jsonify({"ok": True, "mission_id": mission_id, "path": path, "labels": bound})
+            return {"ok": False, "message": str(e)}, 400
+        return {"ok": True, "mission_id": mission_id, "path": path, "labels": bound}, 200
 
     # ---- removing maps, routes and missions (2026-11-06) -----------------------------
     # Engineer only. Moved to <maps>/.trash, never erased (amr_web/deletion.py). Two calls:

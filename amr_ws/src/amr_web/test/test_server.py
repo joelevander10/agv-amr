@@ -1104,3 +1104,53 @@ def test_cycle_times_endpoints_serve_the_report_and_a_csv(env):
     assert "attachment" in r.headers["Content-Disposition"]
     row = r.get_data(as_text=True).splitlines()[1]
     assert row.endswith(",pos2,,r1,DONE,150.0,HP,POS 2,40.0,0.0,POS 2,60.0,POS 2,HP,50.0,0.0")
+
+
+def test_carry_brings_routes_and_missions_to_the_new_revision(env):
+    """Edit areas, "Bring routes and missions to the new revision" (2026-12-03): every route of
+    the old revision is checked again and saved on the new one, a POS route re-pointed at its
+    main route's new revision, and a mission made where the old revision had one."""
+    client, _stub, maps, _rev_dir, _manifest = env
+    main = route_payload([S("s1", 4.0, 0.0), S("s2", 8.0, 0.0)], route_id="main")
+    wait = {"id": "b1", "type": "wait", "name": "POS 1"}
+    pos = route_payload([S("s1", 4.0, 0.0), wait, S("s2", 8.0, 0.0)], route_id="pos1")
+    pos["branch"] = {
+        "main_route_id": "main",
+        "main_revision": 1,
+        "leave_after": "s1",
+        "rejoin_after": "s1",
+        "steps": ["b1"],
+    }
+    for p in (main, pos):
+        r = client.post("/api/maps/sim_factory/1/routes/save", json=p)
+        assert r.status_code == 200 and r.json["revision"] == 1, r.json
+    other = route_payload([S("s1", 6.0, 0.0)], route_id="spare")  # no mission: none is made
+    assert client.post("/api/maps/sim_factory/1/routes/save", json=other).status_code == 200
+    for rid in ("main", "pos1"):
+        body = {"map_id": "sim_factory", "map_revision": 1, "route_id": rid, "route_revision": 1}
+        assert client.post("/api/missions", json=body).status_code == 200
+    edit = {"ops": [{"op": "dynamic", "polygon": _rect(1.0, -6.0, 2.0, -5.0)}], "note": "trolleys"}
+    assert client.post("/api/maps/sim_factory/1/edit", json=edit).json["revision"] == 2
+
+    r = client.post("/api/maps/sim_factory/2/carry", json={"from_revision": 1})
+    assert r.status_code == 200 and r.json["failed"] == [], r.json
+    got = {c["route_id"]: c for c in r.json["carried"]}
+    assert got["main"]["revision"] == 2 and got["main"]["mission_id"] == "sim_factory_rev2_main_rev2"
+    assert got["pos1"]["mission_id"] == "sim_factory_rev2_pos1_rev2" and got["spare"]["mission_id"] is None
+    pos2 = client.get("/api/maps/sim_factory/2/routes/pos1/2").json
+    assert pos2["ok"] and pos2["route"]["map"]["revision"] == 2
+    assert pos2["route"]["branch"]["main_revision"] == 2
+    again = client.post("/api/maps/sim_factory/2/carry", json={"from_revision": 1}).json
+    assert again["carried"] == [] and {a["route_id"] for a in again["already"]} == {"main", "pos1", "spare"}
+
+    # a wall painted across the line: main does not fit, pos1 cannot follow it - both reported
+    wall = {"ops": [{"op": "paint", "value": "occupied", "polygon": _rect(5.8, -0.3, 6.2, 0.3)}]}
+    assert client.post("/api/maps/sim_factory/1/edit", json=wall).json["revision"] == 3
+    r = client.post("/api/maps/sim_factory/3/carry", json={"from_revision": 1}).json
+    assert {f["route_id"] for f in r["failed"]} == {"main", "pos1", "spare"} and r["carried"] == []
+    assert "NOT brought" in r["message"]
+
+    assert client.post("/api/maps/sim_factory/1/rotate", json={"angle_deg": 3.0}).json["revision"] == 4
+    assert client.post("/api/maps/sim_factory/4/carry", json={"from_revision": 1}).status_code == 409
+    assert client.post("/api/maps/sim_factory/2/carry", json={"from_revision": 2}).status_code == 400
+    assert client.post("/api/maps/sim_factory/2/carry", json={"from_revision": 9}).status_code == 404

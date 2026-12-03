@@ -163,6 +163,18 @@ function showInfo() {
   ]);
 }
 
+// Bring the routes and missions of the revision just edited onto the new one (2026-12-03,
+// server /carry): each route is checked again on the new map; a failure is listed, not hidden.
+async function carryRoutes(forMap, to, from) {
+  if (!$('rv-carry') || !$('rv-carry').checked) return '';
+  const { status, data } = await api(`/api/maps/${forMap}/${to}/carry`, { from_revision: from });
+  if (status !== 200) { log(`routes not brought along: ${data.message || status}`, 'bad'); return ` Routes NOT brought along (${data.message || status}): save them on rev${to} in Routes.`; }
+  (data.failed || []).forEach(f => log(`${f.route_id} not brought along: ${f.why}`, 'bad'));
+  (data.carried || []).forEach(c => log(`${c.route_id} rev${c.from} → rev${c.revision}${c.mission_id ? ' · mission ' + c.mission_id : ''}${c.mission_error ? ' · mission NOT made: ' + c.mission_error : ''}`, c.mission_error ? 'bad' : ''));
+  log(data.message, (data.failed || []).length ? 'bad' : '');
+  return ` ${data.message}.`;
+}
+
 $('btn-rv-save').onclick = async () => {
   if (saving) return;
   if (!ops.length) { log('nothing to save: draw an edit first', 'bad'); return; }
@@ -172,7 +184,8 @@ $('btn-rv-save').onclick = async () => {
     const { status, data } = await api(`/api/maps/${forMap}/${forRev}/edit`, { ops: sent, note: $('rv-note').value.trim() });
     if (status !== 200) { $('rv-msg').textContent = `not saved: ${data.message || status}`; log(`map edit refused: ${data.message || status}`, 'bad'); return; }
     log(data.message);
-    const done = `${data.message}. Select ${forMap} rev${data.revision} on the Run page to drive on it; re-save routes on it in Routes.`;
+    const carried = await carryRoutes(forMap, data.revision, forRev);
+    const done = `${data.message}.${carried || ' Re-save the routes on it in Routes and make their missions again.'} Then use ${forMap} rev${data.revision} on the Run page (View / activate → Use this map on the vehicle).`;
     if (c !== mapToken) return;  // another map was selected meanwhile: leave that selection alone
     ops = []; history = []; future = []; $('rv-note').value = '';
     await fillMapSelect($('rv-map'));
@@ -380,12 +393,13 @@ $('btn-remap-save').onclick = async () => {
     const { status, data } = await api(`/api/maps/${forMap}/${forRev}/remap`, { boxes: remapBoxes.slice(), note: $('rv-note').value.trim(), force });
     if (status !== 200) { $('rv-remap-check').textContent = `not saved: ${data.message || status}`; $('rv-remap-check').classList.toggle('bad', true); log(`re-map refused: ${data.message || status}`, 'bad'); return; }
     log(data.message);
+    const carried = await carryRoutes(forMap, data.revision, forRev);
     if (c !== mapToken) return;
     $('rv-note').value = '';
     remapBoxes = []; remapStale();  // applied: they are done
     await fillMapSelect($('rv-map'));
     $('rv-map').value = shown = `${forMap}/${data.revision}`;
     await selectMap(shown);
-    $('rv-msg').textContent = `${data.message}. Validate and save the routes on it in Routes, make their missions again, then use it on the Run page.`;
+    $('rv-msg').textContent = `${data.message}.${carried || ' Validate and save the routes on it in Routes, make their missions again.'} Then use it on the Run page.`;
   } finally { saving = false; refresh(); }
 };

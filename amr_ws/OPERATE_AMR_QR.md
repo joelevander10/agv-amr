@@ -275,8 +275,28 @@ everything again:
 4. **Save re-mapped revision** → rev N+2: inside the boxes every cell the drive saw is what it
    saw (free or occupied); cells it did not see, and everything outside the boxes, stay as
    they were. Dynamic and keepout areas, the survey mark and the homepost are unchanged.
-5. As after any map edit: in **Routes** open each route on rev N+2, **Validate**, **Save
-   revision**, **Create mission**; on **Run**, use rev N+2.
+5. As after any map edit: with **Bring routes and missions to the new revision** ticked
+   (Edit areas, under Note - the default) the routes come along by themselves (§3e). Then on
+   **Run**, use rev N+2.
+
+### 3e. Every save is a new revision: routes and missions come along
+
+Edit areas (dynamic boxes, paint, despeckle) and Re-map always save a **new** revision:
+a route and its mission stay bound to the exact map they were checked on, so a mission can
+never run on a map it was not validated against. With **Bring routes and missions to the
+new revision** ticked (Edit areas, under Note; on by default, 2026-12-03), the same Save also:
+
+- copies the newest revision of **every route drawn on the revision you edited** onto the new
+  one, checks it again there (main routes first; a POS route is pointed at its main route's
+  new revision by itself) and saves it;
+- makes the **mission** again for every route that had one on the old revision (the POS
+  buttons and F1-F4 then find it on the new revision).
+
+The log lists each route (`main rev3 → rev4 · mission …`). A route that does **not** fit the
+new map (a box made its path blocked) is listed as **NOT brought** with the reason: fix it in
+Routes on the new revision. A rotated revision is never carried (its routes would point
+elsewhere): draw them again. Untick the box to carry nothing. The old revision and its
+missions stay as they were; then use the new revision on the Run page.
 
 ## 4. Draw a route (Routes page) — nothing moves
 
