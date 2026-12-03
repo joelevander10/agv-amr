@@ -19,6 +19,11 @@
         <button id="btn-idle" class="big">Return to idle</button>
       </div>
       <p class="note">Selecting only changes the picture. <b>Use this map</b> replaces the navigation software on that exact revision (vehicle stopped, nothing running, no emergency) and does not move anything.</p>
+      <div class="bar">
+        <button id="btn-default-map" class="tool" title="After a restart or power-on the vehicle switches this map on by itself (as Use this map). Set the position afterwards as usual.">Make default at start-up</button>
+        <button id="btn-default-clear" class="tool" title="Start in IDLE after a restart, as before">No default</button>
+      </div>
+      <p id="default-map-note" class="note"></p>
       <div class="sep"></div>
       <h2>Localisation <small>AMCL · monitor</small></h2>
       {# The three steps in order, so nobody has to know which button comes first.

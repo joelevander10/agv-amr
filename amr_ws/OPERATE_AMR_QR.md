@@ -72,6 +72,14 @@ The USB keypad has the same buttons: **G** = START, **ENTER** = STOP, **E** = E-
    | Command | `none` |
 
    Localisation and Run show `–`.
+
+   **Start-up map** (2026-12-03): if one is set, Mode goes on to `NAVIGATION` on that map by
+   itself a few seconds later (Alarms: "The start-up map was switched on"); then set the
+   position (Chapter 5) and Confirm as usual. To set it: Run page, Map & pose, pick the
+   revision under View / activate and press **Make default at start-up**; **No default**
+   goes back to starting in IDLE. The line under the buttons says which one is set. If it
+   cannot be switched on (E-stop pressed for 2 minutes after power-on, the revision
+   removed), Alarms says why and the vehicle stays in IDLE: pick the map by hand.
 4. If Drives is not ARMED, check the **Alarms** page. Common causes:
    - E-stop pressed.
    - An I/O module is off: the DIO at 192.168.1.40 or the analog module at .30.

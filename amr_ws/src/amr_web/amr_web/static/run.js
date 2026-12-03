@@ -218,6 +218,29 @@ onState(st => {
 });
 $('btn-activate').onclick = () => { if (!mapId) return; operation('/api/mode', { target: 'navigation', map_id: mapId, map_revision: mapRev }); };
 $('btn-idle').onclick = () => operation('/api/mode', { target: 'idle' });
+// The start-up map (2026-12-03): switched on by the supervisor after a restart.
+function showDefaultMap(d) {
+  const el = $('default-map-note');
+  if (!el) return;
+  el.textContent = d ? `Start-up map: ${d.map_id} rev${d.revision} - switched on by itself after a restart (then set the position).`
+    : 'No start-up map: after a restart pick the map here and press Use this map.';
+  if ($('btn-default-clear')) $('btn-default-clear').disabled = !d;
+}
+(async () => {
+  const { status, data } = await apiGet('/api/default_map');
+  if (status === 200 && data) showDefaultMap(data.default);
+})();
+if ($('btn-default-map')) $('btn-default-map').onclick = async () => {
+  if (!mapId) { log('pick a map first', 'bad'); return; }
+  const { status, data } = await api('/api/default_map', { map_id: mapId, revision: mapRev });
+  log(data.message || `refused (${status})`, status === 200 ? '' : 'bad');
+  if (status === 200) showDefaultMap(data.default);
+};
+if ($('btn-default-clear')) $('btn-default-clear').onclick = async () => {
+  const { status, data } = await api('/api/default_map', { map_id: null });
+  log(data.message || `refused (${status})`, status === 200 ? '' : 'bad');
+  if (status === 200) showDefaultMap(null);
+};
 // A localisation loss report (Alarms page, Show on map: /run?loss=<name>, 2026-11-09): the scan
 // of that moment by class, where the AMR was and where the correction put it.
 let loss = null;

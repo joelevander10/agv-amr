@@ -373,6 +373,14 @@ def _rows() -> tuple[Alarm, ...]:
           "Nothing to do.", "Selector, Start/Reset edge or pendant change from panel_node."),
         a("BOOT_READY", INFO, "auto", "The vehicle is ready",
           "Nothing to do.", "End-of-boot report from the supervisor; the text lists anything missing."),
+        a("DEFAULT_MAP_STARTED", INFO, "auto", "The start-up map was switched on",
+          "Set the position on the Run page, then confirm.",
+          "Boot: the supervisor activated the default map (Run page, Make default at start-up; "
+          "~/.amr/default_map.json) once IDLE, as Use this map would."),
+        a("DEFAULT_MAP_FAILED", WARN, "operator", "The start-up map could not be switched on",
+          "Pick the map on the Run page and press Use this map on the vehicle.",
+          "Boot: the default map is missing, unreadable or was not admitted within 120 s (an "
+          "emergency, the vehicle moving); the text says why. The setting is kept for the next boot."),
         a("LABEL_RECORDED", INFO, "auto", "A floor label was recorded on the map",
           "Nothing to do.", "Record label here, or HOME at survey start: a new label-set revision "
           "(gls-wait-coding-plan §C). New missions bind it; existing ones keep theirs."),

@@ -1,5 +1,6 @@
 """Flask API against a stub adapter and a temp maps dir (spec §8 "Coordinates", T6)."""
 
+import json
 import math
 import os
 import struct
@@ -1154,3 +1155,19 @@ def test_carry_brings_routes_and_missions_to_the_new_revision(env):
     assert client.post("/api/maps/sim_factory/4/carry", json={"from_revision": 1}).status_code == 409
     assert client.post("/api/maps/sim_factory/2/carry", json={"from_revision": 2}).status_code == 400
     assert client.post("/api/maps/sim_factory/2/carry", json={"from_revision": 9}).status_code == 404
+
+
+def test_the_start_up_map_is_set_checked_and_cleared(env, tmp_path):
+    """Run page, Make default at start-up (2026-12-03): state_dir/default_map.json, read by
+    the supervisor after boot. Only a revision that exists is accepted."""
+    client, _stub, _maps, _rev_dir, _manifest = env
+    path = tmp_path / "state" / "default_map.json"
+    assert client.get("/api/default_map").get_json() == {"default": None}
+    assert client.post("/api/default_map", json={"map_id": "sim_factory", "revision": 9}).status_code == 404
+    assert client.post("/api/default_map", json={"map_id": "sim_factory", "revision": "1"}).status_code == 400
+    r = client.post("/api/default_map", json={"map_id": "sim_factory", "revision": 1})
+    assert r.status_code == 200 and r.get_json()["default"] == {"map_id": "sim_factory", "revision": 1}
+    assert json.loads(path.read_text())["revision"] == 1
+    assert client.get("/api/default_map").get_json()["default"] == {"map_id": "sim_factory", "revision": 1}
+    assert client.post("/api/default_map", json={"map_id": None}).get_json()["default"] is None
+    assert not path.exists()

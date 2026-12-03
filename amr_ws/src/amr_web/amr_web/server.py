@@ -1296,6 +1296,65 @@ def create_app(
         status = 503 if "unavailable" in message else 409
         return jsonify({"ok": False, "operation_id": operation_id, "message": message}), status
 
+    # The start-up map (owner 2026-12-03): the supervisor activates it once after boot
+    # (amr_bringup supervisor_node DEFAULT_MAP_FILE), so a restart needs no map choice.
+    def _default_map_path() -> str:
+        return os.path.join(app.config["STATE_DIR"], "default_map.json")
+
+    def _default_map() -> dict | None:
+        try:
+            with open(_default_map_path(), encoding="utf-8") as fh:
+                d = json.load(fh)
+            return {"map_id": str(d["map_id"]), "revision": int(d["revision"])}
+        except (OSError, ValueError, TypeError, KeyError):
+            return None
+
+    @app.get("/api/default_map")
+    def api_default_map_get():
+        return jsonify({"default": _default_map()})
+
+    @app.post("/api/default_map")
+    def api_default_map_set():
+        """{"map_id", "revision"}: that revision becomes the start-up map; {"map_id": null}
+        (or "") clears it - the vehicle then starts in IDLE as before."""
+        d, err = _body()
+        if err:
+            return err
+        map_id = d.get("map_id")
+        path = _default_map_path()
+        if not map_id:
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                return _result(False, f"could not clear the start-up map: {e}", 500)
+            return jsonify({"ok": True, "default": None, "message": "no start-up map: it starts in IDLE"})
+        rev = d.get("revision")
+        if not isinstance(map_id, str) or isinstance(rev, bool) or not isinstance(rev, int) or rev < 1:
+            return _result(False, "map_id and a revision (1, 2, ...) are needed", 400)
+        try:
+            bundle(map_id, rev)  # the exact revision must exist and verify
+        except (mb.BundleError, gridio.GridError) as e:
+            return _result(False, str(e), 404)
+        tmp = path + ".tmp"
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump({"map_id": map_id, "revision": rev, "set": time.strftime("%Y-%m-%dT%H:%M:%S")}, fh)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+        except OSError as e:
+            return _result(False, f"could not save the start-up map: {e}", 500)
+        return jsonify(
+            {
+                "ok": True,
+                "default": {"map_id": map_id, "revision": rev},
+                "message": f"{map_id} rev{rev} is the start-up map: switched on by itself after a restart",
+            }
+        )
+
     @app.post("/api/mode")
     def api_mode():
         d, err = _body()

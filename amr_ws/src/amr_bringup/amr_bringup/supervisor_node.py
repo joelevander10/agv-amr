@@ -22,6 +22,7 @@ island or the map files' contents beyond bundle verification.
 from __future__ import annotations
 
 import faulthandler
+import json
 import os
 import signal
 import sys
@@ -78,6 +79,10 @@ RESPAWN_TRIES = 3
 # How long a boot-time event waits for a listener (the web is spawned by this process
 # and takes a few seconds to subscribe) before it is given up on and only logged.
 DEFER_EVENT_S = 60.0
+# The start-up map (owner 2026-12-03): <state_dir>/default_map.json {"map_id", "revision"},
+# written by the web; tried after boot until admitted, for this long at most.
+DEFAULT_MAP_FILE = "default_map.json"
+DEFAULT_MAP_WAIT_S = 120.0
 
 # Mode replacement targets a client may ask for. MAPPING is absent deliberately: a survey
 # starts through /amr/supervisor/survey, not here. Keep the two dicts inverse of each other.
@@ -135,6 +140,11 @@ class Supervisor(Node):
         self._disk_level = rd.DISK_OK
         self._t_disk = 0.0
         self._deferred: list[tuple[int, str, str, float]] = []
+        # The start-up map (owner 2026-12-03): Run page "Make default at start-up" writes
+        # <state_dir>/default_map.json; after boot reaches IDLE it is activated once, as the
+        # web's Use this map would be. Tried until admitted, for DEFAULT_MAP_WAIT_S at most.
+        self._default_due: float | None = None
+        self._default_next = 0.0
         # Optional groups the supervisor brings back by itself (plan phase 3.1).
         self._respawnable: dict[str, list[str]] = {}
         self._respawn_at: dict[str, float] = {}
@@ -1038,6 +1048,7 @@ class Supervisor(Node):
             if rd.base_ready(self.snap, now) and self.snap.mux_acknowledged(self.generation, now):
                 self._boot_report(now, "")
                 self._set(fsm.IDLE, "", "")
+                self._default_due = now
             elif now > self._boot_deadline:
                 missing = rd.base_missing(self.snap, now)
                 self._boot_report(now, missing)
@@ -1054,6 +1065,7 @@ class Supervisor(Node):
                 self.get_logger().info("base ready after the boot budget")
                 self._boot_report(now, "")
                 self._set(fsm.IDLE, "", "")
+                self._default_due = now
                 return
         if self.txn is not None:
             self._step_transaction(now)
@@ -1061,6 +1073,61 @@ class Supervisor(Node):
             self._step_survey(now)
         elif self.mode == fsm.FAULT:
             self._worker_done()
+        elif self._default_due is not None:
+            self._default_map(now)
+
+    def _default_map_path(self) -> str:
+        # the web writes it under AMR_STATE_DIR (web_node): read the same place
+        return os.path.join(os.environ.get("AMR_STATE_DIR", self.state_dir), DEFAULT_MAP_FILE)
+
+    def _default_map(self, now: float) -> None:
+        """Boot: activate the start-up map once IDLE (owner 2026-12-03). Anything the operator
+        does first (another mode, a survey) wins: the default is then dropped for this boot."""
+        if self.mode != fsm.IDLE:
+            self._default_due = None
+            return
+        if now < self._default_next:
+            return
+        self._default_next = now + 2.0
+        try:
+            with open(self._default_map_path(), encoding="utf-8") as fh:
+                d = json.load(fh)
+            want_id, want_rev = str(d["map_id"]), int(d["revision"])
+        except FileNotFoundError:
+            self._default_due = None  # no default set: stay in IDLE as before
+            return
+        except (OSError, ValueError, TypeError, KeyError) as e:
+            self._default_due = None
+            self._event(Event.WARN, "DEFAULT_MAP_FAILED", f"default_map.json unreadable: {e}")
+            return
+        decision = fsm.admit(self.mode, fsm.REQ_NAVIGATION, self._conditions())
+        if not decision.ok:
+            if now - self._default_due > DEFAULT_MAP_WAIT_S:
+                self._default_due = None
+                self._event(
+                    Event.WARN,
+                    "DEFAULT_MAP_FAILED",
+                    f"{want_id} rev{want_rev} not started within {DEFAULT_MAP_WAIT_S:.0f} s: "
+                    + decision.reason,
+                )
+            return
+        try:
+            map_id, rev, sha = rd.resolve_map(self.maps_dir, want_id, want_rev)
+        except Exception as e:  # noqa: BLE001 - reported to the operator
+            self._default_due = None
+            self._event(Event.WARN, "DEFAULT_MAP_FAILED", f"{want_id} rev{want_rev}: {e}")
+            return
+        self._default_due = None
+        op, _ = self.book.submit(
+            f"default-map-{self.instance}",
+            fsm.REQ_NAVIGATION,
+            map_id=map_id,
+            map_revision=rev,
+            map_sha256=sha,
+        )
+        self._begin_transaction(op, fsm.NAVIGATION, map_id, rev, sha)
+        self.get_logger().info(f"start-up map {map_id} rev{rev}: activating")
+        self._event(Event.INFO, "DEFAULT_MAP_STARTED", f"start-up map {map_id} rev{rev} switched on")
 
     # --------------------------------------------------------------- shutdown
 
