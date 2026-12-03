@@ -491,6 +491,10 @@ qr_base.*
     Never above route_v_mps; compiled lower where the turn rate v / R would pass the
     arc ceiling (0.40 m/s needs R >= 1 m). amr-qr-01 2026-11-18: 0.70 straights, 0.40 arcs.
 
+    home_slow_m / home_slow_v_mps: the run's last home_slow_m metres into the homepost (the
+    end of the route on its last pass) run at most at home_slow_v_mps; the AMR slows down to
+    it before, as for a slow zone. 0 m = off. amr-qr-01 2026-12-03: 1.5 m at 0.25 m/s.
+
     USB keypad (keypad_*, amr_base qr_keypad): the KIM2A / Kayaba wireless
     keypad on the QR PC. W/A/S/D and the arrows are a second pendant (hold to
     drive, MANUAL only, pendant speeds and S-curve; W+A etc. curve); G is the
@@ -764,6 +768,9 @@ _QR_SCHEMA = {
         "route_v_mps":             ("QR_ROUTE_V_MPS", float),
         # arc / go-home speed (amr_navigation.route.arc_speed_default)
         "arc_v_mps":               ("QR_ARC_V_MPS", float),
+        # the run's last metres into the homepost (route executor home_slow_*)
+        "home_slow_m":             ("QR_HOME_SLOW_M", float),
+        "home_slow_v_mps":         ("QR_HOME_SLOW_V_MPS", float),
         # USB keypad on the QR PC (amr_base qr_keypad)
         "keypad_enabled":          ("QR_KEYPAD_ENABLED", bool),
         "keypad_name_contains":    ("QR_KEYPAD_NAME_CONTAINS", str),
@@ -1412,6 +1419,10 @@ def _validate_qr(ns, check):
           f"top speed vehicle.motor_max_rpm gives; raise motor_max_rpm (and calibrate) to go faster")
     check(0.1 <= g("QR_ARC_V_MPS") <= g("QR_ROUTE_V_MPS") + 1e-9,
           f"qr_base.arc_v_mps ({g('QR_ARC_V_MPS'):g}) must be in 0.1..route_v_mps "
+          f"({g('QR_ROUTE_V_MPS'):g}) m/s")
+    check(0.0 <= g("QR_HOME_SLOW_M") <= 5.0, "qr_base.home_slow_m must be in 0..5 m (0 = off)")
+    check(0.05 <= g("QR_HOME_SLOW_V_MPS") <= g("QR_ROUTE_V_MPS") + 1e-9,
+          f"qr_base.home_slow_v_mps ({g('QR_HOME_SLOW_V_MPS'):g}) must be in 0.05..route_v_mps "
           f"({g('QR_ROUTE_V_MPS'):g}) m/s")
 
     # -- encoders ------------------------------------------------------------

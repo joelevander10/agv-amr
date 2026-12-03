@@ -532,6 +532,11 @@ route start` and `last stop … from its end`, in mm ahead / left of the AMR's h
   or a dynamic area there). Map it again with the area empty, or keep fixed structure in
   the scanner's view.
 
+**It comes into the homepost slowly** (2026-12-03): on the last pass of a run, the last
+**1.5 m** before the homepost run at **0.25 m/s** at most. It slows down to that before, as for
+a slow zone, so it stops more exactly on the mark. Passes that go on round the loop do not slow
+down there. Set in the profile: `qr_base.home_slow_m` (0 = off) and `qr_base.home_slow_v_mps`.
+
 **The homepost resets the obstacle map.** Every run clears the local costmap (the obstacle marks
 the path follower keeps around the AMR) when it leaves the homepost, and again each time the
 route comes back to it (a Go home step or a closed loop, every pass). A trolley that was

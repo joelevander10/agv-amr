@@ -60,6 +60,8 @@ def executor_overrides() -> dict:
       * auto_reloc_max 3: a localisation loss during a run relocalises and continues (2026-11-09).
       * verify_position_m 0.20 (default 0.15): the end-of-step, wait and rejoin position check
         (owner 2026-12-03).
+      * home_slow_m / home_slow_v from qr_base.home_slow_*: the run's last metres into the
+        homepost run slow (owner 2026-12-03; 1.5 m at 0.25 m/s).
     The protective field is used again (use_protective_field false 2026-09-24..11-02, while
     the QR ran on a broken nanoScan3)."""
     from agv_core import config  # noqa: PLC0415 - the vehicle profile (AGV_PROFILE)
@@ -97,6 +99,9 @@ def executor_overrides() -> dict:
             # 0.150 m / 3.8 deg - an AMCL correction worked in when the AMR stood still (the
             # pose smoother takes AMCL's pose at once at a stop). Also the wait / rejoin gate.
             "verify_position_m": 0.20,
+            # the run's last metres into the homepost, slow (owner 2026-12-03: qr_base.home_slow_*)
+            "home_slow_m": float(config.QR_HOME_SLOW_M),
+            "home_slow_v": float(config.QR_HOME_SLOW_V_MPS),
         }
     return {}
 

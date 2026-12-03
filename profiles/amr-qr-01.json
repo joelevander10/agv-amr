@@ -235,6 +235,8 @@
     "stall_s": 2.0,
     "route_v_mps": 0.7,
     "arc_v_mps": 0.4,
+    "home_slow_m": 1.5,
+    "home_slow_v_mps": 0.25,
     "keypad_enabled": true,
     "keypad_name_contains": "XING WEI",
     "keypad_exclude_contains": "AT Translated Set 2",

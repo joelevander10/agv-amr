@@ -436,6 +436,8 @@ class RouteExecutor(Node):
     _start_off = ""  # where the run started, against the route start (run summary)
     _end_off = ""  # where the last finished step stopped, against its end pose
     end_min_v = 0.05
+    home_slow_m = 0.0  # 0 = no slow approach to the homepost (see __init__)
+    home_slow_v = 0.25
     web_destinations = False
     _last_dest_why = ""
     rejoin_heading = math.radians(20.0)
@@ -540,6 +542,11 @@ class RouteExecutor(Node):
         # sets it (navigation_layer executor_overrides) and cuts RPP's ramp to 0.3 m.
         self.declare_parameter("end_decel", 0.0)
         self.declare_parameter("end_min_v", 0.05)
+        # The run's last home_slow_m into the homepost (owner 2026-12-03): the move that ends the
+        # route on its last pass runs at most home_slow_v there, slowed down to it beforehand like
+        # a slow zone. 0 m = off (the AMR QR: qr_base.home_slow_*, navigation_layer overrides).
+        self.declare_parameter("home_slow_m", 0.0)
+        self.declare_parameter("home_slow_v", 0.25)
         # auto-resume after a stop whose cause clears by itself (see the module docstring)
         self.declare_parameter("auto_resume_enabled", True)
         self.declare_parameter("auto_resume_clear_s", 2.0)
@@ -624,6 +631,8 @@ class RouteExecutor(Node):
         self.taper_jerk = max(0.05, float(p("taper_jerk").value))
         self.end_decel = max(0.0, float(p("end_decel").value))
         self.end_min_v = max(0.01, float(p("end_min_v").value))
+        self.home_slow_m = max(0.0, float(p("home_slow_m").value))
+        self.home_slow_v = max(0.05, float(p("home_slow_v").value))
         self.auto_resume_enabled = bool(p("auto_resume_enabled").value)
         self.auto_clear_s = float(p("auto_resume_clear_s").value)
         self.auto_resume_estop = bool(p("auto_resume_estop").value)
@@ -1758,13 +1767,23 @@ class RouteExecutor(Node):
         along, _ = self._along_cross(st, pose)
         ahead = max(0.0, st.length_m - along)  # to the start of the next chained step
         cap = v
+        chain = self._chain(self.fsm.step_index)
         # every slower step further down the chain, not just the next one: a short normal
         # straight between two slow zones must not let the vehicle speed up and miss the second
-        for nxt in self._chain(self.fsm.step_index)[1:]:
+        for nxt in chain[1:]:
             vn = float(nxt.v_mps)
             if vn < cap and ahead < self._taper_dist(v, vn):
                 cap = vn
             ahead += float(nxt.length_m)
+        # the run's last metres into the homepost: this move ends the route on its last pass
+        if (
+            self.home_slow_m > 0.0
+            and self.home_slow_v < cap
+            and self.fsm.step_index + len(chain) == len(self.compiled.steps)
+            and self.fsm.pass_index == self.fsm.n_passes - 1
+            and ahead < self.home_slow_m + self._taper_dist(v, self.home_slow_v)
+        ):
+            cap = self.home_slow_v
         # a step faster than the route speed (the old long-straight boost) ends the move at it
         base = float(self.route.limits.linear_mps)
         if base < cap and ahead < self._taper_dist(v, base):

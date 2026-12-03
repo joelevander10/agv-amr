@@ -750,6 +750,27 @@ def test_the_end_of_a_move_is_a_constant_deceleration_stop_when_end_decel_is_set
     assert n._step_speed(s2, (8.0, 0.0, 0.0)) == 0.05  # never below the crawl
 
 
+def test_the_runs_last_metres_into_the_homepost_are_slow():
+    """Owner 2026-12-03: the move that ends the route on its last pass runs at most home_slow_v
+    over its last home_slow_m, slowed down to it beforehand; earlier passes and moves do not."""
+    s1, s2 = _line("s1", (0.0, 0.0), (6.0, 0.0)), _line("s2", (6.0, 0.0), (10.0, 0.0))
+    s1.v_mps = s2.v_mps = 0.7
+    n = make_node([s1, s2], passes=2)
+    n.fsm.start(True, True)
+    assert n._step_speed(s1, (5.0, 0.0, 0.0)) == 0.7  # off by default
+    n.home_slow_m, n.home_slow_v = 1.5, 0.25
+    n.fsm.step_done()
+    assert n.fsm.pass_index == 0 and n._step_speed(s2, (9.0, 0.0, 0.0)) == 0.7  # pass 1 of 2: no stop here
+    n.fsm.step_done()
+    assert n.fsm.pass_index == 1  # the last pass
+    taper = n._taper_dist(0.7, 0.25)
+    assert n._step_speed(s1, (1.0, 0.0, 0.0)) == 0.7  # 9 m to go
+    assert n._step_speed(s1, (10.0 - 1.5 - taper - 0.05 - 4.0, 0.0, 0.0)) == 0.7  # just before the taper
+    n.fsm.step_done()
+    assert n._step_speed(s2, (10.0 - 1.5 - taper + 0.05, 0.0, 0.0)) == 0.25  # slowing down for it
+    assert n._step_speed(s2, (9.0, 0.0, 0.0)) == 0.25  # in the last 1.5 m
+
+
 def test_a_slow_zone_two_steps_ahead_is_tapered_for_in_time():
     s1, s2, s3 = (
         _line("s1", (0.0, 0.0), (6.0, 0.0)),

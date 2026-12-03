@@ -56,6 +56,8 @@ def test_qr_profile():
               == tuple((f"POS {i}", None, f"pos{i}") for i in range(1, 5)))
         check("routes: 0.70 m/s straights, 0.40 m/s arcs (owner 2026-11-18)",
               (config.QR_ROUTE_V_MPS, config.QR_ARC_V_MPS) == (0.7, 0.4))
+        check("the last 1.5 m into the homepost at 0.25 m/s (owner 2026-12-03)",
+              (config.QR_HOME_SLOW_M, config.QR_HOME_SLOW_V_MPS) == (1.5, 0.25))
         # effective track from the 2026-11-05 spin test (wheels 0.37652 m apart, see config notes)
         check("track and wheel are the QR's", (config.TRACK_M, config.WHEEL_DIA_M) == (0.4289, 0.1811))
         check("the right motor is mirrored (QR wiring)", config.INVERT_RIGHT and not config.INVERT_LEFT)
@@ -94,6 +96,9 @@ def test_qr_profile():
                "copy-paste")
     qr_refuses("E-stop on the START input is refused", qb(di_estop=1), "collides")
     qr_refuses("arcs faster than the straights are refused", qb(arc_v_mps=0.75), "arc_v_mps")
+    qr_refuses("a homepost approach faster than the straights is refused", qb(home_slow_v_mps=0.9),
+               "home_slow_v_mps")
+    qr_refuses("a homepost approach longer than 5 m is refused", qb(home_slow_m=6.0), "home_slow_m")
     qr_refuses("an unknown encoder mode is refused", qb(enc_mode="canopen"), "enc_mode")
     qr_refuses("an encoder timeout under 3 event periods is refused", qb(enc_timeout_s=0.03), "event periods")
     qr_refuses("a coil hold shorter than two DIO scans is refused", qb(coil_hold_s=0.04), "coil_hold_s")
