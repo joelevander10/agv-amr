@@ -20,7 +20,7 @@ TARGETS = (("1.1.1.1", 443), ("8.8.8.8", 443))
 
 class InternetProbe:
     def __init__(
-        self,
+       d self,
         targets=TARGETS,
         timeout_s: float = 1.5,
         ttl_s: float = 4.0,
