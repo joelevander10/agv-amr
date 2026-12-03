@@ -85,6 +85,15 @@
       <p id="run-emg" class="note bad" hidden></p>
       <div id="run-state" class="tel-grid" style="margin-top:1rem"></div>
       <p id="run-reason" class="note"></p>
+      <div class="sep"></div>
+      <h3>Cycle time <small>HP → stop point → HP · holds on the way included</small></h3>
+      <div id="cycle-now" class="tel-grid"></div>
+      <h3 style="margin-top:.8rem">Average per route <small>newest 50 finished cycles · hover = best / worst</small></h3>
+      <div id="cycle-stats" class="list"><div class="none">no finished cycle yet</div></div>
+      <h3 style="margin-top:.8rem">Last cycles <small>hover = every leg</small></h3>
+      <div id="cycle-list" class="list"><div class="none">no cycles yet</div></div>
+      <div class="bar"><a class="tool" href="/api/cycle_times.csv" download="amr_cycle_times.csv" title="Every cycle kept on the AMR, one row each, for a spreadsheet">Download CSV</a></div>
+      <div class="sep"></div>
       <h3>Wheels <small>encoders · measured</small></h3>
       <div id="enc-run" class="tel-grid"></div>
       <div class="warn-box" style="margin-top:1rem"><b>Motion starts only from the physical panel</b>{% if destinations %} or a <b>Go to</b> button{% endif %}: selector AUTO, then Start. Pause / abort / prepare-resume below; Start confirms a prepared resume.</div>

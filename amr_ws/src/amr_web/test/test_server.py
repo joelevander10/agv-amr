@@ -1087,3 +1087,20 @@ def test_remap_needs_a_survey_scan_and_saves_a_revision(env):
     else:  # the alignment check refused it (the world fixture's structure around the box)
         assert r.status_code == 422 and "not re-mapped" in r.json["message"], r.json
     assert client.post(f"/api/maps/sim_factory/{rev}/remap", json={"boxes": []}).status_code == 422
+
+
+def test_cycle_times_endpoints_serve_the_report_and_a_csv(env):
+    from amr_web.cycletime import CycleTimer  # noqa: PLC0415
+
+    client, stub, *_ = env
+    tm = CycleTimer()
+    for t, r in [(0, "EXECUTING"), (40, "WAITING"), (100, "EXECUTING"), (150, "DONE")]:
+        tm.feed(t, {"state_name": r, "run_id": "r1", "route_id": "pos2", "wait_name": "POS 2"})
+    stub.cycle_report, stub.cycle_csv = tm.report, tm.csv
+    data = client.get("/api/cycle_times?limit=5").get_json()
+    assert data["cycles"][0]["total_s"] == 150.0 and data["stats"][0]["route_id"] == "pos2"
+    r = client.get("/api/cycle_times.csv")
+    assert r.status_code == 200 and r.mimetype == "text/csv"
+    assert "attachment" in r.headers["Content-Disposition"]
+    row = r.get_data(as_text=True).splitlines()[1]
+    assert row.endswith(",pos2,,r1,DONE,150.0,HP,POS 2,40.0,0.0,POS 2,60.0,POS 2,HP,50.0,0.0")

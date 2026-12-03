@@ -1037,6 +1037,24 @@ def create_app(
         rows = standing.apply(alarmview.standing(st), time.time())
         return jsonify({"alarms": rows, "headline": alarmview.headline(st, rows)})
 
+    # Cycle times HP -> stop point -> HP (2026-12-03): the Run page's table and averages, and
+    # a CSV of every cycle kept for a spreadsheet. The live timer rides on /api/state (cycle).
+    @app.get("/api/cycle_times")
+    def api_cycle_times():
+        if not hasattr(adapter, "cycle_report"):
+            return jsonify({"cycles": [], "stats": []})
+        try:
+            limit = max(1, min(200, int(request.args.get("limit", "30"))))
+        except ValueError:
+            limit = 30
+        return jsonify(adapter.cycle_report(limit))
+
+    @app.get("/api/cycle_times.csv")
+    def api_cycle_times_csv():
+        body = adapter.cycle_csv() if hasattr(adapter, "cycle_csv") else ""
+        head = {"Content-Disposition": "attachment; filename=amr_cycle_times.csv"}
+        return Response(body, mimetype="text/csv", headers=head)
+
     @app.get("/api/events")
     def api_events():
         try:

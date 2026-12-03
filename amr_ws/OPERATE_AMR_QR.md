@@ -518,6 +518,24 @@ route comes back to it (a Go home step or a closed loop, every pass). A trolley 
 moved, or a person who walked past, cannot hold the next trip. The scanner still sees what is
 really there; the Alarms page shows `COSTMAP_CLEARED` each time.
 
+### Cycle time (Run page, Mission tab)
+
+The **Cycle time** section times every run (2026-12-03):
+
+- **HP → stop**: from the moment the AMR leaves the homepost (after the 2 s warning) until
+  it stands at the stop point (WAITING). A hold on the way (scanner field, E-stop, Pause)
+  counts in it and is shown as "held".
+- **At stop**: from arriving at the stop point until the AMR moves on again (the operator's
+  work, Continue / START and the 2 s warning).
+- **Stop → HP**: from moving on until the route is DONE at the homepost.
+- **Now** runs live; **Last cycle** shows the last one. A run that ended in FAULT or Abort is
+  listed with that word and is left out of the averages.
+- **Average per route**: per POS route (pos1 … pos4), over its newest 50 finished cycles
+  (hover a time for the best and the worst). **Last cycles**: the newest 20 (hover a row for
+  every leg).
+- **Download CSV**: every cycle kept on the AMR, one row each, for a spreadsheet. They are
+  stored in `~/.amr/logs/cycle_times.jsonl` and survive a restart.
+
 ## 5a. Continue a route after Abort or FAULT
 
 When a run is aborted (web **Abort**, or **STOP** in AUTO) or faults part-way, the Run page

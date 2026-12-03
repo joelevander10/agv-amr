@@ -675,3 +675,10 @@ nav.subnav a { padding:.25rem .8rem; font-size:1.1rem; }
 .rail-link .chip.stale { color:var(--ink-3); }
 .rail-link .chip.warn { color:var(--hazard-ink); }
 .rail-link .chip.bad { color:var(--stop); }
+
+/* Run page: cycle times (2026-12-03) - route, HP -> stop, at stop, stop -> HP, total */
+.list > .row.cyc { grid-template-columns:minmax(0,1.5fr) repeat(4,minmax(0,1fr)); font-variant-numeric:tabular-nums; }
+.list > .row.cyc span { font:500 1.25rem var(--mono); }
+.list > .row.cyc .k i { display:block; font:400 1.05rem var(--mono); color:var(--ink-3); font-style:normal; }
+.list > .row.cyc.bad .k { color:var(--stop); }
+.list > .row.cyc.head span { font:600 1.05rem var(--mono); }

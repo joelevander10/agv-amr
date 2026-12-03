@@ -61,6 +61,7 @@ from amr_interfaces.srv import (
 )
 from amr_web import live
 from amr_web.alarms import EMG_NAMES, EMG_NORMAL
+from amr_web.cycletime import CycleTimer
 from amr_web.eventlog import EventLog
 
 LATCHED = QoSProfile(
@@ -252,6 +253,10 @@ class RosAdapter(Node):
         self._disk_cache: dict | None = None
         self._disk_t = 0.0
         self._log = EventLog(os.path.join(state_dir, "logs", "events.jsonl"))
+        # cycle times HP -> stop point -> HP (2026-12-03): fed by every RunState, kept on disk
+        cycle_path = os.path.join(state_dir, "logs", "cycle_times.jsonl")
+        cycle_log = EventLog(cycle_path, max_bytes=1_000_000, keep=3)
+        self._cycles = CycleTimer(cycle_log)
         for e in self._log.tail(300):
             self._event_n += 1
             self._events.append(dict(e, n=self._event_n, restored=True))
@@ -379,6 +384,13 @@ class RosAdapter(Node):
         d["state_name"] = RUN_NAMES.get(m.state, str(m.state))
         with self._lock:
             self._run, self._run_t = d, self._now()
+        self._cycles.feed(self._now(), d)
+
+    def cycle_report(self, limit: int = 30) -> dict:
+        return self._cycles.report(limit)
+
+    def cycle_csv(self) -> str:
+        return self._cycles.csv()
 
     def _world_frame(self) -> str:
         """map while a layer is PUBLISHING map->odom, else odom (plain base): never draw
@@ -720,6 +732,7 @@ class RosAdapter(Node):
                 "run": run,
                 "run_age_s": run_age,
                 "run_stale": run_stale,
+                "cycle": self._cycles.live(now),
                 # the node lives in the mapping layer: its latched state outlives it, so only
                 # while a survey runs is it shown
                 "survey_move": (

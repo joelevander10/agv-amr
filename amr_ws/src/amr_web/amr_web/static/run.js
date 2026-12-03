@@ -331,6 +331,78 @@ function wheelTiles(w) {
 }
 onState(st => wheelTiles(st.wheels));
 
+// Cycle times HP -> stop point -> HP (2026-12-03, amr_web.cycletime): a leg is the AMR driving
+// (holds on the way included, shown as "held"), "at stop" runs from WAITING until it moves on
+// (the pre-move warning after Continue / START included). The live timer rides on the state
+// poll; the table and the averages are fetched again only when a cycle finished.
+const mmss = s => {
+  if (typeof s !== 'number' || !isFinite(s)) return '–';
+  const t = Math.round(s), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, sec = String(t % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+};
+const held = lg => lg && lg.hold_s >= 1 ? ` (held ${mmss(lg.hold_s)})` : '';
+// the operator's three numbers of a cycle: HP -> first stop, time at the stop(s), last stop -> HP
+function cycleParts(r) {
+  const legs = r.legs || [], stops = r.stops || [];
+  if (!stops.length) return { go: null, at: null, back: null, many: false };
+  return { go: legs[0] || null, at: stops.reduce((a, x) => a + (x.s || 0), 0), back: legs.length > stops.length ? legs[legs.length - 1] : null,
+           many: stops.length > 1, stopName: stops.map(x => x.name).join(' + ') };
+}
+function cycleTiles(c) {
+  const now = c && c.now, last = c && c.last;
+  const rows = [now
+    ? (now.phase === 'stop'
+      ? ['Now', mmss(now.s), `${now.route_id} · ${now.what} · cycle ${mmss(now.total_s)}`, 'warn', 'key']
+      : ['Now', mmss(now.s), `${now.route_id} · ${now.what}${now.hold_s >= 1 ? ` · held ${mmss(now.hold_s)}` : ''} · cycle ${mmss(now.total_s)}`, '', 'key'])
+    : ['Now', '–', 'no route running', '', 'key']];
+  if (last) {
+    const p = cycleParts(last), bad = last.end !== 'DONE' ? 'warn' : '';
+    rows.push(
+      ['HP → stop', p.go ? mmss(p.go.s) : '–', p.go ? `${last.route_id} · to ${p.go.to}${held(p.go)}` : `${last.route_id} · no stop point`],
+      ['At stop', p.at !== null ? mmss(p.at) : '–', p.at !== null ? `${p.stopName}${p.many ? ' (all stops)' : ''}` : '—'],
+      ['Stop → HP', p.back ? mmss(p.back.s) : '–', p.back ? `from ${p.back.from}${held(p.back)}` : '—'],
+      ['Last cycle', mmss(last.total_s), last.end === 'DONE' ? `${last.route_id} · done` : `${last.route_id} · ${last.end}`, bad]);
+  }
+  tiles('cycle-now', rows);
+}
+let cycleCount = null;
+async function loadCycles() {
+  const { status, data } = await apiGet('/api/cycle_times?limit=20');
+  if (status !== 200 || !data) return;
+  const box = $('cycle-stats');
+  if (box) {
+    box.innerHTML = (data.stats || []).length
+      ? '<div class="row cyc head"><span>route</span><span>HP → stop</span><span>at stop</span><span>stop → HP</span><span>total</span></div>' +
+        data.stats.map(st => {
+          const cols = st.cols || [], tot = cols[cols.length - 1] || {};
+          const one = cols.length === 4;  // HP -> stop, at stop, stop -> HP, total: a POS route
+          const cell = x => x && x.avg !== undefined ? `<span title="best ${mmss(x.min)} · worst ${mmss(x.max)}">${mmss(x.avg)}</span>` : '<span>–</span>';
+          return `<div class="row cyc"><span class="k">${esc(st.route_id)}<i>${st.n} cycle${st.n === 1 ? '' : 's'} · average</i></span>` +
+            (one ? cell(cols[0]) + cell(cols[1]) + cell(cols[2]) : '<span>–</span><span>–</span><span>–</span>') + cell(tot) + '</div>';
+        }).join('')
+      : '<div class="none">no finished cycle yet</div>';
+  }
+  const list = $('cycle-list');
+  if (list) {
+    list.innerHTML = (data.cycles || []).length
+      ? '<div class="row cyc head"><span>started</span><span>HP → stop</span><span>at stop</span><span>stop → HP</span><span>total</span></div>' +
+        data.cycles.map(r => {
+          const p = cycleParts(r), d = new Date((r.started || 0) * 1000);
+          const when = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+          const legs = (r.legs || []).map(lg => `${lg.from} → ${lg.to} ${mmss(lg.s)}${held(lg)}`).join(' | ');
+          return `<div class="row cyc${r.end !== 'DONE' ? ' bad' : ''}" title="${esc(legs)}"><span class="k">${when} ${esc(r.route_id)}<i>${r.end === 'DONE' ? '' : esc(r.end)}</i></span>` +
+            `<span>${p.go ? mmss(p.go.s) : '–'}</span><span>${p.at !== null ? mmss(p.at) : '–'}</span><span>${p.back ? mmss(p.back.s) : '–'}</span><span>${mmss(r.total_s)}</span></div>`;
+        }).join('')
+      : '<div class="none">no cycles yet</div>';
+  }
+}
+onState(st => {
+  const c = st.cycle;
+  if (!c) return;
+  cycleTiles(c);
+  if (c.count !== cycleCount) { cycleCount = c.count; loadCycles(); }
+});
+
 // live scan over the viewed map: meaningful only when the viewed map IS the active one
 liveOverlay(view);
 pollLive(view, { map: false, poseHz: 8 });  // the AMR moves 10 cm between two fetches at 0.8 m/s
