@@ -93,3 +93,39 @@ def test_a_junction_inside_a_main_straight_cuts_it_in_two():
     )
     moved = dict(meta, leave_at={"x_m": 2.5, "y_m": 0.0})
     assert "differs" in rt.branch_problem(_route([first, *out, rest, S2], moved), MAIN)
+
+
+def test_a_sideways_branch_keeps_the_heading_and_rejoins_further_along():
+    """The editor's sideways stop point (2026-12-03): S-curve out, a short straight, the Wait
+    facing the main heading, S-curve back onto the same straight further on - no rotation."""
+    import math
+
+    r, d, settle = 1.0, 0.7, 0.4
+    th = math.degrees(math.acos(1 - d / (2 * r)))
+    run = 2 * r * math.sin(math.radians(th))
+    a = 2.0 - run - settle  # leaves here; the stop point is square to x = 2.0
+    first = dict(S1, to={"x_m": a, "y_m": 0.0})
+    rest = dict(S1, id="s1_2")
+    out = [
+        {"id": "b1", "type": "arc", "direction": "ccw", "angle_deg": th, "radius_m": r},
+        {"id": "b2", "type": "arc", "direction": "cw", "angle_deg": th, "radius_m": r},
+        {"id": "b3", "type": "straight", "to": {"x_m": 2.0, "y_m": d}},
+        {"id": "b4", "type": "wait", "name": "POS 2"},
+        {"id": "b5", "type": "arc", "direction": "cw", "angle_deg": th, "radius_m": r},
+        {"id": "b6", "type": "arc", "direction": "ccw", "angle_deg": th, "radius_m": r},
+    ]
+    meta = dict(
+        META,
+        steps=[s["id"] for s in out],
+        leave_at={"x_m": a, "y_m": 0.0},
+        split_id="s1_2",
+    )
+    pos = _route([first, *out, rest, S2], meta)
+    assert rt.branch_problem(pos, MAIN) is None
+    c = compile_route(pos)
+    assert not [s for s in c.steps if s.type == "rotate"]
+    w = next(s for s in c.steps if s.type == "wait")
+    assert abs(w.start[0] - 2.0) < 1e-9 and abs(w.start[1] - d) < 1e-9 and abs(w.start[2]) < 1e-9
+    rejoin = next(s for s in c.steps if s.id == "s1_2")
+    assert abs(rejoin.start[0] - (2.0 + run)) < 1e-9 and abs(rejoin.start[1]) < 1e-9
+    assert abs(c.end[0] - 8.0) < 1e-9 and abs(c.end[1]) < 1e-9

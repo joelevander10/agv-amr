@@ -224,6 +224,17 @@ def test_editor_stop_point_on_the_map_makes_a_pos_route_the_server_accepts():
         "reverse",
         "rotate",
     ]
+    assert out["side_too_close"] is True  # 0.4 m off: under 2R(1 - cos 45) at R 1 m, refused
+    side = rt.Route.from_dict(doc(out["side_steps"], out["side_branch"], "pos2"))
+    assert [s.type for s in side.steps[1:8]] == ["arc", "arc", "straight", "wait", "arc", "arc", "straight"]
+    assert side.branch.split_id == "s1_2" and rt.branch_problem(side, main) is None
+    side.steps = side.steps[:-1]
+    c = compile_route(side)
+    assert not [s for s in c.steps if s.type == "rotate"]  # no turning on the spot
+    w = next(s for s in c.steps if s.type == "wait")
+    assert w.end[0] == pytest.approx(2.0, abs=0.005) and w.end[1] == pytest.approx(0.7, abs=0.005)
+    assert w.end[2] == pytest.approx(0.0, abs=1e-9)  # facing the main route's way
+    assert c.end[:2] == pytest.approx((8.0, 0.0))
 
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")

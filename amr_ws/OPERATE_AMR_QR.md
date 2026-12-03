@@ -374,14 +374,22 @@ main route again, which takes it home.
    where a branch should leave). Save it.
 2. **For each POS, the quick way** (Routes page, section **Branch**): pick **Main route**
    `main rev N`, type the **Route id** (`pos1` … `pos4`) and the **Wait** name (e.g. `POS 1`),
-   choose how it comes back (**turn round, forward** or **reverse** ≤ 2 m), press **Stop point
-   on map** and **click where the AMR must stop** (its centre). The map shows the main route,
+   choose how it goes there and back (**sideways**, **turn round, forward** or **reverse**
+   ≤ 2 m), press **Stop point on map** and **click where the AMR must stop** (its centre). The map shows the main route,
    the junction and the stop point as you move the mouse. The branch is made for you: it leaves
    the nearest main straight at a right angle (the junction may be in the middle of a straight:
    that straight is cut there, the main route itself is not changed), turns 90°, drives to the
    point, waits, comes back to the junction, turns back onto the main heading and finishes the
    main route to the homepost. **Straight speed**, if filled in, is used for the branch's
    straights. The stop point must be square to a main straight and at least 300 mm from it.
+   **Sideways** (the default, 2026-12-03): the AMR does **not rotate**. It leaves the main
+   straight on an S-curve (two arcs of the **Arc** radius, R ≥ 1 m, at the arc speed), drives
+   400 mm straight, stops at the point **facing the same way as the main route**, and after
+   START takes an S-curve back onto the same straight further on. Arcs are 45-90°, so the
+   point must be at least **0.59 m** off the route at R 1 m (more for a larger R); beyond 2 R
+   a straight square to the route joins two 90° arcs. The S-curves need room on the main
+   straight: about 1.9 m before and 1.6 m after the stop point at 0.7 m off and R 1 m (the
+   editor says how much is missing).
    Then **Validate** (a turn that hits a rack shows red: pick another point or draw it by
    hand), **Save revision**, **Create mission**.
    **Or draw it by hand**, on the Routes page, section **Branch**:

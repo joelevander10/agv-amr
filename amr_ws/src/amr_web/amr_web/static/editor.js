@@ -674,6 +674,14 @@ view.overlays.push((c, v) => {
   });
   if (v.tool === 'branchpoint' && v._branchPreview) {
     const j = v._branchPreview, side = Math.abs(j.lat), n = j.lat > 0 ? 1 : -1;
+    if ($('ed-branch-return').value === 'side') {
+      const sb = sideBranch(j, sideRadius());
+      if (sb.why) { v.dot(j.J.x, j.J.y, INK.stop, 5); v.text(j.J.x, j.J.y, sb.why.split(':')[0], INK.stop); return; }
+      for (let k = 1; k < sb.pts.length; k++) v.line(sb.pts[k - 1][0], sb.pts[k - 1][1], sb.pts[k][0], sb.pts[k][1], INK.preview, 2);
+      v.dot(sb.A.x, sb.A.y, INK.turn, 5); v.dot(sb.B.x, sb.B.y, INK.turn, 5); v.dot(sb.stop.x, sb.stop.y, INK.preview, 6);
+      v.text(sb.stop.x, sb.stop.y, `stop ${mm(sb.side)} mm off the route, same heading`, INK.preview);
+      return;
+    }
     const q = { x: j.J.x - Math.sin(j.yaw) * n * side, y: j.J.y + Math.cos(j.yaw) * n * side };
     v.dashed([[j.J.x, j.J.y], [q.x, q.y]], side >= BRANCH_MIN_SIDE_M ? INK.preview : INK.stop); v.dot(j.J.x, j.J.y, INK.turn, 5); v.dot(q.x, q.y, INK.preview, 6);
     v.text(q.x, q.y, `stop ${mm(side)} mm off the route`, INK.preview);
@@ -842,6 +850,54 @@ function branchJunction(main, P) {
   });
   return best;
 }
+// "Stop point on map", sideways (owner 2026-12-03): the AMR keeps its heading - no rotation.
+// An S-curve (two arcs, R from the Arc field, >= 1 m) out to a line parallel to the main
+// straight, SIDE_SETTLE_M straight to the stop point (a wait may not follow an arc), the Wait,
+// then an S-curve back onto the same main straight further on. Arcs are 45-90 deg, so the stop
+// point must be at least 2R(1 - cos 45) off the route (0.59 m at R 1 m); beyond 2R a straight
+// square to the route joins two 90 deg arcs. The angle is rounded to 0.01 deg and the stop point
+// put where that angle ends (a few mm from the click), so every straight stays on its heading
+// line (compiler COLLINEAR_TOL_M). Pure: { own (steps without ids), pts (preview), A (where it
+// leaves the straight), B (where it rejoins), stop, side, th, before, after } or { why }.
+const SIDE_SETTLE_M = 0.40;
+function sideBranch(j, R) {
+  const d = Math.abs(j.lat), n = j.lat > 0 ? 1 : -1;
+  const dMin = 2 * R * (1 - Math.cos(Math.PI / 4));
+  if (d < dMin - 1e-9) {
+    return { why: `that point is ${mm(d)} mm from the route: sideways (arcs ≥ ${ARC_MIN_DEG}°, R ${num(R, 1)} m) needs at least ${mm(dMin)} mm - put it further out, or on the route (a Wait in the main route)` };
+  }
+  const th = d >= 2 * R ? 90 : Math.min(90, Math.max(ARC_MIN_DEG, Math.round(Math.acos(1 - d / (2 * R)) * 18000 / Math.PI) / 100));
+  const cross = d > 2 * R ? d - 2 * R : 0;  // only with 90 deg arcs
+  const run = 2 * R * Math.sin(th * Math.PI / 180);  // along the route, per S-curve
+  const before = run + SIDE_SETTLE_M, after = run;
+  if (j.along - before < MIN_STRAIGHT_M) {
+    return { why: `the S-curve needs ${mm(before + MIN_STRAIGHT_M)} mm of this main straight before the stop point and has ${mm(j.along)} mm: move the stop point further along (or remove a speed waypoint just before it)` };
+  }
+  if (j.L - j.along - after < MIN_STRAIGHT_M) {
+    return { why: `the S-curve back needs ${mm(after + MIN_STRAIGHT_M)} mm of this main straight after the stop point and has ${mm(j.L - j.along)} mm: move the stop point back (or remove a speed waypoint just after it)` };
+  }
+  const c = Math.cos(j.yaw), sn = Math.sin(j.yaw);
+  let p = { x: j.J.x - c * before, y: j.J.y - sn * before, yaw: j.yaw };
+  const A = { x: p.x, y: p.y }, pts = [[p.x, p.y]], own = [];
+  const arc = direction => {
+    const st = { type: 'arc', direction, angle_deg: th, radius_m: R };
+    arcSamples(p, st, 16).slice(1).forEach(q => pts.push([q.x, q.y]));
+    p = arcSamples(p, st, 1)[1]; own.push(st);
+  };
+  const straight = len => {
+    p = { x: p.x + Math.cos(p.yaw) * len, y: p.y + Math.sin(p.yaw) * len, yaw: p.yaw };
+    pts.push([p.x, p.y]); own.push({ type: 'straight', to: { x_m: p.x, y_m: p.y } });
+  };
+  const out = n > 0 ? 'ccw' : 'cw', back = n > 0 ? 'cw' : 'ccw';
+  arc(out); if (cross) straight(cross); arc(back);
+  straight(SIDE_SETTLE_M);
+  const stop = { x: p.x, y: p.y };
+  own.push({ type: 'wait' });
+  arc(back); if (cross) straight(cross); arc(out);
+  const side = Math.abs(-(stop.x - j.J.x) * sn + (stop.y - j.J.y) * c);
+  return { own, pts, A, B: { x: p.x, y: p.y }, stop, side, th, before, after };
+}
+const sideRadius = () => { const r = $('ed-arc-radius').valueAsNumber; return r >= ARC_MIN_R ? r : ARC_MIN_R; };
 // "Stop point on map": the whole POS route from one click - main to the junction, a 90° turn
 // towards the point, straight to it, a Wait, back to the junction (turning round, or in
 // reverse up to 2 m), the turn back onto the main heading, then the rest of the main route.
@@ -861,7 +917,16 @@ function autoBranch(P) {
   const v = straightV($('ed-straight-v').value); if (v === false) return;
   const sp = o => (v !== null ? Object.assign(o, { v_mps: v }) : o);
   const name = $('ed-wait-name').value.trim() || ($('ed-route-id').value.trim() || 'POS').toUpperCase();
-  const own = [
+  let own, sb = null;
+  if (back === 'side') {
+    sb = sideBranch(j, sideRadius());
+    if (sb.why) { log(sb.why, 'bad'); return; }
+    own = sb.own.map((st, k) => {
+      const o = Object.assign({ id: `b${k + 1}` }, st);
+      if (o.type === 'wait') o.name = name.slice(0, 40);
+      return o.type === 'straight' ? sp(o) : o;
+    });
+  } else own = [
     { id: 'b1', type: 'rotate', direction: dir, angle_deg: 90 },
     sp({ id: 'b2', type: 'straight', to: stop }),
     { id: 'b3', type: 'wait', name: name.slice(0, 40) },
@@ -870,7 +935,12 @@ function autoBranch(P) {
     : [{ id: 'b4', type: 'rotate', direction: dir, angle_deg: 180 }, sp({ id: 'b5', type: 'straight', to: { x_m: j.J.x, y_m: j.J.y } }),
        { id: 'b6', type: 'rotate', direction: dir, angle_deg: 90 }]);
   const b = { main_route_id: main.route_id, main_revision: main.revision, leave_after: leave.id, rejoin_after: leave.id, steps: own.map(s => s.id) };
-  if (!atEnd && !atStart) {
+  if (sb) {  // sideways: always leaves inside the straight (sideBranch kept room on both ends)
+    const st = main.steps[j.i];
+    b.leave_after = st.id; b.rejoin_after = st.id;
+    let k = 2; while (ids.has(`${st.id}_${k}`)) k++;
+    b.leave_at = { x_m: sb.A.x, y_m: sb.A.y }; b.split_id = `${st.id}_${k}`;
+  } else if (!atEnd && !atStart) {
     let k = 2; while (ids.has(`${leave.id}_${k}`)) k++;
     b.leave_at = { x_m: j.J.x, y_m: j.J.y }; b.split_id = `${leave.id}_${k}`;
   }
@@ -878,6 +948,11 @@ function autoBranch(P) {
   route = { route_id: $('ed-route-id').value.trim(), start: deep(main.start), steps: [], repeat_count: 1, limits: routeLimits(main.limits), branch: b };
   route.steps = composeBranch(main, b, own);
   lastResult = null; savedRef = null; view._branchPreview = null; setTool(null); refresh(); fillBranchSteps();
+  if (sb) {
+    log(`POS branch made (sideways, no rotation): leaves ${main.route_id} inside ${b.leave_after} ${mm(sb.before)} mm before the stop point, S-curve ${dir === 'ccw' ? 'left' : 'right'} (2 x ${num(sb.th, 2)}°, R ${num(sideRadius(), 1)} m) to ${mm(sb.side)} mm off the route, ${mm(SIDE_SETTLE_M)} mm straight, Wait "${name}" facing the same way, S-curve back onto ${b.leave_after} ${mm(sb.after)} mm after it, then the rest of ${main.route_id}. ` +
+        `Type the route id (pos1 … pos4) if empty, Validate, Save revision, Create mission.`);
+    return;
+  }
   log(`POS branch made: leaves ${main.route_id} ${b.leave_at ? `inside ${leave.id}, ${mm(j.along)} mm along it` : `after ${leave.id}`}, turns ${dir.toUpperCase()} 90°, ${mm(side)} mm to the stop point (Wait "${name}"), back ${back === 'reverse' ? 'in reverse' : 'turning round'}, then the rest of ${main.route_id}. ` +
       `Type the route id (pos1 … pos6) if empty, Validate, Save revision, Create mission.`);
 }

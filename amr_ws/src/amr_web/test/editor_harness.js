@@ -217,6 +217,15 @@ const flush = () => new Promise(r => setImmediate(r));
   await els['btn-save'].onclick(); for (let i = 0; i < 3; i++) await flush();
   out.auto_rev_steps = savedSteps;
   out.auto_rev_branch = lastSavedBranch;
+  // sideways (2026-12-03): S-curves, the AMR keeps its heading; 0.4 m off is too close at R 1 m
+  els['tool-branchpoint'].onclick(); els['ed-branch-return'].value = 'side';
+  els['ed-arc-radius'].value = '1.0';
+  theView.onClick([2.0, 0.4]);
+  out.side_too_close = theView.tool === 'branchpoint';
+  theView.onClick([2.0, 0.7]);                                      // 0.7 m left of s1, 2 m along it
+  await els['btn-save'].onclick(); for (let i = 0; i < 3; i++) await flush();
+  out.side_steps = savedSteps;
+  out.side_branch = lastSavedBranch;
   // --- Slow zone on map (2026-11-06): on a route already drawn, A and B clicked ---
   vm.runInContext(`route = { route_id: 'loop', start: { x_m: 0, y_m: 0, yaw_deg: 0 }, repeat_count: 1, limits: {}, branch: null,
     steps: [{ id: 's1', type: 'straight', to: { x_m: 10, y_m: 0 } }, { id: 's2', type: 'rotate', direction: 'ccw', angle_deg: 90 },
