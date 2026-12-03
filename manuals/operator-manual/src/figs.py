@@ -64,6 +64,32 @@ L = {
                "Preview: the new scans\nmust line up with the\nmap around the box",
                "Save re-mapped revision\n→ rev N+2; routes and\nmissions come along",
                "Run: Use this map;\nMake default at start-up;\nset position, Confirm"],
+        "sp_t": "Speed into a stop (from 0.70 m/s)", "sp_x": "distance to the stop point (m)", "sp_y": "speed (m/s)",
+        "sp_wait": "a wait point: gentle braking only (starts ≈ 1.2 m before)", "sp_home": "end of the run at the homepost: last 1.5 m at 0.25 m/s",
+        "sp_zone": "last 1.5 m", "sp_stop": "stop",
+        "hm_t": "Mark the homepost so the AMR can be parked exactly", "hm_l": "corner L-marks", "hm_s": "side line",
+        "hm_a": "route start (drawn on the map)", "hm_ok": "START accepts up to 0.20 m / 10° off -\nbut park inside the marks: every cm shows",
+        "hm_front": "front",
+        "sf_t": "The AMR has stopped - read the Run state", "sf_blk": "BLOCKED", "sf_blk1": "Something in front, E-stop\nor relocalising", "sf_blk2": "Clear it / release E-stop.\nIt continues by itself\n(E-stop: press START)",
+        "sf_wait": "WAITING", "sf_wait1": "At a wait point", "sf_wait2": "Do the job, step clear,\nContinue or START",
+        "sf_flt": "FAULT", "sf_flt1": "Read the reason\nunder the state", "sf_flt2": "Fix the cause →\nAck fault →\nContinue route from here\n→ START",
+        "sf_lost": "Localis. LOST", "sf_lost1": "Position lost", "sf_lost2": "Set initial pose →\ncheck dots on walls →\nConfirm",
+        "ld_t": "Carrying a load", "ld_good": "GOOD: centred, low, tied down", "ld_bad": "BAD: high, off-centre, loose",
+        "ld_steps": "Raise the load in steps; test at every step (Chapter 9)", "ld_cg": "centre of\nweight",
+        "lj_t": "Why it faults at a corner (LOC_JUMP)", "lj_true": "where the AMR really is", "lj_est": "where it thinks it is (drifts along the aisle)",
+        "lj_few": "long aisle: little across it to measure distance by", "lj_jump": "at the corner it sees across:\ncorrects 0.16 m in one step",
+        "lj_fit": "scan on the map after the correction", "lj_need": "needed ≥ 75 %", "lj_got": "got 47 %", "lj_res": "→ counted as 'position lost' → FAULT",
+        "dy_good": "GOOD: only where trolleys stand", "dy_bad": "BAD: over walls and machines too", "dy_trol": "trolleys", "dy_wall": "fixed wall / machine",
+        "rb_good": "GOOD: box reaches unchanged walls", "rb_bad": "BAD: box only on the changed part", "rb_chg": "changed", "rb_ok": "Preview can check the fit",
+        "rb_no": "Preview: 'not checked'",
+        "spl_t": "Stop ON the route: split the straight at the stop", "spl_before": "main before: one straight s3 (20 m)",
+        "spl_after": "after Speed waypoint at 8 500 mm:", "spl_pos": "POS route: Leave after s3 → Wait → Rejoin after s3",
+        "spl_stop": "stop", "spl_rest": "s9 (new id: the rest)",
+        "up_t": "Software update: one way only", "up_mac": "Engineer's computer\nGitHub Desktop:\ncommit → Push origin\n(branch amr-slam)",
+        "up_gh": "GitHub: agv-amr\namr-slam  ← AMR\nagv-kim2a · agv-kayaba\nmain", "up_robot": "AMR PC (~/agv_can):\ngit pull origin amr-slam\ncolcon build …\nrestart service",
+        "up_br": "Browser:\nCtrl+Shift+R", "up_never": "Never merge main or another vehicle's branch into amr-slam",
+        "tf_t": "Sharing the line with the AGVs", "tf_ok": "OK: the AMR follows an AGV - it can never block it", "tf_bad": "NOT OK: the AMR in front of an AGV,\nor standing on its line",
+        "tf_side": "Stop point off the AGV line (B or C)", "tf_dir": "one direction",
     },
     "id": {
         "front": "DEPAN", "lidar": "Laser scanner safety\n(SICK nanoScan3)", "estop": "E-stop (merah),\ndi depan",
@@ -114,6 +140,32 @@ L = {
                "Preview: scan baru harus\npas dengan peta di\nsekitar kotak",
                "Save re-mapped revision\n→ rev N+2; route dan\nmisi ikut dibawa",
                "Run: Use this map;\nMake default at start-up;\nset posisi, Confirm"],
+        "sp_t": "Kecepatan menuju titik stop (dari 0,70 m/s)", "sp_x": "jarak ke titik stop (m)", "sp_y": "kecepatan (m/s)",
+        "sp_wait": "titik tunggu: hanya pengereman pelan (mulai ≈ 1,2 m sebelum)", "sp_home": "akhir run di homepost: 1,5 m terakhir 0,25 m/s",
+        "sp_zone": "1,5 m terakhir", "sp_stop": "stop",
+        "hm_t": "Tandai homepost supaya AMR bisa diparkir tepat", "hm_l": "tanda sudut L", "hm_s": "garis samping",
+        "hm_a": "route start (digambar di peta)", "hm_ok": "START menerima sampai 0,20 m / 10° -\ntetapi parkir di dalam tanda: setiap cm terlihat",
+        "hm_front": "depan",
+        "sf_t": "AMR berhenti - baca status Run", "sf_blk": "BLOCKED", "sf_blk1": "Ada benda di depan, E-stop\natau relokalisasi", "sf_blk2": "Singkirkan / lepas E-stop.\nLanjut sendiri\n(E-stop: tekan START)",
+        "sf_wait": "WAITING", "sf_wait1": "Di titik tunggu", "sf_wait2": "Kerjakan tugas, menjauh,\nContinue atau START",
+        "sf_flt": "FAULT", "sf_flt1": "Baca alasan\ndi bawah status", "sf_flt2": "Perbaiki penyebab →\nAck fault →\nContinue route from here\n→ START",
+        "sf_lost": "Lokalisasi LOST", "sf_lost1": "Posisi hilang", "sf_lost2": "Set initial pose →\ncek titik di dinding →\nConfirm",
+        "ld_t": "Membawa beban", "ld_good": "BAIK: di tengah, rendah, diikat", "ld_bad": "BURUK: tinggi, tidak di tengah, lepas",
+        "ld_steps": "Naikkan beban bertahap; uji di setiap tahap (Bab 9)", "ld_cg": "titik\nberat",
+        "lj_t": "Kenapa fault di tikungan (LOC_JUMP)", "lj_true": "posisi AMR sebenarnya", "lj_est": "posisi menurut AMR (bergeser searah lorong)",
+        "lj_few": "lorong panjang: sedikit benda melintang untuk mengukur jarak", "lj_jump": "di tikungan terlihat melintang:\nkoreksi 0,16 m sekaligus",
+        "lj_fit": "scan di peta setelah koreksi", "lj_need": "perlu ≥ 75 %", "lj_got": "dapat 47 %", "lj_res": "→ dianggap 'posisi hilang' → FAULT",
+        "dy_good": "BAIK: hanya di tempat troli", "dy_bad": "BURUK: juga menutupi dinding dan mesin", "dy_trol": "troli", "dy_wall": "dinding / mesin tetap",
+        "rb_good": "BAIK: kotak mencapai dinding yang tidak berubah", "rb_bad": "BURUK: kotak hanya di bagian yang berubah", "rb_chg": "berubah", "rb_ok": "Preview bisa mengecek",
+        "rb_no": "Preview: 'not checked'",
+        "spl_t": "Stop DI jalur: split lurusan di titik stop", "spl_before": "main sebelum: satu lurusan s3 (20 m)",
+        "spl_after": "setelah Speed waypoint di 8 500 mm:", "spl_pos": "Route POS: Leave after s3 → Wait → Rejoin after s3",
+        "spl_stop": "stop", "spl_rest": "s9 (id baru: sisanya)",
+        "up_t": "Update software: satu arah saja", "up_mac": "Komputer engineer\nGitHub Desktop:\ncommit → Push origin\n(branch amr-slam)",
+        "up_gh": "GitHub: agv-amr\namr-slam  ← AMR\nagv-kim2a · agv-kayaba\nmain", "up_robot": "PC AMR (~/agv_can):\ngit pull origin amr-slam\ncolcon build …\nrestart service",
+        "up_br": "Browser:\nCtrl+Shift+R", "up_never": "Jangan pernah merge main atau branch kendaraan lain ke amr-slam",
+        "tf_t": "Berbagi jalur dengan AGV", "tf_ok": "OK: AMR di belakang AGV - tidak pernah menghalangi", "tf_bad": "TIDAK OK: AMR di depan AGV,\natau berhenti di jalurnya",
+        "tf_side": "Titik stop di luar jalur AGV (B atau C)", "tf_dir": "satu arah",
     },
 }
 
@@ -402,13 +454,199 @@ def remap(t, out):
     fig.savefig(out, dpi=200); plt.close(fig)
 
 
+def speed(t, out):
+    import numpy as np
+    fig = plt.figure(figsize=(7.2, 2.6)); ax = fig.add_axes([0.08, 0.2, 0.9, 0.68])
+    d = np.linspace(0, 4, 400)
+    wait = np.minimum(0.7, np.sqrt(2 * 0.2 * d))
+    home = np.minimum(wait, np.where(d <= 1.5, 0.25, np.minimum(0.7, 0.25 + 0.22 * (d - 1.5) * 2)))
+    home = np.minimum(home, np.sqrt(2 * 0.2 * d) + 0.0)
+    ax.plot(d, wait, color=BLUE, lw=2.2, label=t["sp_wait"])
+    ax.plot(d, home, color=ORANGE, lw=2.2, label=t["sp_home"])
+    ax.axvspan(0, 1.5, color=YELLOW, alpha=0.12); ax.text(0.75, 0.66, t["sp_zone"], ha="center", fontsize=7.5, color="#9a6a00")
+    ax.invert_xaxis(); ax.set_xlim(4, 0); ax.set_ylim(0, 0.8)
+    ax.set_xlabel(t["sp_x"], fontsize=8); ax.set_ylabel(t["sp_y"], fontsize=8)
+    ax.tick_params(labelsize=7.5); ax.grid(color=GRID, lw=0.6)
+    for sp in ("top", "right"): ax.spines[sp].set_visible(False)
+    ax.annotate(t["sp_stop"], (0, 0), (0.35, 0.12), fontsize=7.5, arrowprops=dict(arrowstyle="->", color=INK2))
+    ax.legend(fontsize=7, loc="lower left", frameon=False)
+    ax.set_title(t["sp_t"], fontsize=9.5, fontweight="bold", loc="left")
+    fig.savefig(out, dpi=200); plt.close(fig)
+
+
+def homemarks(t, out):
+    fig, ax = _ax(7.2, 2.8)
+    cx, cy, L, W_ = 30, 13, 23.6, 13.5
+    ax.add_patch(Rectangle((cx - L / 2, cy - W_ / 2), L, W_, fc="#eef3fb", ec=BLUE, lw=1.4, ls="--"))
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            x0, y0 = cx + sx * (L / 2 + 0.6), cy + sy * (W_ / 2 + 0.6)
+            ax.plot([x0, x0 - sx * 3.5], [y0, y0], color=INK, lw=3); ax.plot([x0, x0], [y0, y0 - sy * 3.5], color=INK, lw=3)
+    ax.plot([cx - L / 2 + 3, cx + L / 2 - 3], [cy - W_ / 2 - 0.6] * 2, color=INK, lw=3)
+    ax.annotate("", (cx + 9, cy), (cx - 3, cy), arrowprops=dict(arrowstyle="-|>", color=ORANGE, lw=2.4))
+    ax.add_patch(Circle((cx - 3, cy), 0.8, fc=ORANGE, ec="none"))
+    ax.text(cx + L / 2 + 2.5, cy + 0.2, t["hm_front"], fontsize=8, color=BLUE, va="center")
+    ax.annotate(t["hm_l"], (cx + L / 2 + 0.6, cy + W_ / 2 + 0.6), (57, 24), fontsize=7.5, arrowprops=dict(arrowstyle="-", color=INK2, lw=0.8))
+    ax.annotate(t["hm_s"], (cx, cy - W_ / 2 - 0.6), (52, 2.5), fontsize=7.5, arrowprops=dict(arrowstyle="-", color=INK2, lw=0.8))
+    ax.annotate(t["hm_a"], (cx - 3, cy), (4, 25), fontsize=7.5, color=ORANGE, arrowprops=dict(arrowstyle="-", color=ORANGE, lw=0.8))
+    ax.text(48, 7.5, t["hm_ok"], fontsize=7.2, color=INK2, va="center")
+    fig.savefig(out, dpi=200); plt.close(fig)
+
+
+def stopflow(t, out):
+    fig, ax = _ax(7.2, 3.3)
+    ax.text(1, 31, t["sf_t"], fontsize=10, fontweight="bold")
+    cols = [("sf_blk", WARN, "#fff6e0"), ("sf_wait", BLUE, "#eef3fb"), ("sf_flt", CRIT, "#fbeeee"), ("sf_lost", ORANGE, "#fdf0ea")]
+    for i, (k, ec, fc) in enumerate(cols):
+        x = 1 + i * 18
+        box(ax, x, 23, 16, 5, t[k], fc=fc, ec=ec, fs=9, bold=True)
+        box(ax, x, 14, 16, 6.5, t[k + "1"], fc="white", ec=GRID, fs=7.2)
+        box(ax, x, 1, 16, 10.5, t[k + "2"], fc="#eef8ee", ec=GOOD, fs=7.2)
+        arrow(ax, (x + 8, 23), (x + 8, 20.6)); arrow(ax, (x + 8, 14), (x + 8, 11.6))
+    fig.savefig(out, dpi=200); plt.close(fig)
+
+
+def load(t, out):
+    fig, ax = _ax(7.2, 2.9)
+    for k, (x0, good) in enumerate(((2, True), (26, False))):
+        ax.add_patch(Rectangle((x0, 6), 20, 2.2, fc="#cfd8e6", ec=INK2))
+        for wx in (x0 + 3, x0 + 17):
+            ax.add_patch(Circle((wx, 5), 1.3, fc=GRAY, ec=INK))
+        if good:
+            ax.add_patch(Rectangle((x0 + 5, 8.2), 10, 5, fc="#e8d6b0", ec=INK2))
+            ax.plot([x0 + 4, x0 + 10, x0 + 16], [8.2, 13.6, 8.2], color=GOOD, lw=1.4)
+            ax.add_patch(Circle((x0 + 10, 10.7), 0.7, fc=CRIT)); ax.text(x0 + 11, 10.7, t["ld_cg"], fontsize=6, va="center")
+            ax.text(x0 + 10, 20.5, "✓ " + t["ld_good"], ha="center", fontsize=7.6, color=GOOD, fontweight="bold")
+        else:
+            ax.add_patch(Rectangle((x0 + 11, 8.2), 7, 10.5, fc="#e8d6b0", ec=INK2, angle=0))
+            ax.add_patch(Circle((x0 + 14.5, 14.5), 0.7, fc=CRIT))
+            ax.text(x0 + 10, 20.5, "✗ " + t["ld_bad"], ha="center", fontsize=7.6, color=CRIT, fontweight="bold")
+    xs = [50, 55.5, 61, 66.5]
+    for i, (x, kg) in enumerate(zip(xs, ("50", "100", "200", "300"))):
+        h = 2.5 + i * 3.4
+        ax.add_patch(Rectangle((x - 2.3, 4), 4.6, h, fc=BLUE if i < 1 else "#cfe0f6", ec=BLUE))
+        ax.text(x, 4 + h + 0.8, kg + " kg", ha="center", fontsize=7)
+    ax.text(58.5, 22.5, t["ld_steps"].replace("; ", ";\n"), ha="center", fontsize=6.8, color=INK2)
+    ax.text(1, 26, t["ld_t"], fontsize=10, fontweight="bold")
+    fig.savefig(out, dpi=200); plt.close(fig)
+
+
+def locjump(t, out):
+    fig, ax = _ax(7.2, 3.1)
+    ax.add_patch(Rectangle((2, 2), 44, 3, fc=GRID, ec="none")); ax.add_patch(Rectangle((2, 15), 34, 3, fc=GRID, ec="none"))
+    ax.add_patch(Rectangle((40, 15), 3, 14, fc=GRID, ec="none"))
+    ax.plot([4, 30, 34, 37, 37], [10, 10, 10.5, 13, 27], color=INK, lw=2)
+    ax.plot([4, 30], [10, 10], color=INK, lw=2, label=t["lj_true"])
+    ax.plot([4, 25.6, 28.6, 31, 31], [10.8, 10.8, 11.3, 13.8, 20], color=CRIT, lw=1.6, ls="--")
+    ax.add_patch(Circle((37, 20), 0.9, fc=INK)); ax.add_patch(Circle((31, 20), 0.9, fc=CRIT))
+    ax.annotate("", (36.2, 20), (31.8, 20), arrowprops=dict(arrowstyle="-|>", color=ORANGE, lw=2))
+    ax.text(24, 3.5, t["lj_few"], fontsize=6.6, color=INK2, ha="center", va="center")
+    ax.text(3, 7.9, t["lj_true"], fontsize=7, color=INK)
+    ax.text(3, 12.0, t["lj_est"], fontsize=7, color=CRIT)
+    ax.text(21, 23.5, t["lj_jump"], fontsize=7, color=ORANGE, ha="center")
+    bx = 50
+    ax.text(47, 27, t["lj_t"], fontsize=8.6, fontweight="bold")
+    ax.text(bx, 21.5, t["lj_fit"], fontsize=7.2, color=INK2)
+    ax.add_patch(Rectangle((bx, 15.5), 20, 4, fc="white", ec=INK2))
+    ax.add_patch(Rectangle((bx, 15.5), 20 * 0.47, 4, fc=CRIT, ec="none", alpha=0.8))
+    ax.plot([bx + 15, bx + 15], [14.5, 20.5], color=GOOD, lw=2)
+    ax.text(bx + 15, 12.8, t["lj_need"], fontsize=7, color=GOOD, ha="center")
+    ax.text(bx + 4.7, 17.5, t["lj_got"], fontsize=7, color="white", ha="center", va="center", fontweight="bold")
+    ax.text(bx, 8.5, t["lj_res"], fontsize=7.2, color=CRIT)
+    fig.savefig(out, dpi=200); plt.close(fig)
+
+
+def dynamic(t, out):
+    fig, ax = _ax(7.2, 2.6)
+    for k, (x0, good) in enumerate(((1, True), (37, False))):
+        ax.add_patch(Rectangle((x0, 2), 34, 20, fc="white", ec=INK2))
+        ax.add_patch(Rectangle((x0 + 2, 15), 30, 3, fc="#555", ec="none")); ax.text(x0 + 17, 19.2, t["dy_wall"], ha="center", fontsize=6.6, color=INK2)
+        for i in range(4):
+            ax.add_patch(Rectangle((x0 + 4 + i * 6.5, 7), 4.5, 4, fc="#b9c6d8", ec=INK2))
+        ax.text(x0 + 17, 4, t["dy_trol"], ha="center", fontsize=6.6, color=INK2)
+        if good:
+            ax.add_patch(Rectangle((x0 + 3, 6), 28, 6, fc=YELLOW, alpha=0.35, ec="#9a6a00", hatch="///"))
+        else:
+            ax.add_patch(Rectangle((x0 + 1, 5.5), 32, 14, fc=YELLOW, alpha=0.35, ec="#9a6a00", hatch="///"))
+        ax.text(x0 + 17, 23.5, ("✓ " + t["dy_good"]) if good else ("✗ " + t["dy_bad"]), ha="center", fontsize=7.8,
+                color=GOOD if good else CRIT, fontweight="bold")
+    fig.savefig(out, dpi=200); plt.close(fig)
+
+
+def remapbox(t, out):
+    fig, ax = _ax(7.2, 2.6)
+    for k, (x0, good) in enumerate(((1, True), (37, False))):
+        ax.add_patch(Rectangle((x0, 2), 34, 18, fc="white", ec=INK2))
+        ax.add_patch(Rectangle((x0 + 2, 15), 30, 2.5, fc="#555", ec="none"))
+        ax.add_patch(Rectangle((x0 + 2, 4), 30, 2.5, fc="#555", ec="none"))
+        ax.add_patch(Rectangle((x0 + 12, 8), 9, 5, fc="#ffd9c7", ec=ORANGE)); ax.text(x0 + 16.5, 10.5, t["rb_chg"], ha="center", fontsize=6.6, color=ORANGE)
+        if good:
+            ax.add_patch(Rectangle((x0 + 8, 3), 17, 15.5, fc="none", ec=BLUE, lw=2, ls="--"))
+            ax.text(x0 + 17, 0.4, t["rb_ok"], ha="center", fontsize=6.6, color=GOOD)
+        else:
+            ax.add_patch(Rectangle((x0 + 11.3, 7.3), 10.4, 6.4, fc="none", ec=BLUE, lw=2, ls="--"))
+            ax.text(x0 + 17, 0.4, t["rb_no"], ha="center", fontsize=6.6, color=CRIT)
+        ax.text(x0 + 17, 22, ("✓ " + t["rb_good"]) if good else ("✗ " + t["rb_bad"]), ha="center", fontsize=7.6,
+                color=GOOD if good else CRIT, fontweight="bold")
+    fig.savefig(out, dpi=200); plt.close(fig)
+
+
+def split(t, out):
+    fig, ax = _ax(7.2, 2.6)
+    ax.text(1, 24, t["spl_t"], fontsize=9.5, fontweight="bold")
+    ax.text(2, 19.5, t["spl_before"], fontsize=7.4, color=INK2)
+    ax.annotate("", (70, 17), (2, 17), arrowprops=dict(arrowstyle="-|>", color=INK2, lw=2.2))
+    ax.text(36, 17.8, "s3", fontsize=7.5, ha="center")
+    ax.text(2, 11.5, t["spl_after"], fontsize=7.4, color=INK2)
+    ax.annotate("", (31, 9), (2, 9), arrowprops=dict(arrowstyle="-|>", color=BLUE, lw=2.4))
+    ax.annotate("", (70, 9), (31.5, 9), arrowprops=dict(arrowstyle="-|>", color=AQUA, lw=2.4))
+    ax.text(16, 9.8, "s3 (8.5 m)", fontsize=7.5, color=BLUE, ha="center"); ax.text(50, 9.8, t["spl_rest"], fontsize=7.5, color=AQUA, ha="center")
+    ax.add_patch(Circle((31, 9), 1.0, fc=CRIT, ec="white")); ax.text(31, 6.3, t["spl_stop"], fontsize=7, color=CRIT, ha="center")
+    ax.text(2, 2, t["spl_pos"], fontsize=7.6, color=INK, fontweight="bold")
+    fig.savefig(out, dpi=200); plt.close(fig)
+
+
+def update(t, out):
+    fig, ax = _ax(7.2, 2.4)
+    ax.text(1, 21.5, t["up_t"], fontsize=9.5, fontweight="bold")
+    xs = [(1, "up_mac", PAPER, INK2), (20, "up_gh", "#eef3fb", BLUE), (39, "up_robot", PAPER, INK2), (58, "up_br", "#eef8ee", GOOD)]
+    for i, (x, k, fc, ec) in enumerate(xs):
+        box(ax, x, 6, 16 if i < 3 else 13, 12, t[k], fc=fc, ec=ec, fs=6.8)
+        if i < 3:
+            arrow(ax, (x + 16.2, 12), (xs[i + 1][0] - 0.2, 12))
+    ax.text(36, 2, "✗ " + t["up_never"], ha="center", fontsize=7.4, color=CRIT, fontweight="bold")
+    fig.savefig(out, dpi=200); plt.close(fig)
+
+
+def traffic(t, out):
+    fig, ax = _ax(7.2, 2.9)
+    def veh(x, y, col, lab):
+        ax.add_patch(FancyBboxPatch((x, y - 1.6), 6, 3.2, boxstyle="round,pad=0,rounding_size=0.5", fc=col, ec=INK))
+        ax.text(x + 3, y, lab, ha="center", va="center", fontsize=6.8, color="white", fontweight="bold")
+    for y in (21, 8):
+        ax.plot([1, 71], [y, y], color=INK2, lw=2.4)
+        ax.annotate("", (71, y), (66, y), arrowprops=dict(arrowstyle="-|>", color=INK2, lw=2))
+    veh(34, 21, BLUE, "AGV"); veh(22, 21, ORANGE, "AMR")
+    ax.text(36, 25.5, "✓ " + t["tf_ok"], ha="center", fontsize=7.6, color=GOOD, fontweight="bold")
+    veh(30, 8, ORANGE, "AMR"); veh(19, 8, BLUE, "AGV")
+    ax.add_patch(FancyBboxPatch((50, 11.5), 6, 3.2, boxstyle="round,pad=0,rounding_size=0.5", fc=ORANGE, ec=INK))
+    ax.text(53, 13.1, "AMR", ha="center", va="center", fontsize=6.8, color="white", fontweight="bold")
+    ax.plot([46, 49, 57, 60], [8, 13.1, 13.1, 8], color=AQUA, lw=1.6, ls="--")
+    ax.text(53, 16.3, t["tf_side"], ha="center", fontsize=6.8, color=AQUA)
+    ax.text(28, 3.0, "✗ " + t["tf_bad"], ha="center", fontsize=7.2, color=CRIT, fontweight="bold")
+    ax.text(64, 23, t["tf_dir"], fontsize=6.6, color=INK2)
+    fig.savefig(out, dpi=200); plt.close(fig)
+
+
 def make_all(lang: str, outdir: str) -> dict:
     os.makedirs(outdir, exist_ok=True)
     t = L[lang]
     out = {}
     for name, fn in (("overview", overview), ("panel", panel), ("modes", modes), ("localise", localise), ("fields", fields),
                      ("startflow", startflow), ("trouble", trouble), ("webpage", webpage), ("stops", stops),
-                     ("cycle", cycle), ("remap", remap)):
+                     ("cycle", cycle), ("remap", remap), ("speed", speed), ("homemarks", homemarks), ("stopflow", stopflow),
+                     ("load", load), ("locjump", locjump), ("dynamic", dynamic), ("remapbox", remapbox), ("split", split),
+                     ("update", update), ("traffic", traffic)):
         p = os.path.join(outdir, f"{name}.png")
         fn(t, p)
         out[name] = p

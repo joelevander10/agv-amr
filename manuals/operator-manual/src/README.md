@@ -4,6 +4,8 @@ The PDFs `AMR_Manual_EN.pdf` and `AMR_Manual_ID.pdf` one folder up are built fro
 
 - `content_en.py`, `content_id.py`: the text, chapter by chapter (English, Bahasa Indonesia).
 - `figs.py`: the diagrams (labels for both languages in `L`).
+- `shots/`: annotated screenshots of the real web pages (numbered red markers), taken from the offline demo
+  (`amr_ws/src/amr_web/tools/demo_server.py`) with example data. Retake them after a big page change.
 - `build.py`: the PDF layout.
 
 Rebuild (needs python3 with reportlab, matplotlib, pillow and the DejaVu fonts):

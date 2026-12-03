@@ -109,6 +109,27 @@ A(("table", ["Page", "What it is for"], [
     ["<b>Alarms</b>", "What stops the vehicle now (\"Standing now\"), what happened, localisation losses, Save report."],
 ], [0.18, 0.82]))
 A(("fig", "webpage", "Layout of the Run page.", 1.0))
+A(("h2", "The Home page"))
+A(("p", "The Home page is the first page after opening the address. It tells in one word how the AMR is, and in one sentence what to do. "
+        "The numbers in the pictures are explained in the table under each picture."))
+A(("shot", "ui_home", "The Home page while a mission is loaded (example screen).", 1.0))
+A(("table", ["No.", "What it shows / does"], [
+    ["1", "<b>Status tiles</b> (same on every page): Mode, Selector, Drives, Command, Scanner, Localisation, Run, Wheels"],
+    ["2", "<b>Job</b>: the mission loaded or running"],
+    ["3", "The state in one word: <b>READY</b>, <b>RUNNING</b>, <b>STOPPED (needs you)</b> ..."],
+    ["4", "<b>Speed</b> of the AMR now"],
+    ["5", "What is going on, and <b>one sentence of what to do</b>"],
+    ["6", "Buttons: Pause, Abort, Return to idle, Recover (only the ones that make sense now are shown)"],
+    ["7", "<b>Op / Eng</b>: switch between operator and engineer view (engineer needs the PIN)"],
+    ["8", "<b>↻</b> reload the page (after a software update: Ctrl+Shift+R)"],
+], [0.08, 0.92]))
+A(("shot", "ui_home_fault", "When the AMR needs you: the Home page says what happened and what to press.", 1.0))
+A(("table", ["No.", "What it shows / does"], [
+    ["1", "<b>STOPPED (needs you)</b>: the AMR will not go on by itself"],
+    ["2", "The reason, and what to do (here: press Acknowledge on the Run page)"],
+    ["3", "The buttons for this case: <b>Acknowledge</b>, Return to idle, Recover"],
+    ["4", "The Run tile in the status column turns red (FAULT)"],
+], [0.08, 0.92]))
 A(("h2", "The status tiles (left side of every page)"))
 A(("table", ["Tile", "Normal", "Meaning / if not normal"], [
     ["Mode", "IDLE (no map), NAVIGATION (map in use), MAPPING", "FAULT or a red banner: see the Alarms page"],
@@ -154,6 +175,13 @@ A(("steps", [
     "Push the AMR slowly. Level floor only - it rolls freely.",
     "Press <b>Brakes ON (drive)</b> when done. Nothing drives until you do.",
 ]))
+A(("shot", "ui_manual", "The Manual page.", 1.0))
+A(("table", ["No.", "What it shows / does"], [
+    ["1", "<b>Jog pad</b>: hold a button to drive (FWD, REV, LEFT, RIGHT, curves). Release = stop. Keyboard: arrows or W/A/S/D, Space = stop"],
+    ["2", "Vehicle state: mode, whether hand driving is allowed (MANUAL YES), who drives now"],
+    ["3", "<b>Brakes OFF (push)</b>: release the brakes to push the AMR by hand"],
+    ["4", "<b>Brakes ON (drive)</b>: brakes back on - needed before the AMR can drive again"],
+], [0.08, 0.92]))
 
 A(("h1", "Telling the AMR where it is (localisation)", True))
 A(("p", "After the AMR is switched on, or after its position was lost, it must be told where it is on the map. A mission only starts "
@@ -169,11 +197,28 @@ A(("steps", [
 ]))
 A(("fig", "localise", "Check before you confirm: the scanner dots must lie on the walls of the map.", 0.95))
 A(("tip", "If Can confirm stays NO, drive the AMR about half a metre forward and back and turn it a little in MANUAL - this helps it settle."))
+A(("h2", "On the screen"))
+A(("shot", "ui_pose", "Run page, tab Map & pose: choose and switch on the map.", 1.0))
+A(("table", ["No.", "What it shows / does"], [
+    ["1", "<b>Active</b>: the map the AMR uses now (NO MAP = none; choose one)"],
+    ["2", "<b>View / activate</b>: pick a map revision. Picking only changes the picture"],
+    ["3", "<b>Use this map on the vehicle</b>: switches the AMR to that map (AMR standing still)"],
+    ["4", "<b>Make default at start-up</b> / <b>No default</b>: the map switched on by itself after power-on"],
+    ["5", "The three steps: 1 Map, 2 Position, 3 Check. A tick appears when a step is done"],
+    ["6", "The map: the AMR (outline and arrow), the route, the red scanner dots"],
+], [0.08, 0.92]))
+A(("shot", "ui_loc", "Run page, tab Map & pose, further down: set and confirm the position.", 1.0))
+A(("table", ["No.", "What it shows / does"], [
+    ["1", "<b>Set initial pose on map</b>: then press on the map where the AMR is and drag towards where it faces"],
+    ["2", "<b>Initial pose = survey mark</b> / <b>= route start</b>: when the AMR stands exactly on that floor mark"],
+    ["3", "<b>Confirm: scans align</b>: only when the red dots lie on the walls. Localisation becomes READY"],
+], [0.08, 0.92]))
 
 A(("h2", "Park exactly on the homepost"))
 A(("p", "The route's homepost is the start pose drawn on the map, not the place where the AMR stands. START accepts the AMR up to "
         "<b>0.20 m and 10°</b> away, but every centimetre off shows: the AMR makes a small S in the first metres, and a loop ends "
         "where the drawn homepost is, not where it started."))
+A(("fig", "homemarks", "Floor marks for the homepost: corner L-marks and a side line around the AMR's outline.", 0.95))
 A(("bul", [
     "Mark the AMR's <b>outline</b> on the floor (two corner L-marks and a line along one side), not only a point. Park inside the outline.",
     "Use <b>Initial pose = route start</b> only when the AMR stands exactly on the marks.",
@@ -200,6 +245,16 @@ A(("steps", [
     "Press <b>START</b> again: Run state EXECUTING. For 2 s nothing moves (warning; the drives power up), then the AMR drives.",
     "At the end: Run state <b>DONE</b>. For another run press START again (still AUTO).",
 ]))
+A(("shot", "ui_mission", "Run page, tab Mission: POS buttons, mission, state.", 1.0))
+A(("table", ["No.", "What it shows / does"], [
+    ["1", "<b>Go to POS 1-4</b>: one press loads the POS mission and starts it (AUTO, AMR on the homepost, 2 s warning)"],
+    ["2", "<b>Mission</b> list: the missions on the active map"],
+    ["3", "<b>Load (READY)</b>: loads the picked mission; START on the panel runs it"],
+    ["4", "<b>Run state</b>: READY / EXECUTING / WAITING / BLOCKED / FAULT, the run, the step, how far off the line"],
+    ["5", "<b>Continue</b>: releases a wait point (the same as START)"],
+    ["6", "<b>Pause</b>, <b>Abort</b>, <b>Ack fault</b>: always at the bottom"],
+    ["7", "The map follows the AMR (FOLLOW): the route, the AMR, the scanner dots"],
+], [0.08, 0.92]))
 A(("fig", "fields", "While it drives, the scanner slows and stops the AMR for anything in front.", 0.95))
 A(("h2", "While the mission runs"))
 A(("table", ["You want to ...", "Do"], [
@@ -217,6 +272,7 @@ A(("bul", [
     "A pass that goes on round the loop does not slow down there.",
     "Slow zones drawn by the engineer (doors, crossings, stop points) slow it down in the same way, on every pass.",
 ]))
+A(("fig", "speed", "Speed into a stop: blue = before a wait point, orange = into the homepost at the end of a run.", 1.0))
 A(("h2", "Cycle time"))
 A(("fig", "cycle", "What the three numbers measure. The 2-second warning after START is not part of the cycle; the warning after Continue counts as time at the stop.", 1.0))
 A(("p", "Run page, <b>Mission</b> tab, section <b>Cycle time</b>. Every run is timed by itself; nothing has to be switched on."))
@@ -233,7 +289,15 @@ A(("bul", [
     "A cycle that ended in FAULT or Abort is listed with that word and is <b>not</b> in the averages.",
     "<b>Download CSV</b>: every cycle kept on the AMR, one row each, for a spreadsheet. They survive a restart.",
 ]))
+A(("shot", "ui_cycle", "Cycle time section (example numbers). Left: the live and last cycle and the averages; right: the last cycles and the CSV download.", 0.85))
+A(("table", ["No.", "What it shows / does"], [
+    ["1 (left)", "<b>Now</b> (live), <b>HP → stop</b>, <b>At stop</b>, <b>Stop → HP</b>, <b>Last cycle</b>"],
+    ["2 (left)", "<b>Average per route</b>: average of each part; hold on a time for best / worst"],
+    ["1 (right)", "<b>Last cycles</b>: start time, route, the three parts, total. A red row ended in FAULT / Abort"],
+    ["2 (right)", "<b>Download CSV</b>: all cycles for Excel"],
+], [0.14, 0.86]))
 A(("h2", "Carrying a load"))
+A(("fig", "load", None, 1.0))
 A(("bul", [
     "Put the load in the <b>middle</b> of the table, as <b>low</b> as possible, and tie it down: the AMR can stop hard (E-stop, scanner).",
     "Never more than the <b>maximum load</b> written on the cover. Until the load test is done (Chapter 9), only the weights already tried "
@@ -244,6 +308,8 @@ A(("bul", [
 
 A(("h1", "When the AMR stops", True))
 A(("p", "Read the <b>Run state</b> and the line under it on the Run page. The Home page also says in one sentence what to do."))
+A(("fig", "stopflow", "First look at the Run state; each state has its own way to go on.", 1.0))
+A(("shot", "ui_blocked", "A held mission: the Run state BLOCKED (1) and the Run tile in the status column (2). The reason is written under the state.", 0.85))
 A(("table", ["You see", "Why", "Do"], [
     ["BLOCKED - E-stop", "The E-stop was pressed", "Release it, press START"],
     ["BLOCKED - lidar stop", "Something in the scanner's red field", "Clear the area. It continues by itself"],
@@ -347,6 +413,13 @@ A(("table", ["Symptom", "Likely cause", "What to do"], [
 ], [0.26, 0.37, 0.37]))
 
 A(("h1", "Alarm messages", True))
+A(("shot", "ui_alarms", "The Alarms page.", 1.0))
+A(("table", ["No.", "What it shows / does"], [
+    ["1", "<b>Standing now</b>: what holds the AMR at this moment, with what to do"],
+    ["2", "<b>What happened</b>: the history, newest first. Red rows are errors. It survives a restart"],
+    ["3", "<b>Localisation losses</b>: every lost or corrected position, with the likely cause and <b>Show on map</b>"],
+    ["4", "<b>Save report</b>: packs the logs for the engineer (Chapter 13)"],
+], [0.08, 0.92]))
 A(("p", "Every alarm has a code (for example <b>LOC_JUMP</b>). The Alarms page shows the code, a title and what to do. The most common ones:"))
 A(("table", ["Code", "Means", "Do"], [
     ["ESTOP", "Emergency stop pressed", "Make safe, release the E-stop. (No Reset button on this AMR)"],
@@ -396,6 +469,7 @@ A(("tip", "Write down the time and place when the AMR stops or wobbles. The engi
 A(("h2", "A place where it always faults"))
 A(("p", "Example (December 2026): the AMR faulted again and again at one corner with <b>LOC_JUMP \"localisation corrected by 0.16 m / 4.0°\"</b>, "
         "50 % of the scan on things not on the map. What happens there:"))
+A(("fig", "locjump", None, 1.0))
 A(("steps", [
     "On the straight before the corner the scanner sees little across the aisle; the position along the aisle slowly drifts (here 16 cm).",
     "At the corner it sees across again and corrects the drift in one step.",
@@ -441,6 +515,16 @@ A(("steps", [
     "Drive back onto the same mark, same direction, <b>Returned to start</b>. The closure should be a few cm and 1-2°.",
     "<b>Save map revision</b>.",
 ]))
+A(("shot", "ui_maps", "Maps page while mapping (the live map grows while the AMR drives).", 1.0))
+A(("table", ["No.", "What it shows / does"], [
+    ["1", "Survey state: IDLE / MAPPING / RETURN_REVIEW, and the map being made"],
+    ["2", "<b>Map id</b> (letters, digits, _ and -) and <b>start mark description</b> (where the arrow is taped)"],
+    ["3", "<b>New map (start survey)</b>: starts mapping from the mark"],
+    ["4", "<b>Returned to start</b>: press when the AMR is back on the mark, same direction"],
+    ["5", "<b>Closure</b>: how far the map's end is from its start - a few cm and 1-2° is good"],
+    ["6", "<b>Save map revision</b>"],
+    ["7", "Live map: grey = seen, green = the AMR, red = the scan now"],
+], [0.08, 0.92]))
 A(("h2", "Keep the map up to date"))
 A(("table", ["Change on the floor", "Tool (Maps → Edit areas)"], [
     ["Things that come and go (trolleys, pallets)", "<b>Dynamic area</b> rectangle - localisation ignores them. Keep fixed walls/machines outside it"],
@@ -454,6 +538,7 @@ A(("p", "Edit areas also shows <b>Changes seen during runs</b>: red = mapped but
         "per area. Every save (an edit, a re-map, a rotation) makes a <b>new revision</b>; the old one stays as it was. Routes and missions "
         "are bound to the exact revision they were checked on, so they have to come along to the new one (see below)."))
 A(("h2", "Dynamic areas"))
+A(("fig", "dynamic", None, 1.0))
 A(("bul", [
     "Draw the yellow rectangle over exactly the places where trolleys, pallets or bins come and go - not over walls, pillars or machines.",
     "The scanner beams that land in a dynamic area are not used to check the position. Too much dynamic area leaves the AMR little to hold on to.",
@@ -469,6 +554,16 @@ A(("bul", [
     "list every route in the log (\"pos2 rev3 → rev4 · mission ...\"). A route that no longer fits the new map is listed as <b>NOT brought</b> "
     "with the reason: fix only that one in Routes.",
 ]))
+A(("shot", "ui_review", "Maps → Edit areas: a dynamic area drawn (yellow), ready to save with the routes brought along.", 1.0))
+A(("table", ["No.", "What it shows / does"], [
+    ["1", "<b>Dynamic area</b> / <b>Clear dynamic</b>: then drag a rectangle on the map"],
+    ["2", "<b>Re-map box</b>: the box for Re-map area"],
+    ["3", "<b>Pending edits</b>: what will be saved (× removes one)"],
+    ["4", "<b>Note</b>: a short note for the revision history"],
+    ["5", "<b>Bring routes and missions to the new revision</b> (keep it ticked)"],
+    ["6", "<b>Save as new revision</b>"],
+    ["7", "The map with the edits; the pointer's x / y are shown in the top-left corner"],
+], [0.08, 0.92]))
 A(("p", "Nothing is carried after a <b>rotation</b> (the routes would point elsewhere): draw them again. Then: Run page, pick the new revision, "
         "<b>Use this map on the vehicle</b>, and press <b>Make default at start-up</b> again if it is the start-up map."))
 A(("h2", "Re-map area, step by step"))
@@ -488,6 +583,15 @@ A(("steps", [
     "<b>Save re-mapped revision</b> → rev N+2 (routes and missions come along). Fix the dynamic rectangle in Edit areas if needed.",
     "Run page: use rev N+2, Make default at start-up, set the position, run a few laps and check Alarms → Localisation losses.",
 ]))
+A(("fig", "remapbox", "The Re-map box must reach into walls that did not change, or Preview cannot check the drive.", 1.0))
+A(("shot", "ui_review_remap", "Edit areas, Re-map area part.", 1.0))
+A(("table", ["No.", "What it shows / does"], [
+    ["1", "The note says whether this revision has the drive's scans (needed for Preview and Save)"],
+    ["2", "<b>x from / to, y from / to</b> (metres): a box by numbers"],
+    ["3", "<b>Add box by numbers</b> (boxes can also be dragged on the map with Re-map box)"],
+    ["4", "<b>Preview</b> and <b>Show after</b>: checks the fit, shows the result"],
+    ["5", "<b>Save re-mapped revision</b>"],
+], [0.08, 0.92]))
 A(("h2", "The start-up map"))
 A(("bul", [
     "Run page, <b>Map & pose</b>: pick the revision under View / activate, press <b>Make default at start-up</b>. The line under the buttons says which one is set.",
@@ -506,6 +610,23 @@ A(("bul", [
     "POS routes: draw the main route once; for each POS use <b>Branch → Stop point on map</b>; route ids pos1 ... pos4 (used by the POS buttons and F1-F4). The number of POS is set in the profile (panel.destinations).",
     "Remove maps, routes or missions with the Remove buttons; nothing is erased - it goes to <b>~/amr_maps/.trash</b>.",
 ]))
+A(("h2", "The Routes page"))
+A(("shot", "ui_editor", "Routes page: the route's name, loading a saved route and the drawing tools.", 1.0))
+A(("table", ["No.", "What it shows / does"], [
+    ["1", "<b>Route id</b>: main, pos1 ... pos4"],
+    ["2", "<b>Load saved</b>: open a saved route revision to change it"],
+    ["3", "<b>Start pose</b> / <b>Start = survey mark</b> / <b>Start = AMR here</b>: where the route (the homepost) starts"],
+    ["4", "<b>Straight</b>: click on the map, or type the length in mm and <b>Add</b>; <b>Reverse</b> for a short reverse"],
+    ["5", "<b>Slow zone on map</b>: type the speed, click A and B on the route"],
+    ["6", "<b>Speed waypoint</b> → <b>Split</b>: cut a straight at a distance (for stop points and slow parts)"],
+], [0.08, 0.92]))
+A(("shot", "ui_editor_save", "Routes page, bottom: check and save.", 1.0))
+A(("table", ["No.", "What it shows / does"], [
+    ["1", "<b>Validate</b>: checks the route against the map (red = the AMR would touch something)"],
+    ["2", "<b>Save revision</b>: saves the route (a new revision each time)"],
+    ["3", "<b>Create mission from saved revision</b>: the mission the operator and the POS buttons run"],
+    ["4", "<b>Result</b>: VALID / INVALID, length, turns, whether it closes the loop, speed"],
+], [0.08, 0.92]))
 A(("warn", "At 0.70 m/s the AMR needs about 0.6 m to stop. Check the scanner's red field is long enough (about 1.0 m, yellow about 1.8 m) "
            "and test the stopping distance against a box after any speed or field change."))
 A(("h2", "Stop points (POS 1-4)"))
@@ -525,6 +646,15 @@ A(("steps", [
     "Leave <b>Rejoin after</b> on the same step, press <b>Rejoin main</b>: the rest of the loop to the homepost is added.",
     "Route id <b>pos2</b>, Validate, Save revision, <b>Create mission from saved revision</b>. Repeat for the other POS.",
 ]))
+A(("fig", "split", None, 1.0))
+A(("shot", "ui_editor_branch", "Routes page, Branch part: the tools for POS routes.", 1.0))
+A(("table", ["No.", "What it shows / does"], [
+    ["1", "<b>Main route</b>: the saved main route the POS route is made from"],
+    ["2", "<b>Leave after</b> + <b>Start branch</b>: the step that ends where the branch starts (A: the stop itself)"],
+    ["3", "<b>Rejoin after</b> + <b>Rejoin main</b>: back onto main; the rest to the homepost is added"],
+    ["4", "<b>Stop point on map</b> + the way there and back (sideways / turn round / reverse): B and C in one click"],
+    ["5", "<b>Rebase on newest main</b>: after main was changed"],
+], [0.08, 0.92]))
 A(("h2", "B. Beside the route, sideways (the default)"))
 A(("steps", [
     "<b>Branch</b>: Main route = main. Type the route id (pos1 ... pos4) and the Wait name.",
@@ -556,6 +686,7 @@ A(("p", "Save main as a new revision, then load each POS route and press <b>Reba
 
 A(("h1", "Software updates, restarts and backups", True))
 A(("h2", "Update the software"))
+A(("fig", "update", None, 1.0))
 A(("p", "The software is kept in the GitHub repository <b>agv-amr</b>, branch <b>amr-slam</b> (the AGVs have their own branches in the same "
         "repository). On the engineer's computer: commit, then <b>Push origin</b> in GitHub Desktop on branch amr-slam. "
         "<b>Never merge main (or another vehicle's branch) into amr-slam</b> - they are different programs (\"unrelated histories\")."))
@@ -625,6 +756,7 @@ A(("note", "The check limits are set in amr_ws/src/amr_bringup/launch/navigation
 A(("h1", "Sharing the floor with the AGVs", True))
 A(("p", "The AMR shares aisles with the magnetic-tape AGVs, and there is no room to pass. The AGVs keep the production line going, so they "
         "must never wait for the AMR. Rules for drawing the AMR's routes (status December 2026: routes and traffic control still being planned):"))
+A(("fig", "traffic", None, 1.0))
 A(("bul", [
     "<b>Same direction everywhere</b> on shared stretches, so nobody ever meets head-on or has to reverse.",
     "<b>The AMR yields.</b> It may block an AGV only by standing in front of it - behind an AGV it never can. So the AMR enters a shared "

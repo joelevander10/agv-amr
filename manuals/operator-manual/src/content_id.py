@@ -109,6 +109,27 @@ A(("table", ["Halaman", "Untuk apa"], [
     ["<b>Alarms</b>", "Apa yang menahan kendaraan sekarang (\"Standing now\"), riwayat kejadian, kehilangan lokalisasi, Save report."],
 ], [0.18, 0.82]))
 A(("fig", "webpage", "Tata letak halaman Run.", 1.0))
+A(("h2", "Halaman Home"))
+A(("p", "Halaman Home adalah halaman pertama setelah alamat dibuka. Halaman ini menulis kondisi AMR dalam satu kata, dan dalam satu kalimat "
+        "apa yang harus dilakukan. Nomor di gambar dijelaskan di tabel di bawah setiap gambar."))
+A(("shot", "ui_home", "Halaman Home saat misi sudah dimuat (contoh layar).", 1.0))
+A(("table", ["No.", "Yang ditunjukkan / fungsinya"], [
+    ["1", "<b>Tile status</b> (sama di setiap halaman): Mode, Selector, Drives, Command, Scanner, Lokalisasi, Run, Wheels"],
+    ["2", "<b>Job</b>: misi yang dimuat atau sedang berjalan"],
+    ["3", "Kondisi dalam satu kata: <b>READY</b>, <b>RUNNING</b>, <b>STOPPED (needs you)</b> ..."],
+    ["4", "<b>Kecepatan</b> AMR sekarang"],
+    ["5", "Apa yang terjadi, dan <b>satu kalimat apa yang harus dilakukan</b>"],
+    ["6", "Tombol: Pause, Abort, Return to idle, Recover (hanya yang masuk akal saat itu yang muncul)"],
+    ["7", "<b>Op / Eng</b>: pindah tampilan operator dan engineer (engineer perlu PIN)"],
+    ["8", "<b>↻</b> reload halaman (setelah update software: Ctrl+Shift+R)"],
+], [0.08, 0.92]))
+A(("shot", "ui_home_fault", "Saat AMR membutuhkan Anda: halaman Home menulis apa yang terjadi dan apa yang harus ditekan.", 1.0))
+A(("table", ["No.", "Yang ditunjukkan / fungsinya"], [
+    ["1", "<b>STOPPED (needs you)</b>: AMR tidak akan lanjut sendiri"],
+    ["2", "Alasannya, dan apa yang harus dilakukan (di sini: tekan Acknowledge di halaman Run)"],
+    ["3", "Tombol untuk kasus ini: <b>Acknowledge</b>, Return to idle, Recover"],
+    ["4", "Tile Run di kolom status menjadi merah (FAULT)"],
+], [0.08, 0.92]))
 A(("h2", "Tile status (sisi kiri setiap halaman)"))
 A(("table", ["Tile", "Normal", "Arti / kalau tidak normal"], [
     ["Mode", "IDLE (tanpa peta), NAVIGATION (peta dipakai), MAPPING", "FAULT atau banner merah: lihat halaman Alarms"],
@@ -154,6 +175,13 @@ A(("steps", [
     "Dorong AMR pelan-pelan. Hanya di lantai datar - AMR menggelinding bebas.",
     "Tekan <b>Brakes ON (drive)</b> setelah selesai. AMR tidak bisa dijalankan sebelum itu.",
 ]))
+A(("shot", "ui_manual", "Halaman Manual.", 1.0))
+A(("table", ["No.", "Yang ditunjukkan / fungsinya"], [
+    ["1", "<b>Jog pad</b>: tahan tombol untuk jalan (FWD, REV, LEFT, RIGHT, belok). Lepas = berhenti. Keyboard: panah atau W/A/S/D, Space = stop"],
+    ["2", "Kondisi kendaraan: mode, apakah jalan manual diizinkan (MANUAL YES), siapa yang menjalankan"],
+    ["3", "<b>Brakes OFF (push)</b>: lepas rem untuk mendorong AMR dengan tangan"],
+    ["4", "<b>Brakes ON (drive)</b>: rem aktif lagi - perlu sebelum AMR bisa jalan lagi"],
+], [0.08, 0.92]))
 
 A(("h1", "Memberi tahu posisi AMR (lokalisasi)", True))
 A(("p", "Setelah AMR dinyalakan, atau setelah posisinya hilang, AMR harus diberi tahu posisinya di peta. Misi hanya bisa mulai kalau "
@@ -169,11 +197,28 @@ A(("steps", [
 ]))
 A(("fig", "localise", "Cek sebelum confirm: titik scanner harus tepat di dinding peta.", 0.95))
 A(("tip", "Kalau Can confirm tetap NO, jalankan AMR sekitar setengah meter maju-mundur dan putar sedikit di mode MANUAL - ini membantu AMR menemukan posisinya."))
+A(("h2", "Di layar"))
+A(("shot", "ui_pose", "Halaman Run, tab Map & pose: pilih dan nyalakan peta.", 1.0))
+A(("table", ["No.", "Yang ditunjukkan / fungsinya"], [
+    ["1", "<b>Active</b>: peta yang dipakai AMR sekarang (NO MAP = belum ada; pilih satu)"],
+    ["2", "<b>View / activate</b>: pilih revisi peta. Memilih hanya mengubah gambar"],
+    ["3", "<b>Use this map on the vehicle</b>: AMR memakai peta itu (AMR harus diam)"],
+    ["4", "<b>Make default at start-up</b> / <b>No default</b>: peta yang dinyalakan sendiri setelah power-on"],
+    ["5", "Tiga langkah: 1 Map, 2 Position, 3 Check. Tanda centang muncul kalau langkahnya selesai"],
+    ["6", "Peta: AMR (garis luar dan panah), route, titik merah scanner"],
+], [0.08, 0.92]))
+A(("shot", "ui_loc", "Halaman Run, tab Map & pose, lebih ke bawah: set dan konfirmasi posisi.", 1.0))
+A(("table", ["No.", "Yang ditunjukkan / fungsinya"], [
+    ["1", "<b>Set initial pose on map</b>: lalu tekan di peta posisi AMR dan tarik ke arah hadapnya"],
+    ["2", "<b>Initial pose = survey mark</b> / <b>= route start</b>: kalau AMR tepat di tanda lantai itu"],
+    ["3", "<b>Confirm: scans align</b>: hanya kalau titik merah tepat di dinding. Lokalisasi menjadi READY"],
+], [0.08, 0.92]))
 
 A(("h2", "Parkir tepat di homepost"))
 A(("p", "Homepost route adalah start pose yang digambar di peta, bukan tempat AMR berdiri. START menerima AMR sampai "
         "<b>0,20 m dan 10°</b> menyimpang, tetapi setiap sentimeter terlihat: AMR membuat huruf S kecil di meter pertama, dan satu loop berakhir "
         "di homepost yang digambar, bukan di tempat AMR mulai."))
+A(("fig", "homemarks", "Tanda lantai untuk homepost: tanda sudut L dan garis samping di sekitar garis luar AMR.", 0.95))
 A(("bul", [
     "Tandai <b>garis luar</b> AMR di lantai (dua tanda sudut L dan satu garis di satu sisi), bukan hanya satu titik. Parkir di dalam tanda itu.",
     "Pakai <b>Initial pose = route start</b> hanya kalau AMR tepat di atas tanda.",
@@ -200,6 +245,16 @@ A(("steps", [
     "Tekan <b>START</b> lagi: status Run EXECUTING. Selama 2 detik tidak ada yang bergerak (peringatan; driver dinyalakan), lalu AMR berjalan.",
     "Di akhir: status Run <b>DONE</b>. Untuk menjalankan lagi tekan START lagi (masih AUTO).",
 ]))
+A(("shot", "ui_mission", "Halaman Run, tab Mission: tombol POS, misi, status.", 1.0))
+A(("table", ["No.", "Yang ditunjukkan / fungsinya"], [
+    ["1", "<b>Go to POS 1-4</b>: sekali tekan memuat misi POS dan menjalankannya (AUTO, AMR di homepost, peringatan 2 detik)"],
+    ["2", "Daftar <b>Mission</b>: misi di peta yang aktif"],
+    ["3", "<b>Load (READY)</b>: memuat misi yang dipilih; START di panel menjalankannya"],
+    ["4", "<b>Status run</b>: READY / EXECUTING / WAITING / BLOCKED / FAULT, run, langkah, seberapa jauh dari jalur"],
+    ["5", "<b>Continue</b>: melepas titik tunggu (sama dengan START)"],
+    ["6", "<b>Pause</b>, <b>Abort</b>, <b>Ack fault</b>: selalu di bawah"],
+    ["7", "Peta mengikuti AMR (FOLLOW): route, AMR, titik scanner"],
+], [0.08, 0.92]))
 A(("fig", "fields", "Saat berjalan, scanner memperlambat dan menghentikan AMR kalau ada sesuatu di depan.", 0.95))
 A(("h2", "Selama misi berjalan"))
 A(("table", ["Anda ingin ...", "Lakukan"], [
@@ -217,6 +272,7 @@ A(("bul", [
     "Putaran yang lanjut mengelilingi loop tidak melambat di sana.",
     "Slow zone yang digambar engineer (pintu, persimpangan, titik stop) memperlambat AMR dengan cara yang sama, di setiap putaran.",
 ]))
+A(("fig", "speed", "Kecepatan menuju titik stop: biru = sebelum titik tunggu, oranye = masuk homepost di akhir run.", 1.0))
 A(("h2", "Cycle time"))
 A(("fig", "cycle", "Apa yang diukur ketiga angka. Peringatan 2 detik setelah START tidak dihitung; peringatan setelah Continue dihitung sebagai waktu di titik stop.", 1.0))
 A(("p", "Halaman Run, tab <b>Mission</b>, bagian <b>Cycle time</b>. Setiap run diukur otomatis; tidak ada yang perlu dinyalakan."))
@@ -233,7 +289,15 @@ A(("bul", [
     "Cycle yang berakhir FAULT atau Abort ditampilkan dengan kata itu dan <b>tidak</b> masuk rata-rata.",
     "<b>Download CSV</b>: semua cycle yang tersimpan di AMR, satu baris per cycle, untuk spreadsheet. Tetap ada setelah restart.",
 ]))
+A(("shot", "ui_cycle", "Bagian Cycle time (angka contoh). Kiri: cycle langsung dan terakhir serta rata-rata; kanan: cycle terakhir dan download CSV.", 0.85))
+A(("table", ["No.", "Yang ditunjukkan / fungsinya"], [
+    ["1 (kiri)", "<b>Now</b> (langsung), <b>HP → stop</b>, <b>At stop</b>, <b>Stop → HP</b>, <b>Last cycle</b>"],
+    ["2 (kiri)", "<b>Average per route</b>: rata-rata tiap bagian; tahan di sebuah waktu untuk terbaik / terburuk"],
+    ["1 (kanan)", "<b>Last cycles</b>: jam mulai, route, tiga bagian, total. Baris merah berakhir FAULT / Abort"],
+    ["2 (kanan)", "<b>Download CSV</b>: semua cycle untuk Excel"],
+], [0.14, 0.86]))
 A(("h2", "Membawa beban"))
+A(("fig", "load", None, 1.0))
 A(("bul", [
     "Taruh beban di <b>tengah</b> meja, se<b>rendah</b> mungkin, dan ikat: AMR bisa berhenti mendadak (E-stop, scanner).",
     "Jangan pernah lebih dari <b>beban maksimum</b> yang tertulis di sampul. Sebelum tes beban selesai (Bab 9), hanya berat yang sudah dicoba "
@@ -244,6 +308,8 @@ A(("bul", [
 
 A(("h1", "Saat AMR berhenti", True))
 A(("p", "Baca <b>status Run</b> dan baris di bawahnya di halaman Run. Halaman Home juga menulis dalam satu kalimat apa yang harus dilakukan."))
+A(("fig", "stopflow", "Lihat dulu status Run; setiap status punya cara lanjutnya sendiri.", 1.0))
+A(("shot", "ui_blocked", "Misi yang tertahan: status Run BLOCKED (1) dan tile Run di kolom status (2). Alasannya tertulis di bawah status.", 0.85))
 A(("table", ["Yang terlihat", "Penyebab", "Lakukan"], [
     ["BLOCKED - E-stop", "E-stop ditekan", "Lepas, tekan START"],
     ["BLOCKED - lidar stop", "Ada sesuatu di field merah scanner", "Bersihkan area. AMR lanjut sendiri"],
@@ -347,6 +413,13 @@ A(("table", ["Gejala", "Kemungkinan penyebab", "Yang dilakukan"], [
 ], [0.26, 0.37, 0.37]))
 
 A(("h1", "Pesan alarm", True))
+A(("shot", "ui_alarms", "Halaman Alarms.", 1.0))
+A(("table", ["No.", "Yang ditunjukkan / fungsinya"], [
+    ["1", "<b>Standing now</b>: apa yang menahan AMR saat ini, dengan apa yang harus dilakukan"],
+    ["2", "<b>What happened</b>: riwayat, terbaru di atas. Baris merah adalah error. Tetap ada setelah restart"],
+    ["3", "<b>Localisation losses</b>: setiap posisi hilang atau dikoreksi, dengan kemungkinan penyebab dan <b>Show on map</b>"],
+    ["4", "<b>Save report</b>: mengemas log untuk engineer (Bab 13)"],
+], [0.08, 0.92]))
 A(("p", "Setiap alarm punya kode (misalnya <b>LOC_JUMP</b>). Halaman Alarms menunjukkan kode, judul dan apa yang harus dilakukan. Yang paling sering:"))
 A(("table", ["Kode", "Arti", "Lakukan"], [
     ["ESTOP", "E-stop ditekan", "Amankan, lepas E-stop. (Tidak ada tombol Reset di AMR ini)"],
@@ -396,6 +469,7 @@ A(("tip", "Catat jam dan tempat saat AMR berhenti atau bergoyang. Engineer bisa 
 A(("h2", "Tempat di mana AMR selalu fault"))
 A(("p", "Contoh (Desember 2026): AMR fault berulang-ulang di satu tikungan dengan <b>LOC_JUMP \"localisation corrected by 0.16 m / 4.0°\"</b>, "
         "50 % scan mengenai benda yang tidak ada di peta. Yang terjadi di sana:"))
+A(("fig", "locjump", None, 1.0))
 A(("steps", [
     "Di lurusan sebelum tikungan scanner hanya melihat sedikit benda melintang lorong; posisi searah lorong pelan-pelan bergeser (di sini 16 cm).",
     "Di tikungan scanner melihat melintang lagi dan mengoreksi pergeseran itu sekaligus.",
@@ -441,6 +515,16 @@ A(("steps", [
     "Kembali ke tanda yang sama, arah yang sama, <b>Returned to start</b>. Selisih penutupan (closure) sebaiknya beberapa cm dan 1-2°.",
     "<b>Save map revision</b>.",
 ]))
+A(("shot", "ui_maps", "Halaman Maps saat memetakan (peta langsung bertambah selama AMR berjalan).", 1.0))
+A(("table", ["No.", "Yang ditunjukkan / fungsinya"], [
+    ["1", "Status survey: IDLE / MAPPING / RETURN_REVIEW, dan peta yang sedang dibuat"],
+    ["2", "<b>Map id</b> (huruf, angka, _ dan -) dan <b>deskripsi tanda awal</b> (di mana panah ditempel)"],
+    ["3", "<b>New map (start survey)</b>: mulai memetakan dari tanda"],
+    ["4", "<b>Returned to start</b>: tekan saat AMR kembali di tanda, arah sama"],
+    ["5", "<b>Closure</b>: seberapa jauh akhir peta dari awalnya - beberapa cm dan 1-2° itu baik"],
+    ["6", "<b>Save map revision</b>"],
+    ["7", "Peta langsung: abu-abu = sudah terlihat, hijau = AMR, merah = scan sekarang"],
+], [0.08, 0.92]))
 A(("h2", "Menjaga peta tetap sesuai"))
 A(("table", ["Perubahan di lantai", "Tool (Maps → Edit areas)"], [
     ["Benda yang datang dan pergi (troli, palet)", "Kotak <b>Dynamic area</b> - lokalisasi mengabaikannya. Biarkan dinding/mesin tetap di luar kotak"],
@@ -454,6 +538,7 @@ A(("p", "Edit areas juga menampilkan <b>Changes seen during runs</b>: merah = ad
         "per area. Setiap simpan (edit, re-map, rotasi) membuat <b>revisi baru</b>; revisi lama tetap seperti semula. Route dan misi terikat "
         "pada revisi persis tempat mereka dicek, jadi harus dibawa ke revisi baru (lihat di bawah)."))
 A(("h2", "Dynamic area"))
+A(("fig", "dynamic", None, 1.0))
 A(("bul", [
     "Gambar kotak kuning tepat di tempat troli, palet atau bin datang dan pergi - jangan di atas dinding, tiang atau mesin.",
     "Sinar scanner yang jatuh di dynamic area tidak dipakai untuk mengecek posisi. Dynamic area terlalu banyak membuat AMR kehilangan pegangan.",
@@ -469,6 +554,16 @@ A(("bul", [
     "menulis setiap route di log (\"pos2 rev3 → rev4 · mission ...\"). Route yang tidak cocok lagi dengan peta baru ditulis <b>NOT brought</b> "
     "beserta alasannya: perbaiki route itu saja di Routes.",
 ]))
+A(("shot", "ui_review", "Maps → Edit areas: dynamic area sudah digambar (kuning), siap disimpan dengan route ikut dibawa.", 1.0))
+A(("table", ["No.", "Yang ditunjukkan / fungsinya"], [
+    ["1", "<b>Dynamic area</b> / <b>Clear dynamic</b>: lalu tarik kotak di peta"],
+    ["2", "<b>Re-map box</b>: kotak untuk Re-map area"],
+    ["3", "<b>Pending edits</b>: yang akan disimpan (× menghapus satu)"],
+    ["4", "<b>Note</b>: catatan singkat untuk riwayat revisi"],
+    ["5", "<b>Bring routes and missions to the new revision</b> (biarkan tercentang)"],
+    ["6", "<b>Save as new revision</b>"],
+    ["7", "Peta dengan editannya; x / y penunjuk tampil di pojok kiri atas"],
+], [0.08, 0.92]))
 A(("p", "Setelah <b>rotasi</b> tidak ada yang dibawa (route akan menunjuk ke tempat lain): gambar ulang. Lalu: halaman Run, pilih revisi baru, "
         "<b>Use this map on the vehicle</b>, dan tekan lagi <b>Make default at start-up</b> kalau itu peta start-up."))
 A(("h2", "Re-map area, langkah demi langkah"))
@@ -488,6 +583,15 @@ A(("steps", [
     "<b>Save re-mapped revision</b> → rev N+2 (route dan misi ikut dibawa). Perbaiki kotak dynamic di Edit areas kalau perlu.",
     "Halaman Run: pakai rev N+2, Make default at start-up, set posisi, jalankan beberapa putaran dan cek Alarms → Localisation losses.",
 ]))
+A(("fig", "remapbox", "Re-map box harus mencapai dinding yang tidak berubah, kalau tidak Preview tidak bisa mengecek hasil jalan.", 1.0))
+A(("shot", "ui_review_remap", "Edit areas, bagian Re-map area.", 1.0))
+A(("table", ["No.", "Yang ditunjukkan / fungsinya"], [
+    ["1", "Catatan menulis apakah revisi ini punya scan dari jalan tadi (perlu untuk Preview dan Save)"],
+    ["2", "<b>x from / to, y from / to</b> (meter): kotak dengan angka"],
+    ["3", "<b>Add box by numbers</b> (kotak juga bisa ditarik di peta dengan Re-map box)"],
+    ["4", "<b>Preview</b> dan <b>Show after</b>: mengecek kecocokan, menampilkan hasilnya"],
+    ["5", "<b>Save re-mapped revision</b>"],
+], [0.08, 0.92]))
 A(("h2", "Peta start-up"))
 A(("bul", [
     "Halaman Run, <b>Map & pose</b>: pilih revisi di View / activate, tekan <b>Make default at start-up</b>. Baris di bawah tombol menulis peta mana yang diatur.",
@@ -506,6 +610,23 @@ A(("bul", [
     "Route POS: gambar main route sekali; untuk setiap POS pakai <b>Branch → Stop point on map</b>; route id pos1 ... pos4 (dipakai tombol POS dan F1-F4). Jumlah POS diatur di profil (panel.destinations).",
     "Hapus peta, route atau misi dengan tombol Remove; tidak ada yang benar-benar terhapus - dipindah ke <b>~/amr_maps/.trash</b>.",
 ]))
+A(("h2", "Halaman Routes"))
+A(("shot", "ui_editor", "Halaman Routes: nama route, membuka route tersimpan dan alat menggambar.", 1.0))
+A(("table", ["No.", "Yang ditunjukkan / fungsinya"], [
+    ["1", "<b>Route id</b>: main, pos1 ... pos4"],
+    ["2", "<b>Load saved</b>: buka revisi route tersimpan untuk diubah"],
+    ["3", "<b>Start pose</b> / <b>Start = survey mark</b> / <b>Start = AMR here</b>: tempat route (homepost) mulai"],
+    ["4", "<b>Straight</b>: klik di peta, atau ketik panjang dalam mm lalu <b>Add</b>; <b>Reverse</b> untuk mundur pendek"],
+    ["5", "<b>Slow zone on map</b>: ketik kecepatan, klik A dan B di route"],
+    ["6", "<b>Speed waypoint</b> → <b>Split</b>: potong lurusan pada suatu jarak (untuk titik stop dan bagian pelan)"],
+], [0.08, 0.92]))
+A(("shot", "ui_editor_save", "Halaman Routes, bawah: cek dan simpan.", 1.0))
+A(("table", ["No.", "Yang ditunjukkan / fungsinya"], [
+    ["1", "<b>Validate</b>: mengecek route terhadap peta (merah = AMR akan menyentuh sesuatu)"],
+    ["2", "<b>Save revision</b>: menyimpan route (revisi baru setiap kali)"],
+    ["3", "<b>Create mission from saved revision</b>: misi yang dijalankan operator dan tombol POS"],
+    ["4", "<b>Result</b>: VALID / INVALID, panjang, putaran, apakah loop tertutup, kecepatan"],
+], [0.08, 0.92]))
 A(("warn", "Pada 0,70 m/s AMR butuh sekitar 0,6 m untuk berhenti. Pastikan field merah scanner cukup panjang (sekitar 1,0 m, kuning sekitar 1,8 m) "
            "dan uji jarak berhenti terhadap sebuah kotak setiap kali kecepatan atau field diubah."))
 A(("h2", "Titik stop (POS 1-4)"))
@@ -525,6 +646,15 @@ A(("steps", [
     "Biarkan <b>Rejoin after</b> di langkah yang sama, tekan <b>Rejoin main</b>: sisa loop sampai homepost ditambahkan.",
     "Route id <b>pos2</b>, Validate, Save revision, <b>Create mission from saved revision</b>. Ulangi untuk POS lain.",
 ]))
+A(("fig", "split", None, 1.0))
+A(("shot", "ui_editor_branch", "Halaman Routes, bagian Branch: alat untuk route POS.", 1.0))
+A(("table", ["No.", "Yang ditunjukkan / fungsinya"], [
+    ["1", "<b>Main route</b>: main route tersimpan yang menjadi dasar route POS"],
+    ["2", "<b>Leave after</b> + <b>Start branch</b>: langkah yang berakhir di tempat cabang mulai (A: titik stop itu sendiri)"],
+    ["3", "<b>Rejoin after</b> + <b>Rejoin main</b>: kembali ke main; sisa sampai homepost ditambahkan"],
+    ["4", "<b>Stop point on map</b> + cara pergi dan kembali (sideways / turn round / reverse): B dan C sekali klik"],
+    ["5", "<b>Rebase on newest main</b>: setelah main diubah"],
+], [0.08, 0.92]))
 A(("h2", "B. Di samping route, menyamping (default)"))
 A(("steps", [
     "<b>Branch</b>: Main route = main. Ketik route id (pos1 ... pos4) dan nama Wait.",
@@ -556,6 +686,7 @@ A(("p", "Simpan main sebagai revisi baru, lalu muat setiap route POS dan tekan <
 
 A(("h1", "Update software, restart dan backup", True))
 A(("h2", "Update software"))
+A(("fig", "update", None, 1.0))
 A(("p", "Software disimpan di repository GitHub <b>agv-amr</b>, branch <b>amr-slam</b> (AGV punya branch sendiri di repository yang sama). "
         "Di komputer engineer: commit, lalu <b>Push origin</b> di GitHub Desktop pada branch amr-slam. "
         "<b>Jangan pernah merge main (atau branch kendaraan lain) ke amr-slam</b> - itu program yang berbeda (\"unrelated histories\")."))
@@ -625,6 +756,7 @@ A(("note", "Batas pengecekan diatur di amr_ws/src/amr_bringup/launch/navigation_
 A(("h1", "Berbagi lantai dengan AGV", True))
 A(("p", "AMR berbagi lorong dengan AGV magnetic tape, dan tidak ada ruang untuk menyalip. AGV menjaga line produksi tetap jalan, jadi AGV "
         "tidak boleh menunggu AMR. Aturan menggambar route AMR (status Desember 2026: route dan kontrol lalu lintas masih direncanakan):"))
+A(("fig", "traffic", None, 1.0))
 A(("bul", [
     "<b>Satu arah di mana-mana</b> di bagian yang dipakai bersama, supaya tidak ada yang berhadapan atau harus mundur.",
     "<b>AMR mengalah.</b> AMR hanya bisa menghalangi AGV kalau berada di depannya - di belakang AGV tidak pernah. Jadi AMR masuk bagian "

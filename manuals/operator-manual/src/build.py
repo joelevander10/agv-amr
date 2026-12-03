@@ -31,7 +31,8 @@ W = A4[0] - 40 * mm
 
 S = {
     "h1": ParagraphStyle("h1", fontName="DVB", fontSize=17, leading=22, textColor=NAVY, spaceBefore=2, spaceAfter=8),
-    "h2": ParagraphStyle("h2", fontName="DVB", fontSize=12, leading=16, textColor=INK, spaceBefore=9, spaceAfter=4),
+    "h2": ParagraphStyle("h2", fontName="DVB", fontSize=12, leading=16, textColor=INK, spaceBefore=9, spaceAfter=4,
+                         keepWithNext=1),  # never alone at the foot of a page
     "p": ParagraphStyle("p", fontName="DV", fontSize=9.6, leading=13.6, textColor=INK, spaceAfter=5),
     "li": ParagraphStyle("li", fontName="DV", fontSize=9.6, leading=13.4, textColor=INK, leftIndent=13, bulletIndent=2, spaceAfter=2.5),
     "td": ParagraphStyle("td", fontName="DV", fontSize=8.4, leading=10.8, textColor=INK),
@@ -197,8 +198,11 @@ def build(lang, out):
         elif k == "table":
             hdr = b[4] if len(b) > 4 else True
             story += [table(b[1], b[2], b[3], hdr), Spacer(1, 7)]
-        elif k == "fig":
-            story.append(figure(fig[b[1]], b[2], b[3]))
+        elif k in ("fig", "shot"):
+            # "shot": an annotated screenshot of the real web page (shots/<name>.jpg)
+            path = fig[b[1]] if k == "fig" else os.path.join(HERE, "shots", b[1] + ".jpg")
+            f = figure(path, b[2], b[3])
+            story.append(f)
         elif k in ("note", "warn", "tip"):
             story += callout(b[1], k)
         elif k == "code":
