@@ -1,0 +1,289 @@
+{% extends "base.html" %}
+{% block title %}AMR — home{% endblock %}
+{% block body %}
+{# The operator's whole page: what the vehicle is doing, the one sentence about what
+   holds it, and the one button that clears it. Everything else is behind "More".
+   Fits 1280x720 at ui=l with nothing below the fold. #}
+<section class="home">
+  {# No navigation switch (2026-10-29): LINE is the only mode a tape vehicle runs in. The
+     supervisor enters it at boot and goes back to it by itself after a survey and after
+     Recover; IDLE is the engineer's (More), for commissioning or restarting the tape layer. #}
+  {# One full-width status tile (2026-11-12, manuals/emergency-suite-plan.md Part A). Its colour
+     is the state: green normal, yellow abnormal (blinking: not localized), red stopped for a
+     person or a restart, grey not up yet. Decided server-side (alarms.home_tile); drawn here.
+     The job is one small line in it: display only, set on Run. #}
+  <div id="home-tile" class="home-tile off" role="status"><div class="ht-grid">
+    <div class="ht-main">
+      <div id="home-line" class="home-big">connecting…</div>
+      {# The emergency tile only (alarms.home_tile kind emergency): since mm:ss, as the other pages' banner. #}
+      <div id="home-since" class="ht-since" hidden>since <span id="home-since-t">00:00</span><span id="home-since-note"></span></div>
+      <div id="home-detail" class="home-detail"></div>
+      <div id="home-job" class="ht-job"><span>Job</span><b id="home-job-what">–</b><i id="home-job-detail">no job state yet</i></div>
+      <div class="ht-body">
+        <div class="ht-text">
+          <div id="home-title" class="home-title">—</div>
+          <div id="home-action" class="home-action"></div>
+          <ol id="home-steps" class="ht-steps" hidden></ol>
+          <p id="home-fail" class="ht-fail" hidden></p>
+        </div>
+        <div class="bar" id="home-buttons">
+          <button id="home-primary" class="big run" hidden></button>
+        </div>
+      </div>
+    </div>
+    {# Position, small, at the tile's right (2026-11-12, owner): the line node's status and the web
+       At home, LINE only. The panel's Reset + Start does the same; the server refuses either while a
+       trip runs, the wheels turn or (calling on) the selector is at AUTO. #}
+    <div class="ht-side">
+    {% if tracked_ok %}<div class="ht-pos" id="home-pos" hidden>
+      <span>Position</span>
+      <b id="home-pos-status">–</b>
+      <i id="home-pos-why"></i>
+      <button id="btn-at-home" class="tool run" disabled>At home</button>
+    </div>{% endif %}
+    {# Which panel buttons to press (2026-11-13, owner): the front panel as the operator sees it, the
+       tile's `press` buttons ringed, the others dimmed. Placement as IMG-04-02 in the operation manual:
+       left recess RESET over START, right recess E-STOP over the selector. Hidden when `press` is empty. #}
+    <figure class="ht-press" id="home-press" hidden>
+      <figcaption id="home-press-text"></figcaption>
+      <svg viewBox="0 0 300 200" role="img" aria-label="Control panel: the buttons to press are ringed">
+        <rect x="2" y="2" width="296" height="196" rx="10" fill="#e4e4e4" stroke="#14171d" stroke-width="3"/>
+        <rect x="12" y="20" width="68" height="160" fill="#7c7c7c" stroke="#14171d" stroke-width="2"/>
+        <rect x="22" y="30" width="48" height="140" fill="#d4d4d4" stroke="#14171d" stroke-width="1.5"/>
+        <rect x="220" y="20" width="68" height="160" fill="#7c7c7c" stroke="#14171d" stroke-width="2"/>
+        <rect x="230" y="30" width="48" height="140" fill="#d4d4d4" stroke="#14171d" stroke-width="1.5"/>
+        <rect x="92" y="24" width="116" height="152" rx="8" fill="#3a3a3a" stroke="#14171d" stroke-width="2"/>
+        <rect x="100" y="32" width="100" height="136" rx="4" fill="#d9dcdf"/>
+        <g class="pb" data-b="reset">
+          <circle class="ring" cx="46" cy="66" r="29"/>
+          <circle cx="46" cy="66" r="20" fill="#9a9a9a" stroke="#14171d" stroke-width="2"/>
+          <circle cx="46" cy="66" r="15" fill="#f2c200" stroke="#14171d" stroke-width="1.5"/>
+          <text x="106" y="74" class="pb-tag" font-size="22">◀ RESET</text>
+        </g>
+        <g class="pb" data-b="start">
+          <circle class="ring" cx="46" cy="134" r="29"/>
+          <circle cx="46" cy="134" r="20" fill="#9a9a9a" stroke="#14171d" stroke-width="2"/>
+          <circle cx="46" cy="134" r="15" fill="#1a8a1a" stroke="#14171d" stroke-width="1.5"/>
+          <text x="106" y="142" class="pb-tag" font-size="22">◀ START</text>
+        </g>
+        <g class="pb" data-b="estop">
+          <circle class="ring" cx="254" cy="66" r="29"/>
+          <circle cx="254" cy="66" r="24" fill="#c00" stroke="#14171d" stroke-width="2"/>
+        </g>
+        <g class="pb" data-b="selector">
+          <circle class="ring" cx="254" cy="134" r="29"/>
+          <circle cx="254" cy="134" r="20" fill="#9a9a9a" stroke="#14171d" stroke-width="2"/>
+          <circle cx="254" cy="134" r="16" fill="#f2f2f2" stroke="#14171d" stroke-width="1.5"/>
+          <rect x="250" y="118" width="8" height="32" rx="2" fill="#fff" stroke="#14171d" stroke-width="2"
+                transform="rotate(40 254 134)"/>
+        </g>
+      </svg>
+    </figure>
+    </div>
+  </div></div>
+  {# Live readings, big enough to read from the floor. The selector's mode in big text (2026-11-12):
+     AUTO solid blue, MANUAL white with a dark border - red/yellow/green belong to the status tile.
+     Mode (wide) and speed on one row, the line sensor full width under them with its strip beside
+     the value. The RFID tile is gone (RFID dropped, 2026-11-05); the marker reading is the engineer's. #}
+  <div class="home-live">
+    <div class="live mode-tile off" id="live-mode"><span>Mode</span><b>–</b><i>panel not read</i></div>
+    <div class="live" id="live-speed"><span>Speed</span><b>–</b><i>no wheel feedback</i></div>
+    <div class="live" id="live-line"><span>Line position</span><b>–</b><i>no reading</i>
+      <div class="live-bar"><i class="lt-zero"></i><em data-i="0"></em><em data-i="1"></em><em data-i="2"></em></div>
+    </div>
+  </div>
+  {# The engineer's status (merged from the old Status page, 2026-10-24): the supervisor,
+     readiness and the mode/recover/restart buttons, under the standing list. Open by
+     default for the engineer; the operator's page is unchanged and still fits at ui=l. #}
+  <details class="home-more"{% if role == ENGINEER %} open{% endif %}>
+    <summary>More <small>everything standing against the vehicle{% if role == ENGINEER %} · supervisor · readiness{% endif %}</small></summary>
+    <div id="home-list" class="al-log"><div class="none">nothing standing</div></div>
+    {% if role == ENGINEER %}
+    <div class="home-eng">
+      {# The marker reading (2026-11-12): the engineer's. #}
+      {% if tracked_ok %}<div class="home-live eng"><div class="live" id="live-marker"><span>Marker</span><b>––</b><i>no marker data</i></div></div>{% endif %}
+      <div class="bar">
+        {% if trackless_ok %}<a class="big" href="/mapping">Mapping</a>{% endif %}
+        {# One mode button (2026-10-29): LINE -> LINE replaces the tape layer, so a teach map or
+           graph selected on Teach loads without a service restart; from IDLE it enters LINE. #}
+        {% if tracked_ok %}<button id="btn-line" class="big" title="Stop and start the tape layer: loads the map and graph selected on Teach. Moves nothing; refused while the follower is armed or running">Restart tape layer</button>{% endif %}
+        <button id="btn-recover" class="danger">Recover (FAULT → {{ "LINE" if tracked_ok else "IDLE" }})</button>
+        {# The operator only gets Restart as the primary button, and only when an alarm says
+           the base cannot be rebuilt. An engineer restarts for other reasons (a rebuilt
+           overlay, a changed amr.env) - with the same server-side refusals. #}
+        <button id="btn-restart" class="danger" title="sudo systemctl restart amr.service">Restart service</button>
+      </div>
+      <p class="note">A mode change needs the vehicle <b>stopped</b>, nothing running and no emergency (selector MANUAL or AUTO alike); it replaces only the mapping/navigation software and never starts a route or a survey by itself.</p>
+      <div id="home-ready" class="tel-grid"></div>
+    </div>
+    {% endif %}
+  </details>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/linetrack.js"></script>
+<script>
+const recover = () => act('/api/recover');
+const restart = text => { if (confirm(text)) act('/api/service/restart'); };
+// The primary button is whatever the top alarm's clears_by says. One button, never two.
+const ACTIONS = {
+  Acknowledge: () => act('/api/mission/ack'),
+  Recover:     recover,
+  'Set position': () => { location.href = '/mapping?tab=pose'; },
+  Restart:     () => restart('Restart the vehicle software?\n\nSwitch the drives off and on first if a drive alarm is standing. Nothing moves during a restart.'),
+};
+
+$('home-primary').onclick = () => { const fn = ACTIONS[$('home-primary').textContent]; if (fn) fn(); };
+
+// One live tile: big value, one line under it, and a level ('' / 'warn' / 'off').
+function live(id, value, sub, level, base = 'live') {
+  const el = $(id);
+  el.querySelector('b').textContent = value;
+  el.querySelector(':scope > i').textContent = sub;
+  el.className = base + (level ? ' ' + level : '');
+}
+// The selector, read from the panel image: only a fresh, valid image is believed.
+function modeTile(st) {
+  const p = st.panel;
+  if (!p || !p.valid || p.age_s > FRESH_S) {
+    live('live-mode', '–', p ? 'panel not read' : 'no panel image', 'off', 'live mode-tile');
+  } else if (p.mode_auto) {
+    live('live-mode', 'AUTO', 'may move by itself', 'auto', 'live mode-tile');
+  } else {
+    live('live-mode', 'MANUAL', 'Armed', 'manual', 'live mode-tile');
+  }
+}
+function liveTiles(st) {
+  const w = st.wheels;
+  if (!w || w.age_s > 1.0) live('live-speed', '–', w ? `stale ${num(w.age_s, 1)} s` : 'no wheel feedback', 'off');
+  else if (!w.valid) live('live-speed', '–', 'wheel feedback invalid', 'warn');
+  else {
+    const v = Math.abs(w.v_mps) < 0.005 ? 0 : w.v_mps;
+    live('live-speed', `${num(Math.abs(v), 2)} m/s`, `${v < 0 ? 'reverse · ' : ''}L ${num(w.left_mps, 2)} · R ${num(w.right_mps, 2)}`, '');
+  }
+  if ($('live-marker')) {
+    const mk = markerReading(st.markers), n = mk.link ? mk.link.count : 0;
+    const aborted = mk.link && mk.link.aborts ? ` · ${mk.link.aborts} aborted` : '';
+    if (!mk.up) live('live-marker', '––', mk.why, mk.misconfigured ? 'warn' : 'off');
+    else if (mk.code) live('live-marker', String(mk.code), `read now · ${mk.last.lcp2_mm >= 0 ? '+' : ''}${mk.last.lcp2_mm} mm${aborted}`, aborted ? 'warn' : 'ok');
+    else live('live-marker', '––', (mk.last ? `last ${mk.last.code} · ${ago(mk.last.age_s, 'ago')} · ${n} read` : 'no marker read yet') + aborted, aborted ? 'warn' : '');
+  }
+  const t = st.line_track, el = $('live-line');
+  const fresh = lineFresh(t), max = (t && t.sensor_max_mm) || 100;
+  placeLcpDots(el.querySelectorAll('.live-bar em'), t, fresh, max);
+  if (!fresh) { live('live-line', '–', t ? `stale ${num(t.age_s, 1)} s` : 'no reading', 'off'); return; }
+  // One track is always LCP2 (MLS manual); at a diverter LCP2 is still the middle one.
+  const k = t.valid[1] ? 1 : t.valid.indexOf(true);
+  if (k < 0) { live('live-line', 'NO LINE', `level ${t.track_level}/7`, 'warn'); return; }
+  const mm = t.lcp_mm[k];
+  live('live-line', `${mm > 0 ? '+' : mm < 0 ? '−' : ''}${Math.abs(mm)} mm`,
+       `${t.nlcp_label} · level ${t.track_level}/7${t.line_good ? '' : ' · weak'}`, t.line_good ? '' : 'warn');
+}
+
+// The job: in LINE the tape mission and destination with where it stands, in MAPPING the
+// survey. Display only, one small line in the status tile.
+function job(st) {
+  const m = st.mode, ln = st.line;
+  let what = '–', sub = 'no job state yet';
+  if (m && m.mode_name === 'LINE') {
+    if (!ln) sub = 'no line state yet';
+    else if (!ln.mission) { what = 'Plain line following'; sub = 'no mission · set one on Run'; }
+    else {
+      what = ln.destination ? `${ln.mission} → ${ln.destination}` : ln.mission;
+      const result = ln.job_result || '';
+      sub = ln.stop_where ? `at ${ln.stop_where}`
+        : result ? result
+        : ln.state_name === 'RUNNING' ? `running · ${num(ln.followed_m, 1)} m`
+        : ln.at_home ? 'at Home · press Start on the panel'
+        : 'away from Home · press Start on the panel';
+    }
+  } else if (m && m.mode_name === 'MAPPING') { what = 'Survey'; sub = 'on the Mapping page'; }
+  else if (m) sub = 'no tape layer running';
+  $('home-job-what').textContent = what;
+  $('home-job-detail').textContent = sub;
+}
+
+// Engineer only (the block is not rendered for the operator): supervisor and readiness.
+function readiness(st) {
+  const m = st.mode, p = st.panel, d = st.drives, mx = st.mux, l = st.localization;
+  const transition = m && m.mode_name === 'TRANSITIONING' && m.requested_name !== m.mode_name ? ` → ${m.requested_name}` : '';
+  const panelVal = panelVerdict(p);
+  tiles('home-ready', [
+    ['Supervisor', m ? m.mode_name : 'NONE',
+      m ? (m.fault_code ? `FAULT ${m.fault_code} · ${m.reason}` : `${m.phase || 'steady'}${transition} · ${m.reason || '—'}`)
+        : 'no ModeState from the supervisor',
+      m ? (m.fault_code ? 'bad' : (MODE_LEVEL[m.mode_name] || '')) : 'bad'],
+    ['Active map', m && m.active_map_id ? `${m.active_map_id} rev${m.active_map_revision}` : '—', 'in use', ''],
+    ['Last survey', m && m.last_survey_map_id ? `${m.last_survey_map_id} rev${m.last_survey_revision}` : '—', 'saved', ''],
+    ['Operation', m && m.operation_id ? m.operation_id : '—', 'last mode request', ''],
+    ['Base ready', yesno(m && m.base_ready && !m.base_missing), m && m.base_missing ? `missing: ${m.base_missing}` : 'drives · panel · lidar · mux', m && m.base_ready && !m.base_missing ? '' : 'bad'],
+    ['Panel', panelVal, p ? `${num(p.age_s, 2)} s` : 'no image', panelVal === 'AUTO' || panelVal === 'MANUAL' ? '' : 'bad'],
+    ['Drives', d ? (d.operational ? 'ARMED' : (d.link === 'standby' ? 'STANDBY' : 'OFF')) : '–', d ? (d.power_reason || `${num(d.age_s, 2)} s`) : 'no status', d && d.age_s <= FRESH_S ? (d.operational ? '' : 'warn') : 'bad'],
+    ['Command source', ...sourceTile(mx)],
+    ['Localisation', l ? l.state_name : (st.localization_stale ? 'STALE' : '–'), st.localization_stale ? 'old layer' : '—', l ? LOC_LEVEL[l.state_name] : ''],
+    ['Manual available', yesno(m && m.manual_available), '—'],
+    ['Autonomous available', yesno(m && m.autonomous_available), '—'],
+    // the front scanner's active monitoring case, shown only (WP-E4): nothing gates on it
+    ['Scanner case', st.scanner_case == null ? '–' : String(st.scanner_case), 'front · active'],
+  ]);
+}
+if ($('home-ready')) {
+  if ($('btn-line')) $('btn-line').onclick = () => operation('/api/mode', { target: 'line' });
+  $('btn-recover').onclick = recover;
+  $('btn-restart').onclick = () => restart('Restart amr.service?\n\nThe drives disarm, any run and any mapping/navigation layer are lost, and this page reconnects in about 10 s. Refused while the wheels turn or a run is live.');
+}
+
+onState(st => {
+  job(st);
+  modeTile(st);
+  liveTiles(st);
+  if ($('home-ready')) readiness(st);
+});
+
+// The rail's /api/alarms poll (amr.js) feeds this page: the server already decided what is
+// standing, the tile's state and its button (amr_web/alarms.py), so nothing is re-derived here.
+function render(d) {
+  const h = d.headline, t = d.tile;
+  $('home-line').textContent = t.big;
+  const emg = t.kind === 'emergency';
+  $('home-tile').className = `home-tile ${t.level} kind-${t.kind}${t.blink ? ' blink' : ''}${emg ? ' emg' : ''}`;
+  $('home-since').hidden = !emg;
+  if (emg) {
+    $('home-since-t').textContent = mmss(t.since_s);
+    $('home-since-note').textContent = t.note ? ` · ${t.note}` : '';
+  }
+  $('home-fail').hidden = !(emg && t.failed);
+  $('home-fail').textContent = emg && t.failed ? t.failed_text : '';
+  $('home-detail').textContent = h.detail || '';
+  $('home-title').textContent = t.title;
+  $('home-action').textContent = t.action;
+  const steps = $('home-steps');
+  steps.hidden = !t.steps.length;
+  steps.innerHTML = t.steps.map(s =>
+    `<li class="${s.done ? 'done' : ''}${s.now ? ' now' : ''}">${esc(s.text)}</li>`).join('');
+  const press = t.press || [];
+  $('home-press').hidden = !press.length;
+  $('home-press-text').textContent = t.press_text || '';
+  document.querySelectorAll('#home-press .pb').forEach(g => {
+    const on = press.includes(g.dataset.b);
+    g.classList.toggle('on', on);
+    g.classList.toggle('off', !on);
+  });
+  const btn = $('home-primary');
+  btn.hidden = !t.button;
+  if (t.button) btn.textContent = t.button;
+  const pos = d.position, row = $('home-pos');
+  if (row && pos) {
+    row.hidden = !pos.show;
+    $('home-pos-status').textContent = pos.status;
+    $('home-pos-status').className = LV[pos.level] || '';
+    $('home-pos-why').textContent = pos.why;
+    $('btn-at-home').disabled = !pos.enabled;
+  }
+  const rows = d.alarms || [];
+  $('home-list').innerHTML = rows.length ? rows.map(a => alarmRow(a,
+    `${esc(a.code)}${a.clears_by ? ` · clears by ${esc(a.clears_by)}` : ''} · ${esc(a.detail)}`)).join('')
+    : '<div class="none">nothing standing</div>';
+}
+onAlarms(render);
+if ($('btn-at-home')) $('btn-at-home').onclick = () => act('/api/line/at_home');
+</script>{% endblock %}

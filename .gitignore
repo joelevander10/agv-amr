@@ -1,0 +1,48 @@
+agv-kim2a-controller/
+**/__pycache__/
+*.py[cod]
+*.log
+*.sh
+
+# ...but these are documentation, not runtime artifacts: rfid-setup.md calls them
+# "the four files" and step 1/2 of the guide is running them. Without this negation
+# they survive only by already being staged, which a re-add would silently undo.
+!manuals/obsolete/rfid-setup/*.sh
+# Deployment and environment scripts are part of the product (unified plan U0).
+!amr_ws/deploy/*.sh
+!amr_ws/env/*.sh
+# The run recorder (run_log.sh) and its kin are tooling, not artifacts: bag_report.py
+# and the marker plan depend on what run_log.sh records (fix plan 001 A3).
+!tools/*.sh
+
+# Blind-run logs are evidence, not source: keep them out of the tree.
+logs/
+
+# Tool caches. Ruff and pytest drop these wherever they are invoked from, which
+# in a colcon workspace means one per package; none of them are source.
+.ruff_cache/
+.pytest_cache/
+*.egg-info/
+build/
+install/
+log/
+
+# Vendor UHF reader SDK: keep the API, sources and guides, not C# build output or
+# zips of folders that are committed unpacked (fix plan 001 A5).
+tools/uhf-even/**/bin/
+tools/uhf-even/**/obj/
+tools/uhf-even/**/*.zip
+tools/uhf-even/Sample/python/uhf/uhf_sample_Code/
+
+# Agent instruction files are per-developer, not source.
+AGENTS.md
+CLAUDE.md
+
+# VDA5050 spec is an upstream clone kept locally for reference, not source.
+documentation/VDA5050/
+
+# Exceptions to the broad rules above (they must come after them).
+# The manual's PDF build (pandoc filter, CSS, script) is source, not colcon output.
+!documentation/operation-manual/build/
+# Platform scripts sit one level below deploy/, out of reach of !amr_ws/deploy/*.sh.
+!amr_ws/deploy/platform/*.sh

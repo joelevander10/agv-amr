@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page 30</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../kit/iec-sheet.css">
+</head>
+<body>
+<nav class="toolbar" id="toolbar" aria-label="Page"></nav>
+<main class="wrap"><div class="sheet" id="sheet"></div></main>
+<script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
+<script src="../kit/jis-sheet.js"></script>
+<script src="../kit/iec-sheet.js"></script>
+<script src="data/project.js"></script>
+<script>
+  // 24 V control supply, part 1. source: ../01-schematic/proj01-sheet-03.html (MCB-04 → -FC3).
+  // Rear scanner not fitted: no supply drawn for it.
+  IEC.page(30, s => {
+    const P = 40, N = 50, R1 = 70, R2 = 78, BOX = 165;
+
+    /* ---- source and breaker ---- */
+    s.fromTop(P, 30, 'P24', '/20.6'); s.fromTop(N, 30, 'N24', '/20.6');
+    s.line(P, 30, P, R1); s.line(N, 30, N, R2);
+    s.rail(R1, P, 400, '1P24', '', '/31.0');
+    s.rail(R2, N, 400, '1N24', '', '/31.0');
+    s.pathText(0, 0, '24 V breaker'); s.pathText(1, 2, 'Front scanner supply'); s.pathText(4, 6, 'Safety controller supply');
+    s.pathText(7, 7, 'Horn supply'); s.pathText(8, 9, 'I/O module supply');
+
+    // load pairs: + from 1P24, − from 1N24
+    const pair = (xp, xn, yEnd) => {
+      s.line(xp, R1, xp, yEnd); s.dot(xp, R1);
+      s.line(xn, R2, xn, yEnd); s.dot(xn, R2);
+    };
+    pair(80, 90, BOX);                                  // -BG1
+    pair(185, 195, BOX);                                // -KE1, -KE2
+    pair(300, 310, BOX);                                // -PJ1
+    pair(365, 375, BOX);                                // -KE4
+    // safety controller: XTIO module in parallel with the main module
+    s.line(185, 140, 240, 140); s.dot(185, 140); s.line(240, 140, 240, BOX);
+    s.line(195, 148, 250, 148); s.dot(195, 148); s.line(250, 148, 250, BOX);
+
+    /* ---- devices ---- */
+    s.locationBox(62, 150, 64, 52, '+VH', '');
+    s.module(68, 120, BOX, 30, [{ x: 80, name: '+24V' }, { x: 90, name: '0V' }],
+      ['-BG1', 'Safety scanner, front', 'OSSD /41.3']);
+    s.module(170, 220, BOX, 30, [{ x: 185, name: 'A1' }, { x: 195, name: 'A2' }], ['-KE1', 'Safety controller', 'main module FX3-CPU0', '/43.1']);
+    s.module(228, 278, BOX, 30, [{ x: 240, name: 'A1' }, { x: 250, name: 'A2' }], ['-KE2', 'Safety controller', 'I/O module FX3-XTIO84002', '/43.4']);
+    s.locationBox(285, 150, 62, 52, '+VH', '');
+    s.module(290, 342, BOX, 30, [{ x: 300, name: '+24V' }, { x: 310, name: '0V' }],
+      ['-PJ1', 'Horn PATLITE', 'COM = 0V (jumper)', 'sound inputs /61.1']);
+    s.module(352, 402, BOX, 30, [{ x: 365, name: '24V' }, { x: 375, name: '0V' }],
+      ['-KE4', 'I/O module CK-TP5162', 'PE not connected', s.alsoOn('-KE4')]);
+
+    /* ---- breaker, cables ---- */
+    s.breaker([P], 48, '', '');   // 1-pole: N not switched; labels right of N
+    s.text(N + 2.5, 47.4, '-FC3', { size: 3, weight: 600 }); s.text(N + 2.5, 48 + 3 * s.textScale, '1P 6 A · ABB S201-C6', { size: 2.3 });
+    s.cable([80, 90], 135, '-WG1', 'SICK connection cable');
+
+    s.notes(30, 218, ['Rear scanner (-BG2) not fitted in this revision: no supply drawn.']);
+  });
+</script>
+</body>
+</html>

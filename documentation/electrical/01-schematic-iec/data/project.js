@@ -1,0 +1,287 @@
+/* Project data for the IEC circuit diagram set. One source for the title block, the contents
+ * page, the designation key and (later) the I/O tables, terminal diagram and parts list.
+ * Change a value here, not on the pages.
+ * Rationale for every entry: ../designation-map.md and ../conventions.md. */
+window.PROJECT = {
+  doc: {
+    owner: 'PT INTI GANDA PERDANA',
+    ownerLines: ['Jl Pegangsaan Dua Km 1.6', 'Jakarta Utara, Indonesia'],
+    title: 'AGV I-PRIME driverless towing vehicle',
+    type: 'Circuit diagram',
+    number: 'IGP-IPR-CD-001',
+    revision: 'A',
+    date: '2026-11-01',
+    created: 'JOY M.',
+    checked: 'JOKI I.',
+    approved: 'ROBERTA A.',
+    language: 'en',
+    status: 'DRAFT — for preliminary review — not for production',
+    notice: 'Confidential · © PT INTI GANDA PERDANA · Do not copy or distribute',
+    revisions: [
+      { rev: 'A', change: 'First issue, draft', date: '2026-11-01', name: 'JOY M.' },
+    ],
+  },
+
+
+
+  // Other documents that belong with this one
+  related: [
+    ['Operation manual', 'IGP-IPR-OM-001'],
+    ['Component list', 'IGP-IPR-CL-001'],
+  ],
+
+  // Page list. drawn = the page exists in this issue. Planned pages appear on the contents page in grey.
+  pages: [
+    { no: 1,  desc: 'Cover', drawn: true },
+    { no: 2,  desc: 'Contents', drawn: true },
+    { no: 4,  desc: 'Symbol legend', drawn: true },
+    { no: 5,  desc: 'Designation key and safety functions', drawn: true },
+    { no: 10, desc: 'Overview: power distribution (single line)', drawn: true },
+    { no: 11, desc: 'Overview: communication (CAN, Ethernet)', drawn: true },
+    { no: 12, desc: 'Overview: safety chain', drawn: true },
+    { no: 20, desc: 'Battery, main breaker, 48 V distribution', loc: '+BT +EB', drawn: true },
+    { no: 21, desc: 'Motor drivers: power and motors', loc: '+EB +VH', drawn: true },
+    { no: 30, desc: '24 V control supply, part 1', loc: '+EB', drawn: true },
+    { no: 31, desc: '24 V control supply, part 2', loc: '+EB', drawn: true },
+    { no: 32, desc: '12 V supply', loc: '+EB', drawn: true },
+    { no: 40, desc: 'Safety: emergency stop, mode selector, reset', loc: '+EB +FR', drawn: true },
+    { no: 41, desc: 'Safety: safety laser scanner, front', loc: '+EB +VH', drawn: true },
+    { no: 42, desc: 'Safety: safe torque off, controlled stop and feedback (EDM)', loc: '+EB', drawn: true },
+    { no: 43, desc: 'Safety controller: supply and modules', loc: '+EB', drawn: true },
+    { no: 44, desc: 'Safety controller I/O table', loc: '+EB', drawn: true },
+    { no: 45, desc: 'Safety: wheel encoders and drive monitor', loc: '+EB +VH', drawn: true },
+    { no: 50, desc: 'Motor drivers: control connector', loc: '+EB', drawn: true },
+    { no: 51, desc: 'CAN bus', loc: '+EB +VH', drawn: true },
+    { no: 60, desc: 'I/O module: inputs', loc: '+EB +FR +PD', drawn: true },
+    { no: 61, desc: 'I/O module: outputs', loc: '+EB +VH', drawn: true },
+    { no: 62, desc: 'I/O module I/O table', loc: '+EB', drawn: true },
+    { no: 75, desc: 'Cable overview', drawn: true },
+    { no: 76, desc: 'Wire markers', drawn: true },
+    { no: 80, desc: 'Parts list', drawn: true },
+  ],
+
+  locations: [
+    ['+EB', 'Electrical box (harness board): breakers, converters, drivers, controllers'],
+    ['+FR', 'Front control panel: emergency stop, push-buttons, selector'],
+    ['+VH', 'Vehicle body and chassis: motors, scanner, line sensor, horn'],
+    ['+BT', 'Battery compartment'],
+    ['+PD', 'Pendant (hand-held, wired)'],
+  ],
+
+  // Product classes (IEC 81346-2:2019) used in this set: code, meaning. Page 4 lists the tags from devices/cables.
+  classes: [
+    ['BG', 'Sensing position or presence (scanner, line sensor, RFID reader, encoders)'],
+    ['FC', 'Protecting against overcurrent (circuit breakers)'],
+    ['GB', 'Storing electrical energy (battery)'],
+    ['GQ', 'Moving gases (fans)'],
+    ['KE', 'Processing signals (safety controller, I/O modules)'],
+    ['MA', 'Driving by electric motor'],
+    ['PH', 'Presenting information visually (display)'],
+    ['PJ', 'Presenting information acoustically (horn)'],
+    ['QA', 'Switching the main power supply (supply disconnecting device)'],
+    ['SJ', 'Manual control (emergency stop, push-buttons, selector)'],
+    ['TA', 'Converting electrical energy (DC/DC converters, motor drivers)'],
+    ['TF', 'Converting signals (USB-to-CAN interface)'],
+    ['XE', 'Connecting to earth (protective earth point)'],
+    ['WD / WG', 'Cables: power / control and data'],
+  ],
+
+
+  potentials: [
+    ['1P48 / 1N48', '48 V bus after -QA1, + / return. Floating: not connected to the chassis', 'L+ / M'],
+    ['2P48, 3P48', '48 V feeders after -FC1 (left driver), -FC2 (right driver)', 'L+'],
+    ['1P24 / 1N24', '24 V control bus after -FC3', 'L+ / M'],
+    ['1P12 / 1N12', '12 V bus after -FC4. 1N12 is joined to 1N24', 'L+ / M'],
+    ['P24 / N24', 'Output of converter -TA3, before -FC3 (pages 20, 30 only)', 'L+ / M'],
+    ['P12 / N12', 'Output of converter -TA4, before -FC4 (pages 20, 32 only)', 'L+ / M'],
+    ['PE', 'Chassis / protective bonding of metal parts', 'PE'],
+  ],
+  potentialNotes: [
+    'The DC/DC converters -TA3, -TA4 are isolated: 1N48 is not joined to 1N24 / 1N12.',
+    'The 48 V system is floating: no conductor of it is connected to the chassis.',
+  ],
+
+  // Safety functions (page 5; IDs beside the devices on pages 12 and 40–45, in the I/O table
+  // page 44 and the parts list page 80). Same functions as the operation manual 3.3, hardware rows.
+  // [ID, function, devices and path, result, pages]
+  safetyFunctions: [
+    ['SF1', 'Emergency stop', '-SJ1 → -KE2:I1, I2 → Q4 quick stop, then Q1, Q2 → STO of -TA1, -TA2', 'Controlled stop, then torque off at standstill (SS1), holding brakes apply', '40, 42'],
+    ['SF2', 'Personnel detection, front', '-BG1 OSSD1, OSSD2 → -KE2:I5, I6 → Q4, then Q1, Q2 → STO', 'Controlled stop, then torque off at standstill (SS1); field active in AUTO (SF4)', '41, 42'],
+    ['SF3', 'Personnel detection, rear', '(-BG2) not fitted in this revision', 'ID reserved', '—'],
+    ['SF4', 'Mode selection', '-SJ4 → -KE2:I7', 'Protective field of -BG1 active only in AUTO', '40'],
+    ['SF5', 'Prevention of unexpected start-up', '-SJ3 RESET → -KE2:I8', 'Restart only after RESET and a new START', '40'],
+    ['SF6', 'Speed limit in AUTO', '-BG5, -BG6 → -KE5 → Q4, then Q1, Q2 → STO', 'Above 1.1 m/s: controlled stop, then torque off at standstill (SS1)', '45, 42'],
+    ['SF7', 'Standstill monitoring', '-BG5, -BG6 → -KE5', 'Standstill ends the quick stop (SS1); RESET only while both wheels stand still', '45, 42'],
+    ['SF8', 'Motor power-off check (EDM)', '-TA1, -TA2 EDM → -KE2:I3, I4', 'No restart if a driver did not switch off', '42'],
+  ],
+
+  // Wire markers (page 76): the text printed on the marker sleeve at both ends of the conductor,
+  // and written along the conductor on the circuit pages. Conductors on a potential carry the
+  // potential name (table potentials). [marker, from, to, page]
+  markers: [
+    ['X1', '-KE2:X1', '-SJ1:12', '40'],
+    ['ESTOP1', '-SJ1:11', '-KE2:I1', '40'],
+    ['X2', '-KE2:X2', '-SJ1:22', '40'],
+    ['ESTOP2', '-SJ1:21', '-KE2:I2', '40'],
+    ['MANUAL', '-SJ4:14', '-KE2:I7', '40'],
+    ['RESET', '-SJ3:14', '-KE2:I8', '40'],
+    ['OSSD1', '-WG1 (-BG1 pin 2)', '-KE2:I5', '41'],
+    ['OSSD2', '-WG1 (-BG1 pin 4)', '-KE2:I6', '41'],
+    ['HWTO1', '-KE2:Q1', '-TA1:11, -TA2:11', '42'],
+    ['HWTO2', '-KE2:Q2', '-TA1:26, -TA2:26', '42'],
+    ['EDM-L', '-TA1:14', '-KE2:I3', '42'],
+    ['EDM-R', '-TA2:14', '-KE2:I4', '42'],
+    ['DI00', '-SJ2:14', '-KE4:DI00', '60'],
+    ['DI01', '-SJ3:24', '-KE4:DI01', '40, 60'],
+    ['DI02', '-SJ4:24', '-KE4:DI02', '40, 60'],
+    ['DI03', '-WG10 (-SJ6:14)', '-KE4:DI03', '60'],
+    ['DI04', '-WG10 (-SJ7:14)', '-KE4:DI04', '60'],
+    ['DI05', '-WG10 (-SJ8:14)', '-KE4:DI05', '60'],
+    ['DI06', '-WG10 (-SJ9:14)', '-KE4:DI06', '60'],
+    ['DI08', '-WG10 (-SJ5:12)', '-KE4:DI08', '60'],
+    ['DI09', '-KE2:Q3', '-KE4:DI09', '42, 60'],
+    ['QSTOP', '-KE2:Q4', '-TA1:18, -TA2:18', '42'],
+    ['DO0', '-KE4:DO0', '-PJ1:S1', '61'],
+    ['DO1', '-KE4:DO1', '-PJ1:S2', '61'],
+    ['CAN H', '-TF1:H', '-TA1:6, -TA2:6, -BG3, -GB1', '51'],
+    ['CAN L', '-TF1:L', '-TA1:5, -TA2:5, -BG3, -GB1', '51'],
+    ['CAN GND', '-TF1:GND', '-TA1:7, -TA2:7', '51'],
+  ],
+
+  // "How to read this circuit diagram" (page 2): [item, explanation]
+  readingGuide: [
+    ['Device tag', '+FR-SJ1:11 — +FR where it is (front panel), -SJ1 which device, :11 which terminal. The tag is printed on the device.'],
+    ['Reference', '/40.3 = page 40, column 3 (columns 0–9 along the top edge). .3 alone = this page, column 3.'],
+    ['Function text', 'The bold line under the column numbers says what the circuit below it does.'],
+    ['Potential rail', 'Name and source at the left (1P24 /31.9). An arrow at the right end: the rail continues on the page shown.'],
+    ['Arrow on a wire', 'Pointing down at the end of a wire: it continues at the page shown below it. At the top of a wire: it comes from the page shown above it.'],
+    ['Wire marker', 'Text written along a wire = the marker printed on that wire (list: page 76).'],
+    ['Contacts', 'Drawn at rest with all supplies off. A selector has a position table: X = contact closed.'],
+    ['SF1 … SF8', 'Safety function the device belongs to (list: page 5).'],
+    ['Boxes', 'Dash-dot = location (+FR, +VH …). Dashed = not fitted in this revision.'],
+    ['Finding things', 'A device: parts list, page 80. A signal: I/O tables, pages 44 and 62. A cable: page 75. Start with the overviews, pages 10–12.'],
+  ],
+
+  colours: [
+    ['48 V power: battery, breakers, drivers, converter inputs', 'Black', 'NYAF, size as drawn'],
+    ['24 V / 12 V control and safety wiring', 'Blue', 'AWG22 (0.34 mm²) unless drawn otherwise'],
+    ['Protective bonding', 'Green-and-yellow', 'Only for PE'],
+    ['Supplier cables (SICK, Oriental Motor, Belden)', 'As supplied', 'Core colours per the supplier'],
+  ],
+
+  // Parts list (page 80): tag, description, manufacturer, part number, rating, location, pages, safety-related
+  devices: [
+    ['-GB1', 'Battery with battery management system (BMS on CAN)', 'Incoe', '48 V 50 Ah LFP', '48 V, 50 Ah, LiFePO₄', '+BT', '20, 51', ''],
+    ['-QA1', 'Circuit breaker, supply disconnecting device (main switch)', 'ABB', 'S202-C32', '2P 32 A', '+EB', '20', ''],
+    ['-FC1', 'Circuit breaker, feeder left motor driver', 'ABB', 'S201-C13', '1P 13 A', '+EB', '20', ''],
+    ['-FC2', 'Circuit breaker, feeder right motor driver', 'ABB', 'S201-C13', '1P 13 A', '+EB', '20', ''],
+    ['-FC3', 'Circuit breaker, 24 V bus', 'ABB', 'S201-C6', '1P 6 A', '+EB', '30', ''],
+    ['-FC4', 'Circuit breaker, 12 V bus', 'ABB', 'S201-C10', '1P 10 A', '+EB', '32', ''],
+    ['-TA1', 'Motor driver, left (CANopen, HWTO)', 'Oriental Motor', 'BLVD-KRD', '24–48 V DC (at 48 V)', '+EB', '21, 31, 42, 50, 51', 'SF1, 2, 6–8'],
+    ['-TA2', 'Motor driver, right (CANopen, HWTO)', 'Oriental Motor', 'BLVD-KRD', '24–48 V DC (at 48 V)', '+EB', '21, 31, 42, 50, 51', 'SF1, 2, 6–8'],
+    ['-TA3', 'DC/DC converter 48 → 24 V, isolated', 'Mean Well', 'SD-150C-24', '24 V 6.3 A (150 W)', '+EB', '20, 30', ''],
+    ['-TA4', 'DC/DC converter 48 → 12 V, isolated', 'Mean Well', 'SD-100C-12', '12 V 8.5 A (100 W)', '+EB', '20, 32', ''],
+    ['-MA1', 'Motor with holding brake, left; gearhead GFS6G30FR 1:30', 'Oriental Motor', 'BLMR6400SKM-GFV-B', '400 W', '+VH', '21', ''],
+    ['-MA2', 'Motor with holding brake, right; gearhead GFS6G30FR 1:30', 'Oriental Motor', 'BLMR6400SKM-GFV-B', '400 W', '+VH', '21', ''],
+    ['-KE1', 'Safety controller main module, with system plug FX3-MPL000001', 'SICK', 'FX3-CPU000000', '24 V DC', '+EB', '30, 43', 'all'],
+    ['-KE2', 'Safety controller I/O module, 8 in / 4 out', 'SICK', 'FX3-XTIO84002', '24 V DC', '+EB', '30, 40–44', 'all'],
+    ['-KE5', 'Safety controller drive monitor, 2 encoder inputs', 'SICK', 'FX3-MOC000000', 'via FLEXBUS+', '+EB', '12, 43, 45', 'SF6, 7'],
+    ['-KE3', 'Vehicle controller, industrial PC (Intel N97)', 'NEXCOM', 'NEU-X102-N97', '12 V DC', '+EB', '11, 32, 51', ''],
+    ['-KE4', 'I/O module, 16 DI / 16 DO, Ethernet', 'CKDZ-IoT', 'CK-TP5162', '24 V DC', '+EB', '30, 60–62', ''],
+    ['-TF1', 'USB-to-CAN interface', 'CANable', 'CANable V2.0S', 'USB', '+EB', '11, 51', ''],
+    ['-SJ1', 'Emergency stop push-button, 2 NC, turn to release', 'Hanyoung Nux', 'ARE-3-R-22-R', '', '+FR', '40', 'SF1'],
+    ['-SJ2', 'Push-button START, green, 1 NO', 'Hanyoung Nux', 'ARF-F-1-10-G', '', '+FR', '60', ''],
+    ['-SJ3', 'Push-button RESET, yellow, 2 NO', 'Hanyoung Nux', 'ARF-F-1-20-Y', '', '+FR', '40, 60', 'SF5'],
+    ['-SJ4', 'Selector switch MANUAL / AUTO, 2 positions, 2 NO', 'Hanyoung Nux', 'ARS-S-2-12', '', '+FR', '40, 60', 'SF4'],
+    ['-SJ5', 'Selector switch MANUAL ARM, black, 2 positions OFF / ON, 1 NC (not an emergency stop)', 'Hanyoung Nux', 'HY-PA04', '', '+PD', '60', ''],
+    ['-SJ6', 'Pendant button FORWARD, 1 NO', 'Hanyoung Nux', 'HY-PA04', '', '+PD', '60', ''],
+    ['-SJ7', 'Pendant button REVERSE, 1 NO', 'Hanyoung Nux', 'HY-PA04', '', '+PD', '60', ''],
+    ['-SJ8', 'Pendant button LEFT, 1 NO', 'Hanyoung Nux', 'HY-PA04', '', '+PD', '60', ''],
+    ['-SJ9', 'Pendant button RIGHT, 1 NO', 'Hanyoung Nux', 'HY-PA04', '', '+PD', '60', ''],
+    ['-BG1', 'Safety laser scanner, front; system plug NANSX-AAABAEZZ1', 'SICK', 'NANS3-AAAZ30AN1', '24 V DC', '+VH', '30, 41', 'SF2'],
+    ['-BG3', 'Magnetic line sensor with IMU (CANopen), M12 4-pin lead 0.3 m', 'SICK', 'MLSE-0200A2NQ0', '24 V DC', '+VH', '31, 51', ''],
+    ['-BG4', 'UHF RFID reader (Ethernet)', 'Chafon', 'CF821', '12 V DC', '+VH', '11, 32', ''],
+    ['-BG5', 'Safety encoder, left wheel shaft (sin/cos, 1 024 periods)', 'SICK', 'DFS60S-BAOL01024', '24 V DC from -KE5', '+VH', '12, 45', 'SF6, 7'],
+    ['-BG6', 'Safety encoder, right wheel shaft (sin/cos, 1 024 periods)', 'SICK', 'DFS60S-BAOL01024', '24 V DC from -KE5', '+VH', '12, 45', 'SF6, 7'],
+    ['-PJ1', 'Melody horn, 2 sounds', 'PATLITE', 'BK-24AE-K', '24 V DC', '+VH', '30, 61', ''],
+    ['-PH1', 'Display', 'Jawest', 'JWS080-M-QD', '24 V DC', '+FR', '31', ''],
+    ['-GQ1', 'Fan', 'NMB-MAT', '3110KL-05W-B60', '24 V DC', '+EB', '31', ''],
+    ['-GQ2', 'Fan', 'NMB-MAT', '3110KL-05W-B60', '24 V DC', '+EB', '31', ''],
+    ['-GQ3', 'Fan', 'NMB-MAT', '3110KL-05W-B60', '24 V DC', '+EB', '31', ''],
+    ['-XE1', 'Chassis earth point (PE)', '', '', '', '+EB', '21', ''],
+  ],
+
+
+  // I/O module -KE4 channels (page 62): channel, signal, device, function, off (0) means, page.
+  // The wire marker of each connected channel is the channel name (DI00 …, DO0 …), page 76.
+  io: [
+    ['DI00', 'START', '-SJ2', 'Start / continue automatic operation', 'START not pressed', '60'],
+    ['DI01', 'RESET', '-SJ3 (23-24)', 'Reset, second contact', 'RESET not pressed', '60'],
+    ['DI02', 'MANUAL', '-SJ4 (23-24)', 'ON = MANUAL, OFF = AUTO', 'AUTO', '60'],
+    ['DI03', 'P.FWD', '-SJ6', 'Pendant forward (hold to run)', 'Released: vehicle stops', '60'],
+    ['DI04', 'P.RVS', '-SJ7', 'Pendant reverse (hold to run)', 'Released: vehicle stops', '60'],
+    ['DI05', 'P.LFT', '-SJ8', 'Pendant left (hold to run)', 'Released: vehicle stops', '60'],
+    ['DI06', 'P.RGT', '-SJ9', 'Pendant right (hold to run)', 'Released: vehicle stops', '60'],
+    ['DI07', '', '', 'spare', '', ''],
+    ['DI08', 'MANUAL ARM', '-SJ5', 'On (selector at ON) = drives on for manual driving', 'OFF, or wire broken: drives off in MANUAL', '60'],
+    ['DI09', 'ESTOP OK', '-KE2:Q3', 'E-stop status for the vehicle software (not a safety function)', 'E-stop pressed, or wire broken', '60'],
+    ['DI0A–DI0F', '', '', 'spare', '', ''],
+    ['DO0', 'HORN 1', '-PJ1', 'Movement sound: on while the wheels turn', 'Sound 1 silent', '61'],
+    ['DO1', 'HORN 2', '-PJ1', 'Alarm sound: 2 s after START, field occupied in AUTO, pulsing at a stop point', 'Sound 2 silent', '61'],
+    ['DO2–DO7', '', '', 'spare (commons wired)', '', '61'],
+    ['DO8', '', '', 'switched with motion by the software; nothing connected', '', '61'],
+    ['DO9–DOF', '', '', 'spare, not wired', '', ''],
+  ],
+
+  // Safety controller -KE2 terminals (pages 43, 44):
+  // terminal, signal, device, test pulse, safety function, wire marker, off (0) means, page
+  safetyIO: [
+    ['A1', '1P24', 'supply', '—', '', '1P24', 'Module without supply: all outputs off', '43'],
+    ['A2', '1N24', 'supply', '—', '', '1N24', '', '43'],
+    ['X1', 'test output 1', '-SJ1 (11-12) → I1', 'source', 'SF1', 'X1', '', '40'],
+    ['X2', 'test output 2', '-SJ1 (21-22) → I2', 'source', 'SF1', 'X2', '', '40'],
+    ['I1', 'E-stop channel 1', '-SJ1 (11-12)', 'X1', 'SF1', 'ESTOP1', 'E-stop pressed, or wire broken', '40'],
+    ['I2', 'E-stop channel 2', '-SJ1 (21-22)', 'X2', 'SF1', 'ESTOP2', 'E-stop pressed, or wire broken', '40'],
+    ['I3', 'EDM left', '-TA1:14 EDM−', '', 'SF8', 'EDM-L', '-TA1 torque on (normal while driving); fault if Q1, Q2 are off', '42'],
+    ['I4', 'EDM right', '-TA2:14 EDM−', '', 'SF8', 'EDM-R', '-TA2 torque on (normal while driving); fault if Q1, Q2 are off', '42'],
+    ['I5', 'OSSD 1', '-BG1 front scanner', 'scanner-internal', 'SF2', 'OSSD1', 'Protective field occupied, or scanner fault', '41'],
+    ['I6', 'OSSD 2', '-BG1 front scanner', 'scanner-internal', 'SF2', 'OSSD2', 'Protective field occupied, or scanner fault', '41'],
+    ['I7', 'MANUAL', '-SJ4 (13-14), closed in MANUAL', '', 'SF4', 'MANUAL', 'AUTO (also on a broken wire: field stays active)', '40'],
+    ['I8', 'RESET', '-SJ3 (13-14)', '', 'SF5', 'RESET', 'RESET not pressed', '40'],
+    ['Q1', 'STO channel 1', '-TA1:11, -TA2:11 HWTO1+', '', 'SF1, 2, 6–8', 'HWTO1', 'Torque off on both drivers (STO)', '42'],
+    ['Q2', 'STO channel 2', '-TA1:26, -TA2:26 HWTO2+', '', 'SF1, 2, 6–8', 'HWTO2', 'Torque off on both drivers (STO)', '42'],
+    ['Q3', 'E-stop status (ESTOP OK)', '-KE4:DI09', 'off', '', 'DI09', 'E-stop pressed, or wire broken (status to the software only)', '42'],
+    ['Q4', 'Controlled stop (QSTOP)', '-TA1:18, -TA2:18 IN2', 'off', 'SF1, 2, 6', 'QSTOP', 'Quick stop: both drivers decelerate, then current off', '42'],
+  ],
+
+  // Cables (page 75): tag, type, cores × size, from, to, pages, length
+  cables: [
+    ['-WD1', 'NYAF single cores, black', '2 × 4 mm²', '-GB1', '-QA1', '20', ''],
+    ['-WD2', 'NYAF single cores, black', '2 × 2.5 mm²', '-FC1, 1N48 bus', '-WD6', '21', ''],
+    ['-WD3', 'NYAF single cores, black', '2 × 2.5 mm²', '-FC2, 1N48 bus', '-WD7', '21', ''],
+    ['-WD4', 'NYAF single cores, black', '2 × 1.5 mm²', '1P48, 1N48', '-TA3 in', '20', ''],
+    ['-WD5', 'NYAF single cores, black', '2 × 1.5 mm²', '1P48, 1N48', '-TA4 in', '20', ''],
+    ['-WD6', 'Oriental Motor LC03D06A', '3 cores (+, 0V, PE)', '-WD2, PE', '-TA1 power', '21', ''],
+    ['-WD7', 'Oriental Motor LC03D06A', '3 cores (+, 0V, PE)', '-WD3, PE', '-TA2 power', '21', ''],
+    ['-WD8', 'Oriental Motor CCM020B1AAF', 'motor + encoder', '-TA1', '-MA1', '21', '2 m'],
+    ['-WD9', 'Oriental Motor CCM020B1AAF', 'motor + encoder', '-TA2', '-MA2', '21', '2 m'],
+    ['-WD10', 'Display power cable', '2 cores', '1P24, 1N24', '-PH1', '31', ''],
+    ['-WD11', 'IPC power cable', '2 cores', '1P12, 1N12', '-KE3', '32', ''],
+    ['-WD12', 'RFID power cable', '2 cores', '1P12, 1N12', '-BG4', '32', ''],
+    ['-WG1', 'SICK YF2A18-050UA5XLEAX, M12 8-pin female → open end, PUR', '8 × 0.25 mm²', '1P24, 1N24; -KE2:I5, I6', '-BG1', '30, 41', '5 m'],
+    ['-WG2', 'SICK YF2A14-020UB3XLEAX, M12 4-pin female → open end, PUR', '4 cores', '1P24, 1N24; CAN bus', '-BG3', '31, 51', '2 m'],
+    ['-WG3', 'Belden 9841 (CAN H, L) + AWG22 (GND)', '1 × 2 × 0.32 mm² + 1', 'CAN bus', '-TA1:5, 6, 7', '51', ''],
+    ['-WG4', 'Belden 9841 (CAN H, L) + AWG22 (GND)', '1 × 2 × 0.32 mm² + 1', 'CAN bus', '-TA2:5, 6, 7', '51', ''],
+    ['-WG5', 'Belden 9841 + battery comms cable', '1 × 2 × 0.32 mm² + 1', 'CAN bus', '-GB1 BMS', '51', ''],
+    ['-WG6', 'USB cable', 'USB', '-KE3', '-TF1', '11, 51', ''],
+    ['-WG7', 'Ethernet patch cable', 'RJ45', '-KE3 enp2s0', '-KE4 IN', '11', ''],
+    ['-WG8', 'Ethernet patch cable', 'RJ45', '-KE4 OUT', '-BG4', '11', ''],
+    ['-WG9', 'SICK YM2D24-020PN1MRJA4, Ethernet', 'M12 4-pin D-coded → RJ45', '-KE3 enp1s0', '-BG1', '11, 41', '2 m'],
+    ['-WG10', 'Pendant cable (Delta)', '8 × 0.5 mm²', '-KE4:DI03–DI06, DI08; 1N24, 1P24', '+PD', '60', ''],
+    ['-WG11', 'SICK DFS60S cable (part of -BG5), M12 plug fitted, all 8 wires used', '8 × 0.15 mm², screened', '-BG5', '-WG13 head B', '45', '3 m'],
+    ['-WG12', 'SICK DFS60S cable (part of -BG6), M12 plug fitted, all 8 wires used', '8 × 0.15 mm², screened', '-BG6', '-WG13 head C', '45', '3 m'],
+    ['-WG13', 'SICK FX3-MOC Y-CABLE 2116199', 'AWG28 / AWG26, screened', '-KE5 encoder socket', '-WG11, -WG12', '45', '0.3 m'],
+  ],
+
+
+};

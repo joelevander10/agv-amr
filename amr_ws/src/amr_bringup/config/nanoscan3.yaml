@@ -1,0 +1,49 @@
+# sick_safetyscanners2 parameters for the nanoScan3 on enp2s0 (kyb unit, gvievo-ce).
+#
+# Addresses: sensor_ip, host_ip and host_udp_port come from the profile (lidar.sensor_ip,
+# lidar.host_ip, lidar.port; WP-P10, 2026-11-16): scanner.launch.py passes them after this file,
+# so the values below are only defaults for a standalone run. /etc/netplan/70-nanoscan3.yaml
+# must match the profile.
+#
+# On start the driver opens a CoLa2 session (TCP 2122) and writes the UDP
+# output settings of `channel` on the scanner: host_ip, host_udp_port and the
+# feature flags below. This is the data-output configuration only; it is not
+# part of the verified safety configuration (fields, monitoring cases), and
+# Safety Designer stays humans-only, read-only.
+#
+# The controller's passive listener (drivers/lidar.py) used to bind the same
+# host port; it was removed on 2026-09-16 and ROS owns the port outright.
+sick_safetyscanners2_node:
+  ros__parameters:
+    frame_id: "laser_frame"          # spec §2.3, exact string
+    sensor_ip: "192.168.3.10"
+    host_ip: "192.168.3.1"
+    interface_ip: "0.0.0.0"
+    host_udp_port: 6060
+    channel: 0
+    channel_enabled: true
+    # 1 = every 2nd scan, ~17 Hz (CPU, 2026-10-02: the N97 ran >80 C). /scan_gated was
+    # already ~8.5 Hz, so localisation sees the same rate; /output_paths (the mux's field
+    # backstop) follows at ~17 Hz - the OSSD stop path is hardware and unaffected.
+    skip: 1
+    # The driver's /scan rate diagnostic: what skip 1 publishes (its default 34 Hz is the raw stream
+    # and reported "Frequency too low" at every status, 2026-11-17).
+    expected_frequency: 17.0
+    # The mount has a wall behind the scanner: only about +/-95 deg is usable
+    # (operator, 2026-09-16). Beams outside that hit the vehicle itself and
+    # must not reach AMCL or the costmap. Radians, 0 = scanner forward.
+    # Verified on the unit 2026-09-16 (T10): the driver publishes -96.2..+95.7
+    # deg, 1152 beams at 0.167 deg, ~34 Hz, stamp-to-receive delay ~1 ms;
+    # nothing inside the window returns closer than 2.25 m, so no vehicle or
+    # rear-wall hits. Fields: 3 output paths (path 0 = safety OSSD).
+    angle_start: -1.658
+    angle_end: 1.658
+    time_offset: 0.0
+    general_system_state: true
+    derived_settings: true
+    measurement_data: true
+    intrusion_data: true             # per-beam field intrusions. /output_paths (the mux's field
+                                     # status) comes from application data, not from this block
+    application_io_data: true
+    use_persistent_config: false
+    min_intensities: 0.0

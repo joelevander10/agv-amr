@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page 2 · Contents</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../kit/iec-sheet.css">
+</head>
+<body>
+
+<nav class="toolbar" aria-label="Page">
+  <strong>Page 2 · Contents</strong>
+  <a href="iec-page-01.html">◀ 1</a>
+  <a href="iec-page-03.html">3 ▶</a>
+  <button type="button" class="primary" id="png">Download PNG</button>
+  <button type="button" id="pdf">Print / PDF</button>
+  <span class="status" id="status">A3 landscape · vector</span>
+</nav>
+
+<main class="wrap"><div class="sheet" id="sheet"></div></main>
+
+<script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
+<script src="../kit/jis-sheet.js"></script>
+<script src="../kit/iec-sheet.js"></script>
+<script src="data/project.js"></script>
+<script>
+  // Generated from PROJECT.pages: add or rename pages in data/project.js, not here.
+  const PG = PROJECT.pages.find(p => p.no === 2);
+  const GREY = '#8a8f98';
+
+  IEC.render(document.getElementById('sheet'), {
+    page: 2, file: 'iec-page-02',
+    description: PG.desc,
+    draw(s) {
+      const rows = PROJECT.pages.map(p => [
+        String(p.no), p.desc, p.loc || '',
+        p.drawn ? `Rev ${PROJECT.doc.revision}` : 'planned',
+      ]);
+      const end = s.table(30, 22, [
+        { w: 14, title: 'Page', align: 'right', mono: true },
+        { w: 108, title: 'Description' },
+        { w: 34, title: 'Location', mono: true },
+        { w: 18, title: 'Status' },
+      ], rows, { rowH: 7, size: 2.3, grey: r => (r[3] === 'planned' ? GREY : null) });
+      s.note(30, end + 7, [
+        'Page numbers are grouped by subject, so the gaps are intentional: 1–9 front matter,',
+        '10–19 overview, 20–29 48 V power, 30–39 control supplies, 40–49 safety,',
+        '50–59 drives, 60–69 control I/O, 70–79 cables and wires, 80–89 lists.',
+      ], { size: 2.3, lh: 3.8 });
+
+      /* ---- how to read this circuit diagram (PROJECT.readingGuide) ---- */
+      const X = 222, W = 150, k = s.textScale;
+      // wrap by character count (IBM Plex Sans 2.3 mm x textScale: about 1.33 mm per character)
+      const wrap = (t, mm) => {
+        const n = Math.floor(mm / (1.11 * k)), out = []; let line = '';
+        t.split(' ').forEach(w => { if ((line + ' ' + w).trim().length > n) { out.push(line); line = w; } else line = (line + ' ' + w).trim(); });
+        return out.concat(line);
+      };
+      s.text(X, 26, 'How to read this circuit diagram', { size: 3.2, weight: 600 });
+      let y = 35;
+      PROJECT.readingGuide.forEach(([item, t]) => {
+        const lines = wrap(t, W - 34);
+        s.text(X, y, item, { size: 2.3, weight: 600 });
+        lines.forEach((l, i) => s.text(X + 34, y + 3.8 * k * i, l, { size: 2.3 }));
+        y += 3.8 * k * lines.length + 2.6;
+      });
+    },
+  });
+</script>
+</body>
+</html>

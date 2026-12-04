@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page 44</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../kit/iec-sheet.css">
+</head>
+<body>
+<nav class="toolbar" id="toolbar" aria-label="Page"></nav>
+<main class="wrap"><div class="sheet" id="sheet"></div></main>
+<script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
+<script src="../kit/jis-sheet.js"></script>
+<script src="../kit/iec-sheet.js"></script>
+<script src="data/project.js"></script>
+<script>
+  // Generated from PROJECT.safetyIO in data/project.js.
+  IEC.page(44, s => {
+    s.text(30, 24, '-KE2  SICK FX3-XTIO84002 — safety controller I/O module (main module -KE1 FX3-CPU0)', { size: 3, weight: 600 });
+    const end = s.table(30, 30, [
+      { w: 18, title: 'Terminal', mono: true },
+      { w: 32, title: 'Signal' },
+      { w: 62, title: 'Device / connection' },
+      { w: 26, title: 'Test pulse' },
+      { w: 20, title: 'Safety fn.', mono: true },
+      { w: 22, title: 'Wire marker', mono: true },
+      { w: 116, title: 'Off (0) means' },
+      { w: 14, title: 'Page', mono: true },
+    ], PROJECT.safetyIO, { rowH: 8, size: 2.3 });
+    s.note(30, end + 8, [
+      'Off (0) means: what the controller sees when the terminal carries no 24 V.',
+      'Every safety input is safe when it is off: a broken wire stops the vehicle (I1, I2, I5, I6) or keeps the protective field active (I7).',
+      'Safety functions SF1 … SF8: page 5. Wire markers: page 76.',
+    ], { size: 2.3, lh: 3.8 });
+  });
+</script>
+</body>
+</html>

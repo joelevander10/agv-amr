@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}AMR — alarms{% endblock %}
+{% block body %}
+<section class="al-standing">
+  <h2>Standing now <small>what holds the vehicle</small></h2>
+  <div id="active" class="al-log"><div class="none">connecting…</div></div>
+</section>
+<section class="grow al-fill">
+  <h2>What happened <small>newest first · survives a restart</small></h2>
+  <div id="events" class="al-log"><div class="none">no events yet</div></div>
+</section>
+<section class="al-reports">
+  <div class="bar">
+    <button id="btn-report" class="big">Save report</button>
+    <span id="report-msg" class="note"></span>
+  </div>
+  <div id="reports" class="note"></div>
+  <p class="note">A report packages the event log, the last two hours of the service journal, the profile and the current state into one file in <code>~/.amr/reports</code>. Read its name to the engineer.</p>
+</section>
+{% endblock %}
+{% block scripts %}<script>
+// Standing alarms come from the server (amr_web/alarms.py) already sorted, worded and
+// carrying the action, through the rail's poll (amr.js): this page renders and derives nothing.
+onAlarms(data => {
+  const rows = data.alarms || [];
+  document.getElementById('active').innerHTML = rows.length ? rows.map(a => alarmRow(a,
+    `${esc(a.code)} · for ${ago(a.for_s || 0)}${a.detail ? ' · ' + esc(a.detail) : ''}`)).join('')
+    : '<div class="none">nothing standing</div>';
+});
+
+// An event whose text only repeats the catalogue title (BOOT_READY) reads as a
+// stutter; show the title alone in that case.
+const same = e => String(e.text || '').trim().toLowerCase() === String(e.title || '').trim().toLowerCase();
+let since = 0; const rows = [];
+async function events() {
+  const { status, data } = await apiGet(`/api/events?since=${since}`);
+  if (status === 200 && data.length) {
+    data.forEach(e => { since = Math.max(since, e.n); rows.unshift(e); });
+    rows.splice(200);
+    document.getElementById('events').innerHTML = rows.map(e =>
+      `<div class="al-row ${LV[e.level] || 'lv-info'}"><span class="al-time">${new Date(e.t * 1000).toLocaleTimeString()}</span>` +
+      `<span class="al-lv">${esc(e.level)}</span><span class="al-msg"><span class="al-what">${esc(e.title || e.code)}</span>${same(e) ? '' : esc(e.text)}` +
+      `<i class="al-detail">${esc(e.source)} · ${esc(e.code)}${e.restored ? ' · before the last restart' : ''}</i></span></div>`).join('');
+  }
+}
+every(1000, events);
+
+async function reports() {
+  const { status, data } = await apiGet('/api/reports');
+  if (status !== 200) return;
+  document.getElementById('reports').innerHTML = (data || []).slice(0, 8).map(r =>
+    `<a href="/api/report/${encodeURIComponent(r.name)}">${esc(r.name)}</a> <span>${Math.round(r.bytes / 1024)} kB</span>`).join(' · ')
+    || 'no reports yet';
+}
+reports();
+document.getElementById('btn-report').onclick = async () => {
+  const btn = document.getElementById('btn-report'), msg = document.getElementById('report-msg');
+  btn.disabled = true; msg.textContent = 'collecting…';
+  const { status, data } = await api('/api/report', { note: 'saved from the Alarms page' });
+  msg.textContent = data.message || (status === 200 ? 'saved' : 'failed');
+  btn.disabled = false;
+  reports();
+};
+</script>{% endblock %}

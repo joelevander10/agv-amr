@@ -1,0 +1,208 @@
+"""navigation_layer.launch.py: one exact map revision -> map_server, AMCL,
+localization monitor, controller, behaviors, route executor (unified plan U1).
+
+The bundle <maps_dir>/<map_id>/rev<revision>/ is verified (hashes) before
+anything starts. No base, no web, no SLAM. A map change is a
+new instance of this launch; nothing here is reused across maps.
+
+    revision:=N        exact revision; "latest" is resolved ONCE here for the
+                       standalone wrappers - the supervisor always passes a number
+    generation:=N      stamped into RunState/LocalizationState/MotionPermit
+    autostart:=true    lifecycle managers bring Nav2 up on their own (wrappers);
+                       the supervisor passes false and drives them explicitly
+    blank_dynamic:=false
+                       AMCL localises against a derived map with the revision's
+                       dynamic areas set to unknown (dynamic-mapping plan §1.2),
+                       served by a second map_server on /map_loc; /map (web view,
+                       localization monitor) stays the reviewed map. Opt-in until the
+                       plain-vs-blanked AMCL comparison has been measured on the
+                       vehicle (plan Increment 4). Env default: AMR_LOC_BLANK_DYNAMIC.
+"""
+
+import os
+
+import yaml
+from agv_core import paths
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, OpaqueFunction, TimerAction
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+from amr_base import gating
+from amr_bringup import logs, scanner_fields, tape_loc
+from amr_bringup.launch_helpers import field_source, required
+
+
+def _costmap_footprint_file(footprint: str, generation: int) -> str:
+    """Node-scoped ROS params YAML carrying the selected footprint to the local costmap."""
+    state_dir = paths.state_dir()
+    os.makedirs(state_dir, exist_ok=True)
+    path = logs.gen_path(state_dir, "costmap_footprint_gen", generation, ".yaml")
+    doc = {"local_costmap": {"local_costmap": {"ros__parameters": {"footprint": footprint}}}}
+    with open(path, "w") as fh:
+        yaml.safe_dump(doc, fh)
+    return path
+
+
+def _localization_map_file(map_yaml: str, dynamic_yaml: str, generation: int, min_occupied: int) -> str:
+    """AMCL's map: the reviewed map with dynamic-area cells set to unknown, so a trolley that
+    moved leaves no landmark to pull the pose towards. Refuses a map with too little fixed
+    structure left to localise against."""
+    from amr_maps import grid as gridio  # noqa: PLC0415 - launch-time import
+
+    grid = gridio.read(map_yaml)
+    dyn = gridio.read(dynamic_yaml)
+    problem = gridio.mask_misalignment(grid, dyn)
+    if problem:
+        raise RuntimeError(f"dynamic mask not aligned with the map: {problem}")
+    mask = dyn.data >= 65
+    occ = grid.data >= 65
+    blanked = int((occ & mask).sum())
+    remaining = int((occ & ~mask).sum())
+    print(
+        f"[navigation_layer] AMCL map: {blanked} dynamic cells blanked of {int(occ.sum())} occupied, "
+        f"{remaining} remain"
+    )
+    if remaining < min_occupied:
+        raise RuntimeError(
+            f"only {remaining} occupied cells remain outside dynamic areas (< {min_occupied}): "
+            "nothing fixed to localise against; shrink the dynamic areas or set blank_dynamic:=false"
+        )
+    data = grid.data.copy()
+    data[mask] = -1
+    state_dir = paths.state_dir()
+    os.makedirs(state_dir, exist_ok=True)
+    _pgm, yml = gridio.write(
+        gridio.Grid(data, grid.meta), logs.gen_path(state_dir, "loc_map_gen", generation)
+    )
+    return yml
+
+
+def _compose(context):
+    from amr_navigation import footprint as fpmod  # noqa: PLC0415
+
+    cfg = LaunchConfiguration
+    maps_dir = os.path.expanduser(cfg("maps_dir").perform(context))
+    map_id = cfg("map_id").perform(context)
+    revision = cfg("revision").perform(context)
+    map_yaml, revision, manifest = tape_loc.verified_map(maps_dir, map_id, revision)  # BundleError
+    rev_dir = os.path.dirname(map_yaml)
+    autostart = cfg("autostart").perform(context).lower() == "true"
+    generation = int(cfg("generation").perform(context))
+    real = cfg("real").perform(context).lower() == "true"
+    # Generation-private Nav2 outputs (unified plan §4.3 item 4): the mux of the
+    # matching generation subscribes here; a replaced layer's controller keeps
+    # publishing on ITS own topic and can never look fresh to the new mux.
+    cmd_vel = gating.nav_topic("/cmd_vel", generation)
+    cmd_vel_rotate = gating.nav_topic("/cmd_vel_rotate", generation)
+
+    nav2 = os.path.join(get_package_share_directory("amr_navigation"), "config", "nav2_params.yaml")
+    footprint_yaml = cfg("footprint_yaml").perform(context) or fpmod.default_path()
+    footprint = fpmod.load(footprint_yaml).as_costmap_string()
+    # The costmap is a separate node (local_costmap/local_costmap) inside the controller
+    # process: an inline {"local_costmap.local_costmap.footprint": ...} dict would set a
+    # parameter of that literal name on controller_server (review Q20). Node-scoped
+    # parameters reach it only through a params file, so write one per launch.
+    costmap_params = _costmap_footprint_file(footprint, generation)
+    active_map = {
+        "active_map_id": map_id,
+        "active_map_revision": revision,
+        "active_map_sha256": manifest.sha256,
+        "generation": generation,
+    }
+
+    dynamic_yaml = os.path.join(rev_dir, "dynamic.yaml") if "dynamic.yaml" in manifest.files else ""
+    blank = cfg("blank_dynamic").perform(context).lower() == "true" and bool(dynamic_yaml)
+
+    # L D53: the localization group (map_server [+ map_server_loc], AMCL, its lifecycle manager,
+    # the monitor) is built by tape_loc.group, the same code as the LINE layer's tape localization.
+    loc_yaml = None
+    if blank:
+        loc_yaml = _localization_map_file(
+            map_yaml, dynamic_yaml, generation, int(cfg("loc_min_occupied_cells").perform(context))
+        )
+    actions = tape_loc.group(map_yaml, autostart=autostart, map_loc_yaml=loc_yaml, generation=generation,
+                             dynamic_yaml=dynamic_yaml)
+    actions += required(
+        Node(
+            package="nav2_controller",
+            executable="controller_server",
+            name="controller_server",
+            output="screen",
+            parameters=[nav2, costmap_params],  # the file overrides nav2_params.yaml's footprint
+            remappings=[("cmd_vel", cmd_vel)],
+        ),
+        "controller_server",
+    )
+    actions += required(
+        Node(
+            package="nav2_behaviors",
+            executable="behavior_server",
+            name="behavior_server",
+            output="screen",
+            parameters=[nav2],
+            remappings=[("cmd_vel", cmd_vel_rotate)],
+        ),
+        "behavior_server",
+    )
+    actions.append(
+        TimerAction(
+            period=6.0,
+            actions=required(
+                Node(
+                    package="nav2_lifecycle_manager",
+                    executable="lifecycle_manager",
+                    name="lifecycle_manager_navigation",
+                    output="screen",
+                    parameters=[nav2, {"autostart": autostart}],
+                ),
+                "lifecycle_manager_navigation",
+            ),
+        )
+    )
+    actions += required(
+        Node(
+            package="amr_mission",
+            executable="route_executor_node",
+            name="route_executor",
+            output="screen",
+            parameters=[
+                {
+                    "maps_dir": maps_dir,
+                    "footprint_yaml": footprint_yaml,
+                    "field_output_index": scanner_fields.protective_index(scanner_fields.load()),
+                    # the protective path's polarity from the same yaml (WP-E3)
+                    "field_active_level": scanner_fields.protective_active_level(scanner_fields.load()),
+                    # The sim has no scanner: there, and ONLY there, the field is assumed clear.
+                    "field_source": field_source(real),
+                    **active_map,
+                }
+            ],
+        ),
+        "route_executor",
+    )
+    print(
+        f"[navigation_layer] map {map_id} rev{revision} bundle {manifest.sha256[:12]} ({map_yaml})"
+        + (f", dynamic areas{' (AMCL blanked)' if blank else ''}" if dynamic_yaml else "")
+    )
+    return actions
+
+
+def generate_launch_description() -> LaunchDescription:
+    return LaunchDescription(
+        [
+            DeclareLaunchArgument("maps_dir", default_value=paths.maps_dir()),
+            DeclareLaunchArgument("map_id", default_value="sim_factory"),
+            DeclareLaunchArgument("revision", default_value="latest"),
+            DeclareLaunchArgument("footprint_yaml", default_value=""),
+            DeclareLaunchArgument("generation", default_value="0"),
+            DeclareLaunchArgument("real", default_value="true"),
+            DeclareLaunchArgument("autostart", default_value="true"),
+            DeclareLaunchArgument(
+                "blank_dynamic", default_value=os.environ.get("AMR_LOC_BLANK_DYNAMIC", "false")
+            ),
+            DeclareLaunchArgument("loc_min_occupied_cells", default_value="500"),
+            OpaqueFunction(function=_compose),
+        ]
+    )

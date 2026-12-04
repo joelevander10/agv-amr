@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page 31</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../kit/iec-sheet.css">
+</head>
+<body>
+<nav class="toolbar" id="toolbar" aria-label="Page"></nav>
+<main class="wrap"><div class="sheet" id="sheet"></div></main>
+<script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
+<script src="../kit/jis-sheet.js"></script>
+<script src="../kit/iec-sheet.js"></script>
+<script src="data/project.js"></script>
+<script>
+  // 24 V control supply, part 2. source: ../01-schematic/proj01-sheet-04.html.
+  IEC.page(31, s => {
+    const R1 = 28, R2 = 36, BOX = 140;
+    s.rail(R1, 25, 400, '1P24', '/30.9', '/40.0');
+    s.rail(R2, 25, 400, '1N24', '/30.9', '/40.0');
+    s.pathText(0, 1, 'Display'); s.pathText(2, 2, 'Line sensor'); s.pathText(3, 6, 'Cabinet fans');
+    s.pathText(7, 9, 'Motor driver network supply');
+
+    const pair = (xp, xn, yEnd) => {
+      s.line(xp, R1, xp, yEnd); s.dot(xp, R1);
+      s.line(xn, R2, xn, yEnd); s.dot(xn, R2);
+    };
+    pair(45, 55, BOX);                                  // -PH1
+    pair(104, 114, BOX);                                // -BG3
+    pair(150, 160, BOX);                                // -GQ1 (and the fan bus)
+    pair(300, 316, BOX);                                // -TA1 network supply
+    pair(350, 366, BOX);                                // -TA2 network supply
+    // fans in parallel from one terminal pair
+    s.line(150, 110, 240, 110); s.dot(150, 110); s.dot(195, 110);
+    s.line(195, 110, 195, BOX); s.line(240, 110, 240, BOX);
+    s.line(160, 118, 250, 118); s.dot(160, 118); s.dot(205, 118);
+    s.line(205, 118, 205, BOX); s.line(250, 118, 250, BOX);
+
+    /* ---- devices ---- */
+    s.locationBox(34, 126, 57, 50, '+FR', '');
+    s.module(40, 88, BOX, 26, [{ x: 45, name: '+' }, { x: 55, name: '−' }], ['-PH1', 'Display']);
+    s.locationBox(94, 126, 49, 56, '+VH', '');
+    s.module(96, 140, BOX, 34, [{ x: 104, name: '+24V' }, { x: 114, name: '0V' }], ['-BG3', 'Line sensor', 'MLSE-0200A2NQ0', 'CAN /51.7']);
+    [['-GQ1', 145, 150, 160], ['-GQ2', 190, 195, 205], ['-GQ3', 235, 240, 250]].forEach(([t, x, a, b]) =>
+      s.module(x, x + 40, BOX, 26, [{ x: a, name: '+' }, { x: b, name: '−' }], [t, 'Fan NMB-MAT']));
+    s.module(289, 337, BOX, 34, [{ x: 300, name: '20', sub: 'VIN' }, { x: 316, name: '21', sub: 'GND' }], ['-TA1', 'Motor driver left', 'network supply only', s.alsoOn('-TA1')]);
+    s.module(341, 389, BOX, 34, [{ x: 350, name: '20', sub: 'VIN' }, { x: 366, name: '21', sub: 'GND' }], ['-TA2', 'Motor driver right', 'network supply only', s.alsoOn('-TA2')]);
+
+    /* ---- cables ---- */
+    s.cable([45, 55], 100, '-WD10', 'Display power cable');
+    s.cable([104, 114], 92, '-WG2', 'SICK YF2A14 M12 4-pin');
+
+    s.notes(30, 195, [
+      '-BG3 line sensor: the same cable carries CAN (/51.7).',
+      '-TA1, -TA2: network supply only. Driver power: /21.1, /21.6.',
+    ]);
+  });
+</script>
+</body>
+</html>

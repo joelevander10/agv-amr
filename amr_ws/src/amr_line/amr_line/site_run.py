@@ -1,0 +1,673 @@
+"""The position engine: one trip driven from the tape locator (tracked plan 4, section 3). Pure.
+
+SiteRun is a TapeRun (same surface for FollowJob: scan, steer, advance, stop, uturn_req and the
+U-turn calls, speed, events, fault), so the job's measured stop, U-turn pivot, kink pivot,
+post-U-turn search, holds and pre-move warning are the ones every run uses. What changes is
+WHO decides: not RFID tags or marker strips, but the distance S along the trip's route
+(amr_line.trip_route) from the locator, handed in each tick (locate()).
+
+    stop       at S_stop - stop_distance_m: the measured stop over what is left (F1, F2), at any
+               sigma: the best estimate, logged with its sigma. At rest: HOLD "station"; the
+               panel Start serves it (trip.serve) and departs. HOME ends the run (DONE, the
+               trip's result)
+    order      left/right for the next diverge. An order acts at the next fork the MLS sees, so S
+               only has to get it standing in time, and AMCL is not needed: armed at
+               S_fork - max(junction_lead_m, 3 sigma), or at once on a fork seen before that, never
+               before the previous node is passed (F3, site D15). Used up by a fork well before
+               its own: armed again, and if no other fork comes that one was it. Still standing
+               max(1 m, 3 sigma) past the node with no fork seen at all: FAULT. ForkWatch says from
+               the MLS alone whether the ordered tape was kept: the other tape left: FAULT
+    U-turn     mid-line: a measured stop at the point, then trip.may_pivot() (else HOLD
+               "payload"), then the pivot from the tape (UTurn: leave it, reacquire it past the
+               gyro gate). Over sigma_junction_m it holds once before the point: a released
+               trolley may be close, and the operator's Start is the word to go on. Tape end:
+               may_pivot() at S_end - lead_m, then the usual approach to where the tape ends (F5)
+    speed      NORMAL = the site's cruise_mps. HIGH (or NORMAL+, 2026-11-11) inside a zone [S_a, S_b)
+               - where the route runs inside a speed area drawn on the map (trip_route.area_ranges) -
+               only while sigma is within sigma_junction_m (F4, no latching), under an envelope that
+               is back at the cruise by every stop, U-turn and junction fork ahead, and at a zone's
+               end at the speed of what follows it (the cruise, or NORMAL+ after HIGH) (F6)
+    wrong      the locator's wrong-branch latch: FAULT
+
+AMCL corrects S and has no veto (tape_locator): doubt widens an order's window and is logged at a
+stop; it is never motion. Nothing here starts, resumes or speeds the vehicle on its own: the run
+is moving on AUTO + the physical Start, or an accepted station order at HOME
+(manuals/station-call-plan.md section 3), and every decision is a slowdown, a stop or a refusal.
+Not in the safety path (plan section 6).
+"""
+
+import math
+
+from agv_core import config as vehicle
+
+from amr_line import branch, trip_route
+from amr_line.tape_run import INFO, WARN, TapeRun
+
+# The envelope is back at the cruise this far before each point it protects.
+ENVELOPE_MARGIN_M = 0.3
+# A stop or U-turn reached below CREEP_FRACTION of the cruise - from rest after a hold or a
+# resume - creeps at CREEP_MPS to within CREEP_STOP_M and stops measured over that: a measured
+# stop solved at (near) 0 m/s, with the ramp still accelerating, runs on past the point
+# (0.23 m in the closed-loop test). Within STOP_SNAP_M of the point it stops where it is.
+CREEP_MPS = 0.1
+CREEP_FRACTION = 0.8
+CREEP_STOP_M = 0.05
+STOP_SNAP_M = 0.03
+# An armed order still standing this far past its node: the fork was not seen there.
+ORDER_UNUSED_M = 1.0
+# A fork seen this far past the previous node is not that node's own (more with sigma), and an order
+# used up this far before its own fork was used up by another one.
+FORK_CLEAR_M = 0.3
+# A chained order (trip_route.decision_points: J-N then J-S, 0.15 m of one tape between their forks) is
+# armed when the order before it is taken, and from there odometry is the ruler, not S: its fork must
+# show two tracks within CHAIN_FORK_MAX_M and take the order within CHAIN_TAKE_MAX_M, else FAULT. On the
+# 2026-11-07 lap J-S opened after 0.15 m and was through at 0.49 m; X2, whose crossing tape shows on
+# the right first, came at 1.27 m, which a RIGHT still standing would follow.
+CHAIN_FORK_MAX_M = 0.5
+CHAIN_TAKE_MAX_M = 0.8
+# How close to the taught U-turn a tape end may come and still be it.
+TAPE_END_MARGIN_M = 0.5
+# A trip starts at HOME: the locator within this of HOME's taught S (job._site_at_home).
+HOME_START_M = 0.5
+# No HIGH for this far after a U-turn: the AGV leaves the pivot a few degrees off the tape, and accelerating
+# while it straightens reads as a tight curve to the curve guard (2026-11-07: 0.30 1/m at S +0.3 m, which
+# then took HIGH away for the rest of the zone).
+UTURN_SETTLE_M = 2.0
+
+
+class ForkWatch:
+    """One order through its fork, from the MLS alone (2026-11-06: J-SPLIT, ordered left, ended on
+    the right tape with the order "taken": a fork ending says nothing about which tape is left).
+
+    Each two-track tick notes the ordered side's track and the other. When one track remains and
+    stays, it is one of the two: nearer the other means the ordered tape left the sensor. Only a
+    clear separation at the end can say so: at a merge the tapes close up, and a single tape that
+    reads double is a few millimetres wide; those are "unjudged"."""
+
+    MIN_SEP_MM = 30.0
+    SETTLE_TICKS = 3
+
+    def __init__(self, event, positive_is_left):
+        self.event, self.positive_is_left = event, positive_is_left
+        self.kept = self.other = None
+        self.ticks = self._single = 0
+        self.crossing = False
+
+    def tick(self, nlcp, tracks):
+        """A finished report, once, else None."""
+        usable = [t for t in tracks or () if t.get("pos_mm") is not None]
+        if nlcp in branch.MULTI_NLCP:
+            # The last reading decides: a split can open with three tracks for a tick or two
+            # (2026-11-06, the real J-SPLIT: [-1, 7, 16], then [-21, 42] ... [-56, 105]).
+            self.crossing = nlcp == branch.CROSSING_NLCP
+            self._single = 0
+            if len(usable) >= 2:
+                kept = branch.select_track(usable, self.event["order"], self.positive_is_left)["pos_mm"]
+                self.kept = kept
+                self.other = max((t["pos_mm"] for t in usable), key=lambda v: abs(v - kept))
+                self.ticks += 1
+            return None
+        if nlcp != branch.SINGLE_NLCP or not self.ticks or not usable:
+            return None
+        self._single += 1
+        if self._single < self.SETTLE_TICKS:
+            return None
+        single = usable[0]["pos_mm"]
+        sep = abs(self.kept - self.other)
+        verdict = ("unjudged" if self.crossing or sep < self.MIN_SEP_MM
+                   else "other" if abs(single - self.other) < abs(single - self.kept) else "ordered")
+        return {"id": self.event["id"], "order": self.event["order"], "verdict": verdict,
+                "kept": self.kept, "other": self.other, "single": single, "ticks": self.ticks}
+
+
+class SiteRun(TapeRun):
+    def __init__(self, site, trip, route, params, stop_distance_m=None):
+        super().__init__(None)                      # no tags, no marker zone, no marker run
+        self.site, self.trip, self.route, self.p = site, trip, route, params
+        self.name = site["MISSION_NAME"]
+        self.stop_distance_m = site["STOP_DISTANCE_M"] if stop_distance_m is None else stop_distance_m
+        self.cruise = site["CRUISE_MPS"] * vehicle.RPM_PER_MPS
+        self.creep = min(CREEP_MPS, site["CRUISE_MPS"]) * vehicle.RPM_PER_MPS
+        # The envelope's deceleration: the HIGH<->NORMAL comfort rate (high_ramp_s).
+        self.a_rpm_s = abs(vehicle.AUTO_HIGH_RPM - vehicle.AUTO_RPM) / vehicle.HIGH_RAMP_S
+        self.loc = None
+        self.v_rpm = 0.0
+        self.hold_req = None                        # (cause, why) for the job, once
+        self.trolley = None                         # station calling: the lidar's word; None = off
+        self.phase = "out"
+        self._next = 0                              # route.events cursor
+        self._ceiling = self.cruise
+        self.high_why = ""                          # why not HIGH inside a zone, for the log
+        self._high = False
+        self._blocked = None                        # zone id HIGH was taken away in
+        self._creeping = None                       # the event a creep-up is for
+        self._armed = None                          # the order event standing in the ladder
+        self._pivot_held = None                     # the U-turn point already held for, once
+        self._early_fork = False                    # the standing order was used once, early
+        self._watches = []                          # ForkWatch: orders on their way through a fork
+        self._fork_last = None                      # chain: (kept, other) mm at the armed order's fork
+        self._fork_codes = set()                    # chain: the #LCP values seen at it
+        self._chain_odo = None                      # chain: odometry when the chained order was armed
+        self.fork_log = []                          # finished ForkWatch reports, for the logs
+        self.forks_kept = []                        # node ids the MLS judged "ordered": for the locator
+        self._overruled = None                      # the wrong-branch text already logged as overruled
+        self._step_ok = False
+        self._multi_now = False
+        self.decisions = []                         # (S, sigma, text): the trip's log
+        # (S, r/min): where the envelope must be down to what speed. A zone's end is a point only
+        # down to the zone that starts there, if any (HIGH -> NORMAL+ on one straight).
+        self._slow = sorted(
+            [(e["S"] - self.stop_distance_m, self.cruise) for e in route.events if e["kind"] == "stop"]
+            + [(self._trigger(e), self.cruise) for e in route.events if e["kind"] == "uturn"]
+            + [(n["S_fork"], self.cruise) for n in route.nodes if n["kind"] == "junction"]
+            + [(b, self._after_zone(b)) for _a, b, _z, _k in route.zones])
+        self.events.append((INFO, f"trip {trip.describe()}: {len(route.stops) - 1} stops, "
+                                  f"{sum(1 for e in route.events if e['kind'] == 'order')} orders"
+                                  + (f"; {'; '.join(route.notes)}" if route.notes else "")))
+
+    # -- inputs ------------------------------------------------------------------------
+    def locate(self, loc, v_rpm=0.0):
+        """This tick's locator state (the node's TapeRuntime.loc_state()) and last base speed."""
+        self.loc = loc
+        self.v_rpm = float(v_rpm or 0.0)
+
+    @property
+    def S(self):
+        loc = self.loc
+        return loc["S"] if loc and loc.get("started") and loc.get("route") == self.route.ident else None
+
+    def _loc_why(self, limit):
+        loc = self.loc
+        if not loc or not loc.get("started"):
+            return f"the tape locator is not running (At home at {self.site['HOME']})"
+        if loc.get("route") != self.route.ident:
+            return "the tape locator is not on this trip's route"
+        if loc.get("lost"):
+            return f"localization LOST ({loc['lost']})"
+        if loc["sigma"] > limit:
+            return f"position uncertain: sigma {loc['sigma']:.3f} m > {limit:g} m"
+        return ""
+
+    def _decide(self, text, level=INFO):
+        loc = self.loc or {}
+        S, sigma = loc.get("S", 0.0), loc.get("sigma", 0.0)
+        self.decisions.append((S, sigma, text))
+        self.events.append((level, f"{text} (S {S:.2f} m, sigma {sigma:.3f} m)"))
+
+    def _hold(self, cause, why):
+        if self.hold_req is None:
+            self.hold_req = (cause, why)
+            self._decide(f"HOLD {cause}: {why}", WARN)
+
+    # -- surface FollowJob reads -----------------------------------------------------------
+    @property
+    def needs_link(self):
+        return False
+
+    @property
+    def active(self):
+        return True
+
+    @property
+    def cruise_rpm(self):
+        return self._ceiling
+
+    @property
+    def high(self):
+        """Above the cruise in a zone: HIGH or NORMAL+ (the ceiling says which speed)."""
+        return self._high
+
+    @property
+    def speed_tier(self):
+        """"normal", "plus" or "high": the zone kind while above the cruise, for LineState."""
+        return (self._zone_kind(self.S) or "normal") if self._high else "normal"
+
+    @property
+    def urgent_rate(self):
+        return self.a_rpm_s if self.route.zones else None
+
+    def change_rate(self):
+        return self.a_rpm_s if self.route.zones else None
+
+    def drop_high(self, reason, urgent=False):
+        """A hold, the curve guard, stale inputs: no HIGH for the rest of this pass through this zone."""
+        z = self._zone_at(self.S)
+        if z is not None and self._blocked != z:
+            self._blocked = z
+            self.events.append((WARN if urgent else INFO, f"speed NORMAL for the rest of zone {z}: {reason}"))
+        self._high = False
+
+    def park_high(self, reason):
+        pass                    # HIGH is where the AGV is, not a state to keep across a hold
+
+    def resume_high(self):
+        pass
+
+    def parked(self, distance_m):
+        pass
+
+    def markers(self, reads, ok, driving, follower=None):
+        pass                    # positions, not strips: no marker acts in a trip
+
+    def order(self, side):
+        return False, "a trip takes its branch orders from its route, not by hand"
+
+    def force_u_turn(self, on):
+        return False, "a trip turns where its route says (the U-turn point or the tape end)"
+
+    def select_speed(self, high):
+        return False, "a trip's speed comes from its zones"
+
+    def result(self):
+        return self.trip.result()
+
+    # -- the tick ------------------------------------------------------------------------------
+    def depart(self, now, rfid, resumed_tag=None):
+        self.sync(rfid)
+        st = self.stop
+        if st is not None and st.get("role") in ("station", "attach"):
+            self.trip.serve(st["tag"])
+            work = ", ".join(f"{kind} {mc}" for mc, kind in self.trip.work(st["tag"]))
+            work = work or st.get("plan_role", "stop")
+            self._decide(f"left {st['tag']}: {work} done")
+        self.stop = None
+        nxt = next((e for e in self.route.events[self._next:] if e["kind"] in ("stop", "uturn")), None)
+        if nxt is not None:
+            self.events.append((INFO, f"next: {nxt['kind']} {nxt['id']} at S {nxt['S']:.2f} m"))
+
+    def scan(self, now, rfid, driving, follower):
+        self.sync(rfid)
+        loc = self.loc or {}
+        wb = loc.get("wrong_branch")
+        if wb and self.fault is None:
+            if loc.get("wrong_node") in {r["id"] for r in self.fork_log if r["verdict"] == "ordered"}:
+                # The MLS saw the ordered tape kept there; the node hands it to the locator, which
+                # clears the latch. Until it has, it is not a fault (2026-11-11, J-SPLIT twice).
+                if self._overruled != wb:
+                    self._overruled = wb
+                    self._decide(f"AMCL overruled: {wb}, but the MLS kept the ordered tape at "
+                                 f"{loc['wrong_node']}", WARN)
+            else:
+                self.fault = f"{wb}; MANUAL, jog back to the junction, Reset, Start"
+                return []
+        self._speed()
+        if driving and self.stop is None and self.uturn_req is None and self.hold_req is None:
+            self._order_check()
+            if self.fault is None:
+                self._events(follower)
+        return []
+
+    def steer(self, sensor, tags, followed_mm):
+        s = sensor or {}
+        self._multi_now = s.get("nlcp") in branch.MULTI_NLCP
+        out = super().steer(sensor, tags, followed_mm)
+        e = self._armed
+        if e is not None and ("then" in e or "after" in e) and self.fault is None:
+            self._chain_tick(e, s.get("nlcp"), s.get("tracks"))
+        for w in list(self._watches):
+            report = w.tick(s.get("nlcp"), s.get("tracks"))
+            if report is not None:
+                self._watches.remove(w)
+                self._fork_done(report)
+        return out
+
+    def _fork_done(self, r):
+        r["S"], r["sigma"] = self.S, self._sigma()
+        self.fork_log.append(r)
+        if r["verdict"] == "ordered":
+            self.forks_kept.append(r["id"])
+        text = (f"fork {r['id']}: ordered {r['order']}, kept {r['kept']:+.0f} mm, "
+                f"other {r['other']:+.0f} mm, then one track at {r['single']:+.0f} mm: {r['verdict']}")
+        self._decide(text, WARN if r["verdict"] == "other" else INFO)
+        if r["verdict"] == "other" and self.fault is None:
+            self.fault = (f"wrong tape at {r['id']}: ordered {r['order']}, that tape left the sensor at "
+                          f"{r['kept']:+.0f} mm and the AGV is on the other; MANUAL, jog back to the "
+                          f"junction, Reset, Start")
+
+    # -- a chain of orders: armed and judged by the MLS, not by S ----------------------------
+    def _chain_tick(self, e, nlcp, tracks):
+        """One tick of an order that heads or ends a chain, after the ladder's scan. It is taken only
+        once its fork has opened (the last two-track reading at least ForkWatch.MIN_SEP_MM apart): a
+        single track before that is the two tapes still reading as one, and the order stands again.
+        Taken, the next order of the chain is armed on this tick, wherever S is."""
+        pil = vehicle.BRANCH_POSITIVE_IS_LEFT
+        usable = [t for t in tracks or () if t.get("pos_mm") is not None]
+        if nlcp in branch.MULTI_NLCP and len(usable) >= 2:
+            kept = branch.select_track(usable, e["order"], pil)["pos_mm"]
+            self._fork_last = (kept, max((t["pos_mm"] for t in usable), key=lambda v: abs(v - kept)))
+            self._fork_codes.add(nlcp)
+        if "after" in e:
+            gone = self._odo_m - self._chain_odo
+            if not self._fork_codes and gone > CHAIN_FORK_MAX_M:
+                self.fault = (f"no fork within {CHAIN_FORK_MAX_M} m after {e['after']}, where {e['id']} "
+                              f"is: check the AGV's branch, MANUAL, jog back, Reset")
+                return
+            if gone > CHAIN_TAKE_MAX_M and self.branch.ladder.intent() != branch.STRAIGHT:
+                self.fault = (f"order {e['order']} for {e['id']} still standing {gone:.2f} m after "
+                              f"{e['after']}: its fork did not open; MANUAL, jog back, Reset")
+                return
+        if self.branch.ladder.intent() != branch.STRAIGHT:
+            return
+        last = self._fork_last
+        if last is None or abs(last[0] - last[1]) < ForkWatch.MIN_SEP_MM:
+            self.branch.order(e["order"])
+            self._decide(f"{e['id']}: one track again before the fork opened"
+                         + (f" ({abs(last[0] - last[1]):.0f} mm apart)" if last else "")
+                         + f": {e['order'].upper()} stands again", WARN)
+            return
+        if e["held"]:
+            # Straight on, holding a side: the other tape leaves on the far side, which is where
+            # the MLS puts the extra track (#LCP 3 negative, 6 positive; 7 says neither).
+            far_positive = (e["order"] == "right") == pil
+            want, wrong = (6, 3) if far_positive else (3, 6)
+            if wrong in self._fork_codes and want not in self._fork_codes:
+                self.fault = (f"wrong fork at {e['id']}: its other tape should leave on the "
+                              f"{'left' if (far_positive == pil) else 'right'}, the MLS saw it on the "
+                              f"other side; MANUAL, jog back to the junction, Reset")
+                return
+        self._armed, self._early_fork = None, False
+        self._decide(f"order {e['order']} taken at {e['id']}")
+        if "then" not in e:
+            return
+        nxt = self.route.events[self._next] if self._next < len(self.route.events) else None
+        if nxt is None or nxt.get("after") != e["id"]:
+            self.fault = f"order for {e['then']} not next after {e['id']}: route events out of order"
+            return
+        if self._arm(nxt, chained=True):
+            self._next += 1
+
+    def _watch(self, e):
+        self._watches.append(ForkWatch(e, vehicle.BRANCH_POSITIVE_IS_LEFT))
+
+    def advance(self, distance_m):
+        self._step_ok = distance_m is not None
+        super().advance(distance_m)
+
+    def _events(self, follower):
+        S = self.S
+        if S is None:
+            self._hold("position", self._loc_why(self.p.sigma_junction_m))
+            return
+        while self._next < len(self.route.events):
+            e = self.route.events[self._next]
+            if e["kind"] == "order":
+                if not self._order_due(e, S) or not self._arm(e):
+                    return
+                self._next += 1
+                continue
+            if S < self._trigger(e):
+                return
+            if e["kind"] == "stop":
+                if not self._begin_stop_at(e, follower, "home" if e["role"] == "home" else "station"):
+                    return
+            elif e["mode"] == "midline":
+                if not self._begin_stop_at(e, follower, "uturn"):
+                    return
+            elif not self._tape_end_approach(e, follower):
+                return
+            self._next += 1
+            # One stop at a time: the next event, however close, waits for this one to be left
+            # (2026-11-11: a take-back within the stop distance of a U-turn point replaced its stop).
+            return
+
+    def _trigger(self, e):
+        return trip_route.trigger_S(e, self.stop_distance_m)
+
+    # -- orders ----------------------------------------------------------------------------
+    def _sigma(self):
+        return (self.loc or {}).get("sigma", 0.0)
+
+    def _order_due(self, e, S):
+        """A fork in view past the previous node is this order's, wherever S says it is. Without
+        one, the window before the fork grows with the doubt in S."""
+        sigma = self._sigma()
+        if self._multi_now:
+            return S >= e["S_prev"] + max(FORK_CLEAR_M, 3.0 * sigma)
+        return S >= min(e["S"], max(e["S_prev"], e["S_fork"] - 3.0 * sigma))
+
+    def _arm(self, e, chained=False):
+        S = self.S
+        if self._armed is not None:
+            return False        # the order before it still stands: one order, one fork
+        if "after" in e and not chained:
+            return False        # armed by the MLS when the order before it is taken (_chain_tick)
+        if S is not None and S >= e["S_node"] + 3.0 * self._sigma() and not self._multi_now:
+            self.fault = (f"order {e['order']} for {e['id']} came due past its fork (S {S:.2f} m, fork at "
+                          f"{e['S_fork']:.2f} m): the position jumped; check the AGV's branch, Reset")
+            return False
+        self.branch.order(e["order"])
+        self._armed = e
+        self._fork_last, self._fork_codes = None, set()
+        self._chain_odo = self._odo_m
+        self._watch(e)
+        where = f"fork in {e['S_fork'] - S:.2f} m" if S is not None else "S unknown"
+        self._decide(f"order {e['order'].upper()} armed for {e['id']}, "
+                     + (f"{e['after']} taken, " if chained else "") + where)
+        return True
+
+    def _order_check(self):
+        e = self._armed
+        if e is None or "after" in e:
+            return              # none, or chained: _chain_tick judges it by odometry
+        if "then" in e and self.branch.ladder.intent() == branch.STRAIGHT:
+            return              # taken: _chain_tick has it this tick (no re-arm by S in a chain)
+        S = self.S
+        sigma = self._sigma()
+        if self.branch.ladder.intent() == branch.STRAIGHT:
+            if S is not None and S < e["S_fork"] - max(FORK_CLEAR_M, 3.0 * sigma):
+                self.branch.order(e["order"])
+                self._watch(e)
+                self._early_fork = True
+                self._decide(f"a fork {e['S_fork'] - S:.2f} m before {e['id']} used the order: "
+                             f"{e['order'].upper()} armed again", WARN)
+                return
+            self._armed, self._early_fork = None, False
+            self._decide(f"order {e['order']} taken at {e['id']}")
+            return
+        if S is None or S <= e["S_node"] + max(ORDER_UNUSED_M, 3.0 * sigma):
+            return
+        if self._early_fork:
+            # One fork in the whole window, where S did not expect it: that one was the junction.
+            self.branch.order(branch.STRAIGHT)
+            self._armed, self._early_fork = None, False
+            self._decide(f"order {e['order']} taken at {e['id']}, at the fork seen before it: "
+                         f"S was behind the tape", WARN)
+        else:
+            self.fault = (f"order {e['order']} for {e['id']} not used: no fork seen within "
+                          f"{max(ORDER_UNUSED_M, 3.0 * sigma):.1f} m of where {e['id']} is taught; "
+                          f"check the AGV's branch, Reset")
+
+    # -- stops -----------------------------------------------------------------------------
+    def _begin_stop_at(self, e, follower, role):
+        S = self.S
+        sigma = self._sigma()
+        why = self._loc_why(math.inf)
+        if not why and role == "uturn" and sigma > self.p.sigma_junction_m and self._pivot_held != e["id"]:
+            self._pivot_held = e["id"]      # a Start after this hold is the operator's word
+            why = (f"position uncertain: sigma {sigma:.3f} m > {self.p.sigma_junction_m:g} m; check the "
+                   f"AGV is clear of the released trolley, Start pivots at this point")
+        if why:
+            self._hold("position", f"before {e['id']}: {why}")
+            return False
+        left = e["S"] - S
+        if self._creeping is not e and left > CREEP_STOP_M and self.v_rpm < CREEP_FRACTION * self.cruise:
+            self._creeping = e      # from rest: creep up first
+        if self._creeping is e and left > CREEP_STOP_M:
+            return False
+        rate = follower.begin_measured_stop(max(left, 0.01))
+        if rate is None and left > STOP_SNAP_M:
+            self._creeping = e      # the follower is at rest after all (a hold zeroed it)
+            return False
+        self._creeping = None
+        self.stop = {"kind": "station", "tag": e["id"], "where": e["id"], "role": role,
+                     "distance_m": left, "S_stop": e["S"], "plan_role": e.get("role", role)}
+        what = {"home": "end of the trip", "uturn": "U-turn point"}.get(role, e.get("role", "stop"))
+        unsure = sigma > self.p.sigma_station_m
+        self._decide(f"stopping at {e['id']} ({what}) over {left:.2f} m"
+                     + (f" ({rate:.0f} r/min/s)" if rate else "")
+                     + (f": best estimate, position uncertain by {100 * sigma:.0f} cm" if unsure else ""),
+                     WARN if unsure else INFO)
+        return True
+
+    def at_rest(self):
+        """The measured stop has come to rest: "home", "station", "pivot" (the job carries on
+        into the U-turn) or ("payload", why) - a hold."""
+        st = self.stop
+        S = self.S
+        if S is not None and "S_stop" in st:
+            self._decide(f"at rest at {st['tag']}, {100 * (S - st['S_stop']):+.0f} cm from it")
+        role = st["role"]
+        if role in ("home", "station"):
+            return role
+        ok, why = self.trip.may_pivot()
+        if not ok:
+            return ("payload", f"{why}: no U-turn; confirm the release on Run → Calls or go back "
+                               f"to the release stop")
+        if self._trolley_blocks():
+            return ("trolley", f"a trolley is {self.trolley}: no U-turn; move it clear, then press Start")
+        e = self.route.uturn
+        self.stop = None
+        if role == "uturn":
+            self._turn(e, stopping=True)
+        else:
+            self._turn(e, stopping=False)
+        return "pivot"
+
+    # -- U-turns -----------------------------------------------------------------------------
+    def _tape_end_approach(self, e, follower):
+        why = self._loc_why(math.inf)       # the tape end is on the floor: any sigma will find it
+        if why:
+            self._hold("position", f"before the U-turn {e['id']}: {why}")
+            return False
+        ok, _why = self.trip.may_pivot()
+        if not ok or self._trolley_blocks():
+            # Stop here and hold: at rest at_rest() asks again and approaches once it may.
+            follower.begin_measured_stop(0.3)
+            self.stop = {"kind": "station", "tag": e["id"], "where": e["id"], "role": "payload",
+                         "distance_m": 0.3}
+            return True
+        self._turn(e, stopping=False)
+        return True
+
+    def _turn(self, e, stopping):
+        sigma = (self.loc or {}).get("sigma", 0.0)
+        row = {"tag": e["id"], "direction": e["direction"],
+               "approach_mps": e.get("approach_mps", CREEP_MPS), "decel_m": e.get("decel_m", 0.3),
+               "max_approach_m": e.get("lead_m", 0.0) + max(TAPE_END_MARGIN_M, 3.0 * sigma)}
+        how = "here, from the tape" if stopping else "at the tape end"
+        self._start_u_turn(row, f"U-turn {e['id']} ({how})")
+        if stopping:
+            self.uturn_req["phase"] = "stopping"
+            self.uturn_req["level"] = self._level
+        self._decide(f"U-turn {e['id']} {e['direction']}: "
+                     + ("pivoting here" if stopping else "approaching the tape end"))
+
+    def tape_ended(self):
+        """The tape ended under a following AGV: the U-turn when it is the taught tape end."""
+        if self.stop is not None or self.uturn_req is not None or self.phase != "out":
+            return False
+        e, S = self.route.uturn, self.S
+        if e is None or e["mode"] != "tapeend" or S is None:
+            return False
+        sigma = (self.loc or {}).get("sigma", 0.0)
+        if abs(e["S"] - S) > e["lead_m"] + max(TAPE_END_MARGIN_M, 3.0 * sigma):
+            return False
+        ok, why = self.trip.may_pivot()
+        if not ok:
+            self.fault = f"the tape ended before the U-turn approach and {why}; align, Reset"
+            return False
+        if self._trolley_blocks():
+            self.fault = (f"the tape ended before the U-turn approach and a trolley is "
+                          f"{self.trolley}; align, Reset")
+            return False
+        k = next(k for k, ev in enumerate(self.route.events) if ev["kind"] == "uturn")
+        self._next = max(self._next, k + 1)
+        self._turn(e, stopping=True)
+        return True
+
+    def _trolley_blocks(self):
+        """Station calling (plan O7): unknown or present means no pivot. None = calling off."""
+        return self.trolley is not None and self.trolley != "absent"
+
+    def turn_here(self):
+        return False
+
+    def continue_run(self):
+        pass
+
+    def finish_u_turn(self):
+        super().finish_u_turn()
+        self.phase = "back"
+        # The return is a new pass through the zone, under the same id. A live reason says so again.
+        self._blocked = None
+        self._decide("U-turn complete: inbound")
+
+    # -- speed -------------------------------------------------------------------------------
+    def _zone_at(self, S):
+        if S is None:
+            return None
+        return next((z for a, b, z, _k in self.route.zones if a <= S < b), None)
+
+    def _zone_kind(self, S):
+        if S is None:
+            return None
+        return next((k for a, b, _z, k in self.route.zones if a <= S < b), None)
+
+    @staticmethod
+    def _top_rpm(kind):
+        return vehicle.AUTO_PLUS_RPM if kind == "plus" else vehicle.AUTO_HIGH_RPM
+
+    def _after_zone(self, b):
+        """The speed the envelope must be down to at a zone's end b: the zone starting there, else
+        the cruise."""
+        k = next((k for a, _b, _z, k in self.route.zones if abs(a - b) < 1e-6), None)
+        return self.cruise if k is None else max(self.cruise, self._top_rpm(k))
+
+    def _speed(self):
+        S = self.S
+        cruise, ceiling = self.cruise, self.cruise
+        if self._blocked is not None and self._zone_at(S) != self._blocked:
+            self._blocked = None
+        z = self._zone_at(S)
+        why = self._loc_why(self.p.sigma_junction_m)     # sigma says it; AMCL being out is no veto here
+        healthy = not why
+        u = self.route.uturn
+        settling = self.phase == "back" and u is not None and S is not None and S < u["S"] + UTURN_SETTLE_M
+        self.high_why = "" if z is None else ("HIGH taken away in this zone" if z == self._blocked
+                                              else why or ("no step yet" if not self._step_ok
+                                                           else "stopping" if self.stop is not None
+                                                           or self.uturn_req is not None
+                                                           else "settling after the U-turn" if settling
+                                                           else ""))
+        if z is not None and z != self._blocked and healthy and self._step_ok and self.stop is None \
+                and self.uturn_req is None and not settling:
+            top = self._top_rpm(self._zone_kind(S))
+            ceiling = top
+            a = self.a_rpm_s * vehicle.MPS_PER_RPM
+            v_c = cruise * vehicle.MPS_PER_RPM
+            for p, v_p in self._slow:
+                if p < S:
+                    continue
+                d = max(0.0, p - S - ENVELOPE_MARGIN_M)
+                v_p *= vehicle.MPS_PER_RPM
+                ceiling = min(ceiling, math.sqrt(v_p * v_p + 2.0 * a * d) * vehicle.RPM_PER_MPS)
+                # Every point further on is at least the cruise, further away: none can bind.
+                if math.sqrt(v_c * v_c + 2.0 * a * d) * vehicle.RPM_PER_MPS >= top:
+                    break
+        if self._creeping is not None:
+            ceiling = min(ceiling, self.creep)
+        self._ceiling = ceiling
+        self._high = ceiling > cruise + 1.0
+
+    # -- display ---------------------------------------------------------------------------
+    def where(self):
+        S = self.S
+        return f"S {S:.2f} m ({self.route.where(S)})" if S is not None else "an unknown position"
+
+    def next_event(self):
+        """What comes next, for LineState: 'stop MW-1 in 3.2 m'."""
+        S = self.S
+        for e in self.route.events[self._next:]:
+            what = f"{e['order']} at {e['id']}" if e["kind"] == "order" else f"{e['kind']} {e['id']}"
+            return what.replace("uturn ", "U-turn ") + (f" in {e['S'] - S:.1f} m" if S is not None else "")
+        return ""
