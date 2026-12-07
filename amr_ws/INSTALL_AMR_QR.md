@@ -73,7 +73,8 @@ version is older, so pymodbus comes from pip.
 **6. Clone into `~/agv_can`**
 ```bash
 cd ~
-git clone https://github.com/joelevander10/amrslam.git agv_can
+gh auth login                     # once: the repo is private (sudo apt install gh)
+git clone -b amr-slam https://github.com/joelevander10/agv-amr.git agv_can
 ls ~/agv_can        # agv_core/, profiles/, amr_ws/, tests/, ...
 ```
 `agv_core/` is the vehicle library (profile loader, drivers). It is not a ROS package:
