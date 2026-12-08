@@ -390,3 +390,82 @@ def test_unverified_or_large_corrections_still_lose_at_once():
     r.on_map_odom(3.1, 0.2, 0.0, 0.0)
     r.on_map_odom(3.2, 0.4, 0.0, 0.0)  # a second jump while the first is pending
     assert r.state == rd.LOST
+
+
+def _zone_box(x0, y0, x1, y1):
+    return lambda x, y: x0 <= x <= x1 and y0 <= y <= y1
+
+
+def test_in_a_tolerance_zone_a_poorer_fit_verifies_a_correction():
+    """The corner (2026-12): 0.16 m with 47 % of the scan on the map - LOC_JUMP outside a zone,
+    a kept correction inside one."""
+    for zone, kept in ((None, False), (_zone_box(-1.0, -1.0, 1.0, 1.0), True)):
+        r = _ready()
+        r.in_zone = zone
+        r.on_scan_match(3.0, match=0.47, long=0.0)
+        r.on_map_odom(3.0, 0.0, 0.0, 0.0, (0.0, 0.0, 0.0))
+        r.on_map_odom(3.1, 0.16, 0.0, 0.0, (0.0, 0.0, 0.0))
+        r.on_scan_match(3.2, match=0.5, long=0.0, stamp=3.15)
+        assert (r.state == rd.READY) is kept
+        if kept:
+            assert r.accepted_count == 1 and r.last_accepted.zone
+
+
+def test_a_tolerance_zone_still_has_limits():
+    zone = _zone_box(-1.0, -1.0, 1.0, 1.0)
+    r = _ready()
+    r.in_zone = zone
+    r.on_scan_match(3.0, match=0.5, long=0.0)
+    r.on_map_odom(3.0, 0.0, 0.0, 0.0, (0.0, 0.0, 0.0))
+    r.on_map_odom(3.1, 0.45, 0.0, 0.0, (0.0, 0.0, 0.0))  # over the zone's 0.40 m
+    assert r.state == rd.LOST and "tolerance zone" in r.reason
+    r = _ready()
+    r.in_zone = zone
+    r.on_scan_match(3.0, match=0.3, long=0.0)  # under the zone's 45 % before it
+    r.on_map_odom(3.0, 0.0, 0.0, 0.0, (0.0, 0.0, 0.0))
+    r.on_map_odom(3.1, 0.2, 0.0, 0.0, (0.0, 0.0, 0.0))
+    assert r.state == rd.LOST
+    r = _ready()
+    r.in_zone = zone
+    r.on_scan_match(3.0, match=0.5, long=0.3)  # beams through mapped walls: never excused
+    r.on_map_odom(3.0, 0.0, 0.0, 0.0, (0.0, 0.0, 0.0))
+    r.on_map_odom(3.1, 0.2, 0.0, 0.0, (0.0, 0.0, 0.0))
+    assert r.state == rd.LOST
+
+
+def test_outside_the_zone_the_strict_limits_apply():
+    r = _ready()
+    r.in_zone = _zone_box(10.0, 10.0, 12.0, 12.0)  # far from the robot
+    r.on_scan_match(3.0, match=0.5, long=0.0)
+    r.on_map_odom(3.0, 0.0, 0.0, 0.0, (0.0, 0.0, 0.0))
+    r.on_map_odom(3.1, 0.2, 0.0, 0.0, (0.0, 0.0, 0.0))
+    assert r.state == rd.LOST and "tolerance" not in r.reason
+
+
+def test_a_broken_zone_lookup_means_no_zone():
+    def boom(_x, _y):
+        raise ValueError("bad mask")
+
+    r = _ready()
+    r.in_zone = boom
+    r.on_scan_match(3.0, match=0.5, long=0.0)
+    r.on_map_odom(3.0, 0.0, 0.0, 0.0, (0.0, 0.0, 0.0))
+    r.on_map_odom(3.1, 0.2, 0.0, 0.0, (0.0, 0.0, 0.0))
+    assert r.state == rd.LOST
+
+
+def test_a_020_m_trigger_lets_the_corner_correction_through_unchecked():
+    """The AMR QR's monitor_overrides: jump_dist_m 0.20 - a 0.16 m correction is not a jump."""
+    r = rd.Readiness(rd.Limits(jump_dist_m=0.20, settle_s=1.0, initial_grace_s=0.5))
+    r.on_initialpose(0.0)
+    r.on_map_odom(0.1, 0.0, 0.0, 0.0)
+    converged(r, 0.6)
+    aligned(r, 0.6)
+    r.evaluate(0.6, FRESH)
+    aligned(r, 2.0)
+    r.evaluate(2.0, FRESH)
+    assert r.confirm()
+    r.on_scan_match(3.0, match=0.47, long=0.0)
+    r.on_map_odom(3.0, 0.0, 0.0, 0.0, (0.0, 0.0, 0.0))
+    r.on_map_odom(3.1, 0.16, 0.0, 0.0, (0.0, 0.0, 0.0))
+    assert r.state == rd.READY and r.last_jump is None

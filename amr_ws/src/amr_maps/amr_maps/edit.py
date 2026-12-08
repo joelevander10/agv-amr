@@ -6,6 +6,10 @@ as a NEW revision). An edit is an ordered list of polygon operations in map metr
     {"op": "paint", "value": "free" | "unknown" | "occupied", "polygon": [[x, y], ...]}
     {"op": "dynamic",   "polygon": [...]}   mark: the scan there may change (trolleys, forklifts)
     {"op": "undynamic", "polygon": [...]}   clear a mark
+    {"op": "tolerance",   "polygon": [...]} mark a localisation tolerance zone (2026-12-07):
+                                            there the localisation check accepts larger
+                                            corrections with a poorer scan fit
+    {"op": "untolerance", "polygon": [...]} clear it
     {"op": "despeckle", "polygon": [...], "max_cells": 4}
                                             remove NOISE: inside the polygon, every occupied
                                             blob of at most max_cells cells (8-connected,
@@ -32,7 +36,7 @@ import numpy as np
 from amr_maps.grid import Grid, rasterize_polygon, require_axis_aligned
 
 PAINT_VALUES = {"free": 0, "unknown": -1, "occupied": 100}
-OPS = ("paint", "dynamic", "undynamic", "despeckle")
+OPS = ("paint", "dynamic", "undynamic", "despeckle", "tolerance", "untolerance")
 OCCUPIED = 65  # the map's occupied threshold (map_server occupied_thresh 0.65)
 DESPECKLE_DEFAULT_CELLS = 4  # 4 cells of 5 cm: a blob up to ~10 x 10 cm
 DESPECKLE_MAX_CELLS = 50
@@ -50,10 +54,15 @@ class EditResult:
     grid: Grid  # the edited occupancy (a copy; the parent is never modified)
     dynamic: np.ndarray  # bool [rows, cols]: dynamic-area cells
     cells: list[int]  # map cells each op covered, in op order (0 = the polygon missed the map)
+    tolerance: np.ndarray | None = None  # bool [rows, cols]: localisation tolerance-zone cells
 
     @property
     def dynamic_cells(self) -> int:
         return int(self.dynamic.sum())
+
+    @property
+    def tolerance_cells(self) -> int:
+        return 0 if self.tolerance is None else int(self.tolerance.sum())
 
 
 def normalize_ops(raw) -> list[dict]:
@@ -110,13 +119,19 @@ def rectangle(x0: float, y0: float, x1: float, y1: float) -> list[list[float]]:
     return [[xa, ya], [xb, ya], [xb, yb], [xa, yb]]
 
 
-def apply(grid: Grid, dynamic: np.ndarray | None, ops: list[dict]) -> EditResult:
-    """Apply normalized `ops` in order to copies of `grid` and the `dynamic` mask."""
+def apply(
+    grid: Grid, dynamic: np.ndarray | None, ops: list[dict], tolerance: np.ndarray | None = None
+) -> EditResult:
+    """Apply normalized `ops` in order to copies of `grid` and the `dynamic` and `tolerance`
+    masks."""
     require_axis_aligned(grid.meta)
     data = grid.data.copy()
     dyn = np.zeros(data.shape, dtype=bool) if dynamic is None else dynamic.astype(bool).copy()
     if dyn.shape != data.shape:
         raise EditError(f"dynamic mask shape {dyn.shape} != map {data.shape}")
+    tol = np.zeros(data.shape, dtype=bool) if tolerance is None else tolerance.astype(bool).copy()
+    if tol.shape != data.shape:
+        raise EditError(f"tolerance mask shape {tol.shape} != map {data.shape}")
     cells = []
     for d in ops:
         m = np.zeros(data.shape, dtype=bool)
@@ -129,9 +144,13 @@ def apply(grid: Grid, dynamic: np.ndarray | None, ops: list[dict]) -> EditResult
             data[noise] = PAINT_VALUES["free"]
         elif d["op"] == "dynamic":
             dyn |= m
-        else:
+        elif d["op"] == "undynamic":
             dyn &= ~m
-    return EditResult(Grid(data, grid.meta), dyn, cells)
+        elif d["op"] == "tolerance":
+            tol |= m
+        else:  # untolerance
+            tol &= ~m
+    return EditResult(Grid(data, grid.meta), dyn, cells, tol)
 
 
 def small_blobs(occ: np.ndarray, max_cells: int) -> np.ndarray:

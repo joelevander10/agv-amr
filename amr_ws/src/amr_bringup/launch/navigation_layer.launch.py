@@ -106,6 +106,21 @@ def executor_overrides() -> dict:
     return {}
 
 
+def monitor_overrides() -> dict:
+    """Per-vehicle localization monitor parameters ({} = the monitor's defaults).
+
+    The AMR QR (owner 2026-12-07): jump_dist_m 0.20 (default 0.15). A correction of AMCL's
+    position under 0.20 m / 5 deg is taken as it is; a larger one up to 0.30 m is checked
+    against the scan (>= 75 % on mapped walls before and after) as before. A corner faulted
+    on 0.16 m with 47 % of the scan on the map (most of the rest on objects that are not on
+    the map). Tolerance zones (Edit areas) loosen the check further, but only inside them."""
+    from agv_core import config  # noqa: PLC0415 - the vehicle profile (AGV_PROFILE)
+
+    if config.PLATFORM == config.PLATFORM_QR:
+        return {"jump_dist_m": 0.20}
+    return {}
+
+
 def _costmap_footprint_file(footprint: str, generation: int) -> str:
     """Node-scoped ROS params YAML carrying the selected footprint to the local costmap."""
     state_dir = os.environ.get("AMR_STATE_DIR", os.path.expanduser("~/.amr"))
@@ -195,6 +210,9 @@ def _compose(context):
     }
 
     dynamic_yaml = os.path.join(rev_dir, "dynamic.yaml") if "dynamic.yaml" in manifest.files else ""
+    # tolerance zones (Edit areas, 2026-12-07): where the localisation check accepts larger
+    # corrections with a poorer scan fit (amr_localization.readiness zone_*)
+    tolerance_yaml = os.path.join(rev_dir, "tolerance.yaml") if "tolerance.yaml" in manifest.files else ""
     blank = cfg("blank_dynamic").perform(context).lower() == "true" and bool(dynamic_yaml)
     smooth = cfg("smooth_pose").perform(context).lower() == "true"
 
@@ -272,8 +290,10 @@ def _compose(context):
                 {
                     "generation": generation,
                     "dynamic_yaml": dynamic_yaml,
+                    "tolerance_yaml": tolerance_yaml,
                     "map_id": map_id,  # map_changes: where the map no longer fits, per revision
                     "map_revision": revision,
+                    **monitor_overrides(),
                 }
             ],
         ),
@@ -331,6 +351,7 @@ def _compose(context):
     print(
         f"[navigation_layer] map {map_id} rev{revision} bundle {manifest.sha256[:12]} ({map_yaml})"
         + (f", dynamic areas{' (AMCL blanked)' if blank else ''}" if dynamic_yaml else "")
+        + (", tolerance zones" if tolerance_yaml else "")
         + (", map->odom smoothed" if smooth else "")
     )
     return actions

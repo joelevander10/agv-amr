@@ -51,6 +51,13 @@ class Limits:
     jump_fit_min: float = 0.75  # 0.80 until 2026-11-11: 77-79 % fits in the long aisles stopped the AMR
     jump_verify_s: float = 1.5
     jump_angle_rad: float = math.radians(5.0)
+    # Tolerance zones (Edit areas, 2026-12-07): where the robot stands inside one (in_zone), a
+    # correction over the trigger is verified with these instead - a poorer fit before and
+    # after it (objects that are not on the map around a corner), up to a larger size and
+    # turn. Outside every zone the limits above apply unchanged.
+    zone_fit_min: float = 0.45
+    zone_verified_max_m: float = 0.40
+    zone_angle_rad: float = math.radians(8.0)
     settle_s: float = 2.0  # no jump and covariance under limits for this long
     initial_grace_s: float = 1.5  # corrections right after /initialpose are expected
     amcl_age_max_s: float = 5.0  # AMCL only publishes on update; stationary is fine for a while
@@ -84,6 +91,7 @@ class Jump:
     dy_m: float = 0.0
     robot_yaw: float = 0.0
     signed_angle_rad: float = 0.0
+    zone: bool = False  # the robot was in a tolerance zone: verified with the zone_* limits
 
 
 @dataclass
@@ -111,6 +119,8 @@ class Readiness:
     _pending_jump: Jump | None = None  # over the trigger, waiting for the scan check after it
     last_accepted: Jump | None = None  # the newest correction kept after that check
     accepted_count: int = 0
+    # in_zone(x, y) -> bool: the map point lies in a tolerance zone (None: there are none)
+    in_zone: object = None
 
     # ---- inputs ------------------------------------------------------------
 
@@ -161,7 +171,8 @@ class Readiness:
         pj = self._pending_jump
         if pj is not None and self.state == READY and (stamp if stamp is not None else t) > pj.t:
             self._pending_jump = None
-            if match >= self.limits.jump_fit_min and long <= self.limits.max_scan_long:
+            fit_min = self.limits.zone_fit_min if pj.zone else self.limits.jump_fit_min
+            if match >= fit_min and long <= self.limits.max_scan_long:
                 self.last_accepted, self.accepted_count = pj, self.accepted_count + 1
             else:
                 self._lose(
@@ -201,12 +212,14 @@ class Readiness:
         self._prev_map_odom, self._prev_map_odom_t = (x, y, yaw), t
         if prev is None:
             return
+        zone = False
         if odom_base is None:
             dx, dy, ryaw = x - prev[0], y - prev[1], yaw
         else:
             px, py, _ = _apply(prev, odom_base)
             nx, ny, ryaw = _apply((x, y, yaw), odom_base)
             dx, dy = nx - px, ny - py
+            zone = self._in_zone(nx, ny) or self._in_zone(px, py)
         d = math.hypot(dx, dy)
         sa = _wrap(yaw - prev[2])
         a = abs(sa)
@@ -214,15 +227,18 @@ class Readiness:
             return
         if self._initial_t is not None and t - self._initial_t < self.limits.initial_grace_s:
             return  # snapping to the initial pose
-        self.last_jump = Jump(d, a, t, dx, dy, ryaw, sa)
+        self.last_jump = Jump(d, a, t, dx, dy, ryaw, sa, zone)
         self._stable_since = None
         why = f"localisation corrected by {d:.2f} m / {math.degrees(a):.1f} deg"
+        if zone:
+            why += " in a tolerance zone"
+        lim = self.limits
         if self.state == READY:
             if (
                 self._pending_jump is None
-                and d <= self.limits.jump_verified_max_m
-                and a <= self.limits.jump_angle_rad
-                and self._fits(t)
+                and d <= (lim.zone_verified_max_m if zone else lim.jump_verified_max_m)
+                and a <= (lim.zone_angle_rad if zone else lim.jump_angle_rad)
+                and self._fits(t, zone)
             ):
                 self._pending_jump = self.last_jump  # the next scan comparison decides
                 return
@@ -363,13 +379,25 @@ class Readiness:
 
     # ---- helpers -------------------------------------------------------------
 
-    def _fits(self, t: float) -> bool:
-        """The scan fitted the map at the last comparison, and that comparison is recent."""
+    def _in_zone(self, x: float, y: float) -> bool:
+        """The map point lies in a tolerance zone. A failing lookup is "no zone": the strict
+        limits apply."""
+        if self.in_zone is None:
+            return False
+        try:
+            return bool(self.in_zone(x, y))
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _fits(self, t: float, zone: bool = False) -> bool:
+        """The scan fitted the map at the last comparison, and that comparison is recent.
+        In a tolerance zone `zone_fit_min` is enough, elsewhere `jump_fit_min`."""
+        fit_min = self.limits.zone_fit_min if zone else self.limits.jump_fit_min
         return (
             self.scan_match is not None
             and self.scan_match_t is not None
             and t - self.scan_match_t <= self.limits.match_age_max_s
-            and self.scan_match >= self.limits.jump_fit_min
+            and self.scan_match >= fit_min
             and (self.scan_long or 0.0) <= self.limits.max_scan_long
         )
 

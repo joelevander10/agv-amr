@@ -1056,6 +1056,44 @@ def test_map_changes_layer_is_served_per_revision(env, tmp_path):
     assert client.get("/api/maps/nope/1/changes").status_code == 404
 
 
+def test_loc_quality_layer_is_served_per_revision(env, tmp_path):
+    """2026-12-07: how well the AMR stays localised where it drives (loc_quality)."""
+    from amr_localization import loc_quality  # noqa: PLC0415
+
+    client, _stub, maps, _rev_dir, _m = env
+    assert client.get("/api/maps/sim_factory/1/loc_quality").json["available"] is False
+    g = mb.load(maps, "sim_factory", 1)[1]
+    q = loc_quality.QualityMap(g.width, g.height, g.meta.resolution, g.meta.origin_x, g.meta.origin_y)
+    for i in range(12):
+        q.add_scan((0.3 * i, 0.0, 0.0), 0.4)
+    q.add_event((1.0, 0.0, 0.0), "lost")
+    q.save(loc_quality.path_for(str(tmp_path / "state"), "sim_factory", 1))
+    d = client.get("/api/maps/sim_factory/1/loc_quality").json
+    assert d["available"] and d["samples"] == 12 and d["blocks"]
+    assert d["spots"][0]["grade"] == "bad" and d["spots"][0]["losses"] >= 1
+    assert client.get("/api/maps/nope/1/loc_quality").status_code == 404
+
+
+def test_tolerance_zones_are_saved_shown_and_counted(env):
+    """2026-12-07: a tolerance zone is an Edit areas mask like a dynamic area."""
+    client, _stub, _maps, _rev_dir, _m = env
+    assert client.get("/api/maps/sim_factory/1/tolerance.png").status_code == 404
+    r = client.post(
+        "/api/maps/sim_factory/1/edit",
+        json={"ops": [{"op": "tolerance", "polygon": _rect(1.0, -1.0, 2.0, 1.0)}], "note": "corner"},
+    )
+    assert r.status_code == 200 and r.json["tolerance_cells"] > 0 and r.json["dynamic_cells"] == 0
+    rev = r.json["revision"]
+    meta = client.get(f"/api/maps/sim_factory/{rev}").json
+    assert meta["tolerance_cells"] == r.json["tolerance_cells"]
+    assert meta["edits"]["counts"] == {"tolerance": 1}
+    png = client.get(f"/api/maps/sim_factory/{rev}/tolerance.png")
+    assert png.status_code == 200 and png.mimetype == "image/png"
+    page = client.get("/review").get_data(as_text=True)
+    assert 'id="tool-tolerance"' in page and 'id="rv-lq-list"' in page and "/static/locquality.js" in page
+    assert "/static/locquality.js" in client.get("/editor").get_data(as_text=True)
+
+
 def test_remap_needs_a_survey_scan_and_saves_a_revision(env):
     """Re-map area (2026-11-09): only a revision carrying a continued survey's scans."""
     client, _stub, maps, _rev_dir, _m = env

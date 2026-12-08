@@ -68,6 +68,9 @@
       <label class="check" style="margin:0;align-items:center" title="Off (or hold Shift): measure from exactly where you click"><input id="ed-snap" type="checkbox" checked> Snap</label>
     </div>
     <div id="ed-measure"><div class="none">select Measure, then click two points on the map</div></div>
+    {# 2026-12-07: green / yellow / red under the routes, learnt while the AMR runs them #}
+    <label class="check" title="How well the AMR stayed localised on each 0.5 m it drove on this revision (scan on mapped walls, corrections, losses). Fix weak spots in Maps → Edit areas → Localisation quality."><input id="ed-lq" type="checkbox"> Localisation quality: <b style="color:var(--ok)">good</b> · <b style="color:var(--hazard-ink)">weak</b> · <b style="color:var(--stop)">bad</b></label>
+    <p id="ed-lq-note" class="note" hidden></p>
     <div class="sep"></div>
     <h3>Limits</h3>
     <label class="field">Repeat count <input id="ed-repeat" type="number" min="1" max="100" value="1"></label>
@@ -89,4 +92,4 @@
   </div>
 </section>
 {% endblock %}
-{% block scripts %}<script src="/static/mapview.js"></script><script src="/static/measure.js"></script><script src="/static/editor.js"></script>{% endblock %}
+{% block scripts %}<script src="/static/mapview.js"></script><script src="/static/measure.js"></script><script src="/static/locquality.js"></script><script src="/static/editor.js"></script>{% endblock %}

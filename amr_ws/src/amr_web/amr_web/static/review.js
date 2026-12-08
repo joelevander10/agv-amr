@@ -7,6 +7,7 @@ const $ = id => document.getElementById(id);
 let mapId = null, mapRev = null, ops = [], history = [], future = [], saving = false, mapToken = 0;
 let refLine = null;  // [[x, y], [x, y]] the wall drawn with Reference line, map metres
 let changes = null;  // GET .../changes: where the map no longer fits (bottom of this file)
+let quality = null;  // GET .../loc_quality: how well it stays localised where it drives (bottom)
 let remapBoxes = [], remapAfter = null, remapCheck = null;  // Re-map area (bottom of this file)
 
 // op per tool, as amr_maps.edit expects it; colours per kind on the canvas and in the list
@@ -16,13 +17,18 @@ const TOOLS = {
   dynamic: { btn: $('tool-dynamic'), name: 'dynamic area', note: 'The scan here may change: trolleys, parked forklifts, pallets. Routes may cross the mapped objects in it; any scan return there during a run stops the vehicle (BLOCKED) until you clear it and press Start.' },
   undynamic: { btn: $('tool-undynamic'), name: 'clear dynamic', note: 'Removes the dynamic mark from these cells: mapped objects there block routes again.' },
   unknown: { btn: $('tool-unknown'), name: 'erase to unknown', note: 'Safe erase: the cells become unknown. Unknown blocks routes unless it lies inside a dynamic area.' },
+  tolerance: { btn: $('tool-tolerance'), name: 'tolerance zone', note: 'Localisation tolerance zone: while the AMR is inside it, a correction of its position is accepted with a poorer scan fit (45 % on mapped walls instead of 75 %, up to 0.40 m / 8°). Use it over a corner that keeps losing its position although the map is right (trolleys, people around). Keep it small: everywhere else the check stays strict. The map itself does not change.' },
+  untolerance: { btn: $('tool-untolerance'), name: 'clear tolerance', note: 'Removes the tolerance zone from these cells: the strict check applies there again.' },
   free: { btn: $('tool-free'), name: 'paint free', note: 'Operator assertion: you state this is open floor (the object is gone for good). Routes may pass; a scan return there still stops a run, but localisation treats the area as open floor.' },
 };
 const kind = o => o.op === 'paint' ? o.value : o.op;
-const opFor = (tool, polygon) => (tool === 'dynamic' || tool === 'undynamic' || tool === 'despeckle') ? { op: tool, polygon } : { op: 'paint', value: tool, polygon };
+const MASK_OPS = ['dynamic', 'undynamic', 'despeckle', 'tolerance', 'untolerance'];
+const opFor = (tool, polygon) => MASK_OPS.includes(tool) ? { op: tool, polygon } : { op: 'paint', value: tool, polygon };
 function style(k) {
   if (k === 'dynamic') return { fill: alpha(INK.preview, 0.35), stroke: INK.turn };
   if (k === 'undynamic') return { fill: null, stroke: INK.turn, dashed: true };
+  if (k === 'tolerance') return { fill: alpha(INK.accent, 0.25), stroke: INK.accent };
+  if (k === 'untolerance') return { fill: null, stroke: INK.accent, dashed: true };
   if (k === 'unknown') return { fill: alpha(INK.ink3, 0.45), stroke: INK.ink3 };
   if (k === 'occupied') return { fill: alpha(INK.stop, 0.35), stroke: INK.stop };
   if (k === 'despeckle') return { fill: null, stroke: INK.pose, dashed: true };
@@ -157,8 +163,10 @@ function showInfo() {
   const m = view.meta;
   if (!m) { $('rv-info').innerHTML = ''; return; }
   const area = (m.dynamic_cells || 0) * m.resolution * m.resolution, e = m.edits;
+  const tolArea = (m.tolerance_cells || 0) * m.resolution * m.resolution;
   tiles('rv-info', [
     ['Dynamic areas', m.dynamic_cells ? `${num(area, 1)} m²` : 'none', m.dynamic_cells ? `${m.dynamic_cells} cells` : 'in this revision'],
+    ['Tolerance zones', m.tolerance_cells ? `${num(tolArea, 1)} m²` : 'none', m.tolerance_cells ? `${m.tolerance_cells} cells` : 'in this revision'],
     ['Derived', e ? `from rev${e.parent_revision}` : 'survey', e ? `${e.ops} edit(s)${e.note ? ' · ' + e.note : ''}` : 'as saved'],
   ]);
 }
@@ -218,13 +226,14 @@ async function selectMap(value) {
   [mapId, mapRev] = value.split('/'); mapRev = +mapRev;
   mapToken += 1; const c = mapToken;
   ops = []; history = []; future = []; view._rect = null; $('rv-msg').textContent = '';
-  changes = null; remapBoxes = remapRestore(mapId); remapStale();  // the map's boxes, any revision
+  changes = null; quality = null; remapBoxes = remapRestore(mapId); remapStale();  // the map's boxes, any revision
   refLine = null; $('rv-rot-deg').value = '0'; refresh();
   const loaded = await view.load(mapId, mapRev);
   if (!loaded || c !== mapToken) return;
   showInfo();
   remapNote();
   loadChanges(mapId, mapRev, c);
+  loadQuality(mapId, mapRev, c);
 }
 let shown = null;
 $('rv-map').onchange = async e => {
@@ -403,3 +412,34 @@ $('btn-remap-save').onclick = async () => {
     $('rv-msg').textContent = `${data.message}.${carried || ' Validate and save the routes on it in Routes, make their missions again.'} Then use it on the Run page.`;
   } finally { saving = false; refresh(); }
 };
+
+
+// ---- Localisation quality along the routes (2026-12-07): GET /api/maps/<id>/<rev>/loc_quality --
+// Green / yellow / red per 0.5 m block the AMR drove (locquality.js); the weak spots, worst first,
+// each with Show, Tolerance zone and Mark dynamic (an edit over the spot, Save as new revision).
+async function loadQuality(id, rev, token) {
+  $('rv-lq-list').innerHTML = '<div class="none">loading…</div>';
+  const data = await lqFetch(id, rev);
+  if (token !== mapToken) return;
+  quality = data;
+  $('rv-lq-note').textContent = lqSummary(data);
+  $('rv-lq-list').innerHTML = !data ? '<div class="none">nothing recorded</div>' : data.spots.length ? data.spots.map((sp, i) => {
+    const w = sp.box[2] - sp.box[0], h = sp.box[3] - sp.box[1];
+    return `<div class="row"><span><span class="k">L${i + 1}</span> <span class="v">${esc(lqSpotText(sp))}</span> <span class="n">${num(w, 1)} × ${num(h, 1)} m</span><br>` +
+      `<span class="n">${esc(sp.advice)}</span></span><span>` +
+      `<button class="tool" data-lq-show="${i}">Show</button> <button class="tool" data-lq-tol="${i}" title="Add a Tolerance zone edit over this spot (then Save as new revision)">Tolerance zone</button> ` +
+      `<button class="tool" data-lq-dyn="${i}" title="Add a Dynamic area edit over this spot (then Save as new revision)">Mark dynamic</button></span></div>`;
+  }).join('') : '<div class="none">no weak spots: the AMR stays well localised where it drives</div>';
+  view.draw();
+}
+$('rv-lq-list').onclick = e => {
+  const t = e.target && e.target.dataset; if (!t || !quality) return;
+  const i = t.lqShow ?? t.lqTol ?? t.lqDyn; if (i === undefined) return;
+  const sp = quality.spots[+i], poly = pad(sp.box, 0.5);
+  if (t.lqShow !== undefined) { zoomTo(sp.box); return; }
+  const tool = t.lqTol !== undefined ? 'tolerance' : 'dynamic';
+  snapshot(); ops.push(opFor(tool, poly)); refresh();
+  log(`L${+i + 1}: ${TOOLS[tool].name} added - Save as new revision to keep it`);
+};
+$('rv-lq-show').onchange = () => view.draw();
+view.overlays.unshift((c, v) => { if (quality && $('rv-lq-show').checked) lqDraw(v, quality); });

@@ -44,6 +44,7 @@ from std_srvs.srv import Empty, Trigger
 from tf2_ros import Buffer, TransformListener
 
 from amr_interfaces.msg import DriveStatus, Event, LocalizationState, WheelStates
+from amr_localization import loc_quality as lq
 from amr_localization import loss_report as lr
 from amr_localization import map_changes as mc
 from amr_localization import readiness as rd
@@ -62,6 +63,9 @@ RELIABLE_1 = QoSProfile(
 )
 
 CORRECTION_REPORT_GAP_S = 30.0  # at most one LOC_CORRECTED report per this many seconds
+# losses of a READY position that say something about the place (loc_quality "lost"): not a
+# sensor going quiet (LOC_STREAM_STALE), which is hardware wherever it happens
+QUALITY_LOSSES = frozenset({"LOC_JUMP", "LOC_SCAN_MISMATCH", "LOC_COV_GREW", "LOC_LOST"})
 
 
 class LocalizationMonitor(Node):
@@ -92,6 +96,12 @@ class LocalizationMonitor(Node):
         # the active revision's dynamic.yaml (navigation_layer passes it; "" = none): beams into
         # dynamic areas are left out of the scan comparison (dynamic-mapping plan §1.2)
         self.declare_parameter("dynamic_yaml", "")
+        # tolerance zones (Edit areas, 2026-12-07): the revision's tolerance.yaml mask; inside it
+        # a correction is verified with the zone_* limits (readiness.Limits)
+        self.declare_parameter("tolerance_yaml", "")
+        self.declare_parameter("zone_fit_min", 0.45)
+        self.declare_parameter("zone_verified_max_m", 0.40)
+        self.declare_parameter("zone_angle_deg", 8.0)
         # safety stop (auto-resume plan): wheel feedback is excused while a /drives/status no
         # older than this says both drives have their torque off
         self.declare_parameter("drives_age_limit_s", 0.5)
@@ -120,6 +130,9 @@ class LocalizationMonitor(Node):
                 match_hold_s=p("match_hold_s").value,
                 jump_dist_m=p("jump_dist_m").value,
                 jump_angle_rad=math.radians(p("jump_angle_deg").value),
+                zone_fit_min=float(p("zone_fit_min").value),
+                zone_verified_max_m=float(p("zone_verified_max_m").value),
+                zone_angle_rad=math.radians(float(p("zone_angle_deg").value)),
                 settle_s=p("settle_s").value,
                 initial_grace_s=p("initial_grace_s").value,
                 match_age_max_s=p("match_age_max_s").value,
@@ -145,6 +158,9 @@ class LocalizationMonitor(Node):
         sd = os.path.expanduser(str(p("state_dir").value))
         self._changes_path = mc.path_for(sd, mid, mrev) if mid and mrev > 0 else ""
         self._changes_min_match = float(p("changes_min_match").value)
+        # localisation quality along the driven stretches (loc_quality, 2026-12-07)
+        self._quality: lq.QualityMap | None = None
+        self._quality_path = lq.path_for(sd, mid, mrev) if mid and mrev > 0 else ""
         self._own_initialpose = 0  # /initialpose messages we published and have not seen back
         self._pose_now: tuple[float, float, float] | None = None
         # AMCL's own map->odom when pose_smoother_node broadcasts a smoothed one (None: TF's)
@@ -172,6 +188,14 @@ class LocalizationMonitor(Node):
                 self._dynamic_grid = gridio.read(path)
             except (gridio.GridError, OSError) as e:
                 self.get_logger().error(f"dynamic mask {path} unreadable, not used: {e}")
+        self._tolerance_grid: gridio.Grid | None = None
+        self._tolerance: np.ndarray | None = None  # aligned with self._grid, else None
+        path = str(p("tolerance_yaml").value or "")
+        if path:
+            try:
+                self._tolerance_grid = gridio.read(path)
+            except (gridio.GridError, OSError) as e:
+                self.get_logger().error(f"tolerance zones {path} unreadable, not used: {e}")
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -237,6 +261,21 @@ class LocalizationMonitor(Node):
                 self.get_logger().error(f"dynamic mask not aligned with /map ({problem}): not used")
             else:
                 self._dynamic = self._dynamic_grid.data >= 65
+        self._tolerance = None
+        self.rd.in_zone = None
+        if self._tolerance_grid is not None:
+            problem = gridio.mask_misalignment(grid, self._tolerance_grid)
+            if problem:
+                self.get_logger().error(f"tolerance zones not aligned with /map ({problem}): not used")
+            else:
+                self._tolerance = self._tolerance_grid.data >= 65
+                if self._tolerance.any():
+                    self.rd.in_zone = self._in_zone
+                    self.get_logger().info(
+                        f"tolerance zones: {int(self._tolerance.sum())} cells (corrections verified with "
+                        f"{100 * self.rd.limits.zone_fit_min:.0f} % fit, up to "
+                        f"{self.rd.limits.zone_verified_max_m:.2f} m there)"
+                    )
         if self._map_key is not None and key != self._map_key:
             # Pose, covariance and scan evidence were all about the previous map.
             self._reloc.cancel("map changed")
@@ -249,6 +288,21 @@ class LocalizationMonitor(Node):
             if self._changes is None or not self._changes.same_geometry(*geo):
                 old = mc.load(self._changes_path) if os.path.isfile(self._changes_path) else None
                 self._changes = old if old is not None and old.same_geometry(*geo) else mc.ChangeMap(*geo)
+        if self._quality_path:
+            geo = (grid.width, grid.height, m.resolution, m.origin_x, m.origin_y)
+            if self._quality is None or not self._quality.same_geometry(*geo):
+                old = lq.load(self._quality_path) if os.path.isfile(self._quality_path) else None
+                self._quality = old if old is not None and old.same_geometry(*geo) else lq.QualityMap(*geo)
+
+    def _in_zone(self, x: float, y: float) -> bool:
+        """The map point lies in a tolerance zone (readiness.in_zone)."""
+        g, mask = self._grid, self._tolerance
+        if g is None or mask is None:
+            return False
+        m = g.meta
+        c = math.floor((x - m.origin_x) / m.resolution)
+        r = math.floor((y - m.origin_y) / m.resolution)
+        return 0 <= r < mask.shape[0] and 0 <= c < mask.shape[1] and bool(mask[r, c])
 
     def _on_scan(self, _msg: LaserScan) -> None:
         self._touch("scan")
@@ -288,6 +342,8 @@ class LocalizationMonitor(Node):
             self._rec.scan["cls"] = detail["cls"]
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         self.rd.on_scan_match(t, match_frac, long_frac, stamp)
+        if self._quality is not None and self.rd.state == rd.READY:
+            self._quality.add_scan(self._pose_now, match_frac)
         if (
             self._changes is not None
             and detail
@@ -298,13 +354,17 @@ class LocalizationMonitor(Node):
             self._changes.add((lx, ly, yaw), d["x"], d["y"], d["cls"], d["ex"], d["ey"], passed=d["passed"])
 
     def _save_changes(self) -> None:
-        if self._changes is None or not self._changes.dirty:
-            return
-        try:
-            self._changes.fade()
-            self._changes.save(self._changes_path)
-        except OSError as e:
-            self.get_logger().warning(f"map changes not saved to {self._changes_path}: {e}")
+        for what, layer, path in (
+            ("map changes", self._changes, self._changes_path),
+            ("localisation quality", self._quality, self._quality_path),
+        ):
+            if layer is None or not layer.dirty:
+                continue
+            try:
+                layer.fade()
+                layer.save(path)
+            except OSError as e:
+                self.get_logger().warning(f"{what} not saved to {path}: {e}")
 
     def _request_nomotion(self, t: float) -> None:
         if self._nomotion_period <= 0.0 or not self.rd.wants_nomotion_update():
@@ -382,8 +442,18 @@ class LocalizationMonitor(Node):
         self._reloc_tick(t, pose)
         if self.rd.accepted_count != self._accepted_seen:
             self._accepted_seen = self.rd.accepted_count
+            if self._quality is not None:
+                self._quality.add_event(pose or self._pose_now, "corrected")
             self._correction_report(t)
         if self.rd.state != self._last_state or self.rd.reason != self._last_reason:
+            if (
+                self.rd.state != self._last_state
+                and self.rd.state == rd.LOST
+                and self._last_state == rd.READY
+                and self.rd.code in QUALITY_LOSSES
+                and self._quality is not None
+            ):
+                self._quality.add_event(pose or self._pose_now, "lost")
             if self.rd.state != self._last_state:
                 self.get_logger().info(f"{rd.NAMES[self.rd.state]}: {self.rd.reason}")
                 self._event(self._loss_report(t) if self.rd.state == rd.LOST else "")
@@ -414,6 +484,8 @@ class LocalizationMonitor(Node):
         try:
             deg = math.degrees(j.angle_rad)
             why = f"localisation corrected by {j.dist_m:.2f} m / {deg:.1f} deg, scan fits"
+            if j.zone:
+                why += f" (tolerance zone: {100 * self.rd.limits.zone_fit_min:.0f} % fit needed)"
             rep = lr.build(self._rec, t, "LOC_CORRECTED", why, j, self.rd.limits)
             name = lr.write(self._state_dir, rep)
             self.get_logger().warning(f"correction report {name}: " + " | ".join(rep["hints"]))

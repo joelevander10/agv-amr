@@ -4,7 +4,7 @@
 {% block body %}
 <section class="editor">
   <aside class="tools">
-    <h2>Map review <small>noise · static · dynamic</small></h2>
+    <h2>Map review <small>noise · static · dynamic · tolerance</small></h2>
     <label class="field">Map <select id="rv-map"></select></label>
     <div id="rv-info" class="tel-grid" style="margin-top:.6rem"></div>
     <p class="note">Saving creates a <b>new revision</b>; this one stays as it is. Routes are saved per revision: load them in Routes on the new revision and save them again.</p>
@@ -17,6 +17,11 @@
     <div class="bar">
       <button id="tool-dynamic" class="tool" title="The scan here may change: trolleys, parked forklifts, pallets. Routes may be validated across it - check it is clear before running.">Dynamic area</button>
       <button id="tool-undynamic" class="tool" title="Remove the dynamic mark from the cells in the rectangle">Clear dynamic</button>
+    </div>
+    <div class="bar">
+      {# localisation tolerance zones (2026-12-07): amr_localization.readiness zone_* #}
+      <button id="tool-tolerance" class="tool" title="Localisation tolerance zone: where the AMR is inside it, a position correction is accepted with a poorer scan fit (45 % on mapped walls, up to 0.40 m / 8°). For a corner that keeps losing its position although the map is right. Everywhere else the check stays strict.">Tolerance zone</button>
+      <button id="tool-untolerance" class="tool" title="Remove the tolerance zone from the cells in the rectangle">Clear tolerance</button>
     </div>
     <div class="bar">
       <button id="tool-unknown" class="tool" title="Safe erase: the cells become unknown, which blocks routes unless they are in a dynamic area">Erase to unknown</button>
@@ -42,6 +47,11 @@
     <label class="check"><input id="rv-chg-show" type="checkbox" checked> Show on the map: <b style="color:var(--stop)">red</b> = on the map but gone, <b style="color:var(--hazard-ink)">yellow</b> = there now but not on the map</label>
     <p id="rv-chg-note" class="note"></p>
     <div id="rv-chg-list" class="list"><div class="none">loading…</div></div>
+    <div class="sep"></div>
+    <h3>Localisation quality <small>along the routes driven</small></h3>
+    <label class="check"><input id="rv-lq-show" type="checkbox" checked> Show on the map: <b style="color:var(--ok)">green</b> = good, <b style="color:var(--hazard-ink)">yellow</b> = weak (a correction here could stop the AMR), <b style="color:var(--stop)">red</b> = bad (poor fit, or the position was lost here)</label>
+    <p id="rv-lq-note" class="note"></p>
+    <div id="rv-lq-list" class="list"><div class="none">loading…</div></div>
     <div class="sep"></div>
     <h3>Re-map area <small>replace boxes with the latest survey</small></h3>
     <p id="rv-remap-note" class="note"></p>
@@ -77,8 +87,8 @@
   <div class="canvas-wrap">
     <canvas id="rv-canvas" width="900" height="600"></canvas>
     <div id="rv-xy" class="xy-readout" hidden></div>
-    <div id="rv-hint" class="hint">Pick a tool, then drag a rectangle with the left button. Right-drag = pan, +/− or wheel = zoom, fit = whole map. Hatched yellow = dynamic areas already in this revision.</div>
+    <div id="rv-hint" class="hint">Pick a tool, then drag a rectangle with the left button. Right-drag = pan, +/− or wheel = zoom, fit = whole map. Hatched yellow = dynamic areas already in this revision, hatched blue = tolerance zones.</div>
   </div>
 </section>
 {% endblock %}
-{% block scripts %}<script src="/static/mapview.js"></script><script src="/static/review.js"></script>{% endblock %}
+{% block scripts %}<script src="/static/mapview.js"></script><script src="/static/locquality.js"></script><script src="/static/review.js"></script>{% endblock %}

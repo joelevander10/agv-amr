@@ -119,7 +119,10 @@ class MapView {
     // every page that shows a saved map; a missing mask never blocks the map itself
     const dyn = data.dynamic_cells > 0 ? await new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = `/api/maps/${mapId}/${rev}/dynamic.png?s=${data.sha256.slice(0, 8)}`; }) : null;
     if (this._loadToken !== token) return false;
-    this.meta = data; this.img = im; this.dyn = dyn ? hatchMask(dyn, INK.preview) : null;
+    // localisation tolerance zones (Edit areas, 2026-12-07): hatched in the accent colour
+    const tol = data.tolerance_cells > 0 ? await new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = `/api/maps/${mapId}/${rev}/tolerance.png?s=${data.sha256.slice(0, 8)}`; }) : null;
+    if (this._loadToken !== token) return false;
+    this.meta = data; this.img = im; this.dyn = dyn ? hatchMask(dyn, INK.preview) : null; this.tol = tol ? hatchMask(tol, INK.accent) : null;
     this.fit(); this._followZoomed = false; this.draw();
     return true;
   }
@@ -133,12 +136,12 @@ class MapView {
     const im = await new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = `/api/live/map.png?snapshot=${meta.snapshot}`; });
     if (!im) return false;  // a newer snapshot appeared; the next poll gets it
     const first = !this.img || !this.meta || this.meta.generation !== meta.generation;
-    this.meta = meta; this.img = im; this.dyn = null; this._liveSnapshot = meta.snapshot;
+    this.meta = meta; this.img = im; this.dyn = null; this.tol = null; this._liveSnapshot = meta.snapshot;
     if (first) this.fit();
     this.draw();
     return true;
   }
-  clearLive() { this.meta = null; this.img = null; this.dyn = null; this._liveSnapshot = null; this.draw(); }
+  clearLive() { this.meta = null; this.img = null; this.dyn = null; this.tol = null; this._liveSnapshot = null; this.draw(); }
   fit() {
     if (!this.img) return;
     this.scale = this._fitScale = Math.min(this.canvas.width / this.img.width, this.canvas.height / this.img.height) * 0.95;
@@ -183,6 +186,7 @@ class MapView {
     const w = this.img.width * this.scale, h = this.img.height * this.scale;
     c.drawImage(this.img, this.ox, this.oy, w, h);
     if (this.dyn) c.drawImage(this.dyn, this.ox, this.oy, w, h);
+    if (this.tol) c.drawImage(this.tol, this.ox, this.oy, w, h);
     // unknown cells (205) are close to the paper tone: a hairline frame keeps the map edge visible
     c.strokeStyle = INK.rule; c.lineWidth = 1; c.strokeRect(Math.round(this.ox) - 0.5, Math.round(this.oy) - 0.5, Math.round(w) + 1, Math.round(h) + 1);
     this.overlays.forEach(fn => fn(c, this));

@@ -131,3 +131,16 @@ def test_despeckle_max_cells_is_checked_and_defaults():
         except edit.EditError:
             continue
         raise AssertionError(f"max_cells {bad!r} accepted")
+
+
+def test_tolerance_zone_ops_mark_and_clear_their_own_mask():
+    g = gridio.Grid(np.zeros((20, 20), dtype=np.int8), gridio.GridMeta(0.1, 0.0, 0.0))
+    ops = edit.normalize_ops(
+        [
+            {"op": "tolerance", "polygon": edit.rectangle(0.0, 0.0, 1.0, 1.0)},
+            {"op": "untolerance", "polygon": edit.rectangle(0.0, 0.0, 0.5, 1.0)},
+        ]
+    )
+    res = edit.apply(g, None, ops)
+    assert res.tolerance_cells == 50 and res.dynamic_cells == 0
+    assert (res.grid.data == g.data).all()  # the map itself is untouched

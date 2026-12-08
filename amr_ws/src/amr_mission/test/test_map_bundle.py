@@ -591,3 +591,51 @@ def test_continue_base_finds_the_pose_graph_of_a_revision_rotated_before_it_was_
     assert math.isclose(theta, math.radians(-7.5))
     assert mb.pose_graph_revision(maps, "line_section", 3) == 1  # the Maps page offers Continue
     assert mb.pose_graph_revision(maps, "line_section", 1) == 1
+
+
+# ---- tolerance zones (2026-12-07): a localisation mask like dynamic.* ------------------------
+
+
+def test_tolerance_zones_are_a_mask_of_their_own_and_come_along(tmp_path):
+    import math  # noqa: PLC0415
+
+    maps = _published(tmp_path)
+    p2, _, res = mb.derive_edit(
+        maps, "line_section", 1, [{"op": "tolerance", "polygon": _rect(-0.5, -0.3, 0.0, 0.0)}], note="c"
+    )
+    assert res.tolerance_cells > 0 and res.dynamic_cells == 0
+    m = mb.verify(p2)
+    assert {"tolerance.pgm", "tolerance.yaml"} <= set(m.files) and "dynamic.yaml" not in m.files
+    assert mb.load_edits(p2)["tolerance_cells"] == res.tolerance_cells
+    tol = mb.load_mask(p2, "tolerance")
+    assert int((tol.data >= 65).sum()) == res.tolerance_cells
+    # a dynamic edit on the child keeps the zone
+    p3, _, res3 = mb.derive_edit(
+        maps, "line_section", 2, [{"op": "dynamic", "polygon": _rect(0.1, 0.1, 0.3, 0.3)}]
+    )
+    assert res3.tolerance_cells == res.tolerance_cells and "tolerance.yaml" in mb.verify(p3).files
+    # a rotation turns it with the map
+    p4, _, _ = mb.derive_rotation(maps, "line_section", 3, math.radians(90))
+    assert int((mb.load_mask(p4, "tolerance").data >= 65).sum()) == res.tolerance_cells
+    # clearing it drops the files
+    p5, _, res5 = mb.derive_edit(
+        maps, "line_section", 3, [{"op": "untolerance", "polygon": _rect(-1.0, -0.5, 0.5, 0.5)}]
+    )
+    assert res5.tolerance_cells == 0 and "tolerance.yaml" not in mb.verify(p5).files
+    with pytest.raises(edit.EditError, match="change nothing"):
+        mb.derive_edit(
+            maps, "line_section", 5, [{"op": "untolerance", "polygon": _rect(-1.0, -0.5, 0.5, 0.5)}]
+        )
+
+
+def test_a_stray_tolerance_mask_is_refused(tmp_path):
+    import shutil  # noqa: PLC0415
+
+    maps = _published(tmp_path)
+    path, _, _ = mb.derive_edit(
+        maps, "line_section", 1, [{"op": "tolerance", "polygon": _rect(-0.5, -0.3, 0.0, 0.0)}]
+    )
+    stage = _staged(tmp_path / "stray")
+    shutil.copy(os.path.join(path, "tolerance.pgm"), os.path.join(stage, "tolerance.pgm"))
+    with pytest.raises(mb.BundleError, match="tolerance.pgm is present but not listed"):
+        mb.verify(stage)

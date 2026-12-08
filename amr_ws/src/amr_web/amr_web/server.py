@@ -35,7 +35,7 @@ from amr_maps import edit as mapedit
 from amr_maps import grid as gridio
 from amr_maps import rotate as maprot
 from amr_localization import loss_report
-from amr_localization import map_changes
+from amr_localization import loc_quality, map_changes
 from amr_mission import map_bundle as mb
 from amr_navigation import footprint as fpmod
 from amr_navigation import store
@@ -156,7 +156,17 @@ def _edits_summary(e: dict | None) -> dict | None:
         "ops": len(ops),
         "counts": {
             k: kinds.count(k)
-            for k in ("dynamic", "undynamic", "free", "unknown", "occupied", "despeckle", "remap")
+            for k in (
+                "dynamic",
+                "undynamic",
+                "free",
+                "unknown",
+                "occupied",
+                "despeckle",
+                "remap",
+                "tolerance",
+                "untolerance",
+            )
             if k in kinds
         },
     }
@@ -197,10 +207,13 @@ def create_app(
             bundle(map_id, rev)  # verified first
             rev_dir = mb.revision_dir(app.config["MAPS_DIR"], map_id, rev)
             dyn = load_dynamic(rev_dir)
+            tol = mb.load_mask(rev_dir, "tolerance")  # localisation tolerance zones (2026-12-07)
             _extras[key] = {
                 "keepout": load_keepout(rev_dir),
                 "dynamic": dyn,
                 "dynamic_cells": int((dyn.data >= 65).sum()) if dyn is not None else 0,
+                "tolerance": tol,
+                "tolerance_cells": int((tol.data >= 65).sum()) if tol is not None else 0,
                 "edits": mb.load_edits(rev_dir),
             }
         return _extras[key]
@@ -451,6 +464,7 @@ def create_app(
                             "continuable": all(n in m.files for n in mb.POSEGRAPH)
                             or mb.pose_graph_revision(maps_dir, map_id, r) is not None,
                             "dynamic_cells": ex["dynamic_cells"],
+                            "tolerance_cells": ex["tolerance_cells"],
                             "edits": _edits_summary(ex["edits"]),
                         }
                     )
@@ -476,6 +490,7 @@ def create_app(
                 "start": m.start,
                 "routes": store.list_routes(app.config["MAPS_DIR"], map_id),
                 "dynamic_cells": ex["dynamic_cells"],
+                "tolerance_cells": ex["tolerance_cells"],
                 "edits": _edits_summary(ex["edits"]),
                 # Re-map area: this revision carries a continued survey's own scans
                 "survey_scan": os.path.isfile(
@@ -587,15 +602,47 @@ def create_app(
     @app.get("/api/maps/<map_id>/<int:rev>/dynamic.png")
     def api_map_dynamic(map_id: str, rev: int):
         """The dynamic-area mask in the map image's geometry: 255 = dynamic, 0 = not."""
+        return _mask_png(map_id, rev, "dynamic", "dynamic areas")
+
+    @app.get("/api/maps/<map_id>/<int:rev>/tolerance.png")
+    def api_map_tolerance(map_id: str, rev: int):
+        """The localisation tolerance zones, like dynamic.png: 255 = in a zone, 0 = not."""
+        return _mask_png(map_id, rev, "tolerance", "tolerance zones")
+
+    def _mask_png(map_id: str, rev: int, name: str, what: str):
         try:
-            dyn = extras(map_id, rev)["dynamic"]
+            mask = extras(map_id, rev)[name]
         except (mb.BundleError, gridio.GridError) as e:
             return _result(False, str(e), 404)
-        if dyn is None:
-            return _result(False, "this revision has no dynamic areas", 404)
-        img = np.where(dyn.data >= 65, 255, 0).astype(np.uint8)
+        if mask is None:
+            return _result(False, f"this revision has no {what}", 404)
+        img = np.where(mask.data >= 65, 255, 0).astype(np.uint8)
         png = encode_gray(np.flipud(img))
         return Response(png, mimetype="image/png", headers={"Cache-Control": "max-age=3600"})
+
+    @app.get("/api/maps/<map_id>/<int:rev>/loc_quality")
+    def api_map_loc_quality(map_id: str, rev: int):
+        """How well the AMR stays localised where it drives on this revision (loc_quality):
+        graded blocks to colour along the routes, and the weak spots with what to do."""
+        try:
+            _m, g = bundle(map_id, rev)
+        except (mb.BundleError, gridio.GridError) as e:
+            return _result(False, str(e), 404)
+        q = loc_quality.load(loc_quality.path_for(app.config["STATE_DIR"], map_id, rev))
+        geo = (g.width, g.height, g.meta.resolution, g.meta.origin_x, g.meta.origin_y)
+        if q is None or not q.same_geometry(*geo):
+            return jsonify({"available": False, "block_m": loc_quality.BLOCK_M, "blocks": [], "spots": []})
+        return jsonify(
+            {
+                "available": True,
+                "samples": q.samples,
+                "updated": time.strftime("%Y-%m-%d %H:%M", time.localtime(q.updated)) if q.updated else "",
+                "block_m": q.resolution * q.k,
+                "fit_check": loc_quality.FIT_CHECK,
+                "blocks": q.blocks(),
+                "spots": q.spots(),
+            }
+        )
 
     @app.post("/api/maps/<map_id>/<int:rev>/rotate")
     def api_map_rotate(map_id: str, rev: int):
@@ -655,6 +702,7 @@ def create_app(
                 "revision": new_rev,
                 "parent_revision": rev,
                 "dynamic_cells": res.dynamic_cells,
+                "tolerance_cells": res.tolerance_cells,
                 "cells": res.cells,
                 "message": f"{map_id} rev{new_rev} saved from rev{rev} ({len(res.cells)} edits)",
             }

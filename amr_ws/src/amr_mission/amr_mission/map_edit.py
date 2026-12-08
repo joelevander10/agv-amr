@@ -10,7 +10,7 @@ for scripted setups (dynamic-mapping plan §"Order of work"). Rectangles are map
 `--ops` takes a JSON list in the amr_maps.edit format (or an edits.json, whose "ops" are
 replayed). Rectangle options are applied after it, in the order given per kind:
 --dynamic-rect, --undynamic-rect, --unknown-rect, --free-rect, --occupied-rect,
---despeckle-rect. Remove the lidar noise of a whole map in one go:
+--despeckle-rect, --tolerance-rect, --untolerance-rect. Remove the lidar noise of a whole map in one go:
 
     ros2 run amr_mission map_edit --map block_c --rev 1 --despeckle-rect -50 -50 50 50
 """
@@ -39,6 +39,8 @@ def build_ops(args: argparse.Namespace) -> list[dict]:
         ("free_rect", lambda p: {"op": "paint", "value": "free", "polygon": p}),
         ("occupied_rect", lambda p: {"op": "paint", "value": "occupied", "polygon": p}),
         ("despeckle_rect", lambda p: {"op": "despeckle", "polygon": p, "max_cells": args.despeckle_cells}),
+        ("tolerance_rect", lambda p: {"op": "tolerance", "polygon": p}),
+        ("untolerance_rect", lambda p: {"op": "untolerance", "polygon": p}),
     ):
         for x0, y0, x1, y1 in getattr(args, flag) or []:
             ops.append(make(edit.rectangle(x0, y0, x1, y1)))
@@ -59,6 +61,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--occupied-rect", help="paint occupied: a static obstacle", **rect)
     ap.add_argument("--despeckle-rect", help="remove noise: small occupied blobs become free", **rect)
     ap.add_argument(
+        "--tolerance-rect", help="mark a localisation tolerance zone (larger corrections accepted)", **rect
+    )
+    ap.add_argument("--untolerance-rect", help="clear a tolerance zone", **rect)
+    ap.add_argument(
         "--despeckle-cells",
         type=int,
         default=edit.DESPECKLE_DEFAULT_CELLS,
@@ -74,7 +80,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"map_edit: refused: {e}", file=sys.stderr)
         return 1
     print(
-        f"{args.map} rev{rev} from rev{args.rev}: {len(res.cells)} edits, {res.dynamic_cells} dynamic cells"
+        f"{args.map} rev{rev} from rev{args.rev}: {len(res.cells)} edits, {res.dynamic_cells} dynamic cells, "
+        f"{res.tolerance_cells} tolerance-zone cells"
     )
     print(path)
     return 0

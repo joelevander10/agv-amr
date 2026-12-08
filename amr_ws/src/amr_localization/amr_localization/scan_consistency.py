@@ -1,7 +1,12 @@
 """Scan-versus-map consistency for the localisation monitor (pure numpy, no ROS).
 
 match: fraction of returned beams whose endpoint lies within `tol` of a mapped
-obstacle. Informational: clutter lowers it, a speckled map raises it.
+obstacle. Informational: clutter lowers it, a speckled map raises it. Beams that end
+in unknown (never-mapped, grey) cells or off the map are left out of it (2026-12-07):
+unknown space proves nothing either way, so a scan looking past the mapped area into
+grey does not count as "not fitting". At most half of the returned beams can be left
+out like that (UNKNOWN_SHARE_MAX): a pose so wrong that most beams land in grey still
+scores low.
 
 long: fraction of beams (among those the map expects to hit a wall within
 range) that measure farther than that wall by more than `tol` AND end in
@@ -19,6 +24,9 @@ from amr_maps.grid import Grid
 from amr_maps.raycast import ScanGeometry, cast
 
 OCCUPIED = 65
+# match_frac: beams ending in unknown / off the map leave the denominator, but never more than
+# this share of the returned beams (a pose that puts most beams in grey must still score low)
+UNKNOWN_SHARE_MAX = 0.5
 # per-beam classes (compare(..., detail={})): no return / on a mapped obstacle / ended in mapped
 # free floor (something that is not on the map) / through a mapped wall into free floor / in a
 # dynamic area / unknown or off the map
@@ -51,6 +59,9 @@ def compare(
     detail: dict | None = None,
 ) -> tuple[float, float]:
     """(match_frac, long_frac) for a scan taken at laser pose (lx, ly, yaw) in the map frame.
+
+    match_frac counts beams ending on known cells only (module doc: unknown and off-map
+    endpoints are left out, up to UNKNOWN_SHARE_MAX of the returned beams).
 
     `dynamic` (bool, the map's shape): beams ending in a dynamic area, or whose expected wall
     lies in one, are left out of both fractions: a trolley that is there, gone or new proves
@@ -95,7 +106,12 @@ def compare(
 
     long = wall_expected & (measured > expected + tol_m) & in_free
     long_frac = float(long.sum()) / max(1, int(wall_expected.sum()))
-    match_frac = float(near_obstacle[valid].mean()) if valid.sum() >= 20 else 0.0
+    # on the map / (beams ending on known cells, at least half of the returned beams): a beam
+    # in grey or off the map is neither a fit nor a misfit
+    n_valid = int(valid.sum())
+    n_known = int((valid & (near_obstacle | in_free)).sum())
+    denom = max(n_known, UNKNOWN_SHARE_MAX * n_valid)
+    match_frac = float(near_obstacle[valid].sum()) / denom if n_valid >= 20 and denom > 0 else 0.0
     if detail is not None:
         # for the loss report (2026-11-09): every beam's endpoint and what it says
         # ends in mapped free floor: an object that is not on the map

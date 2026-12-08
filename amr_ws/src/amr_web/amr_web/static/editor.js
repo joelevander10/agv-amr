@@ -976,8 +976,10 @@ $('ed-map').onchange = async e => {
   const c = ctx();
   route = { route_id: $('ed-route-id').value, start: null, steps: [], repeat_count: 1, limits: DEFAULT_LIMITS() }; history = []; future = []; lastResult = null; savedRef = null;
   savedGeom = { map: -1, routes: [] }; clearMeasure(); refresh();
+  edQuality = null; $('ed-lq-note').hidden = true;
   await view.load(mapId, mapRev);
   if (!stillSameMap(c)) return;
+  if ($('ed-lq').checked) loadEdQuality(c);
   await reloadRouteList(c);
   if (view.tool === 'measure') await loadSavedGeometry();
 };
@@ -1095,3 +1097,21 @@ view.overlays.push((c, v) => {
   mapsIndex = await fillMapSelect($('ed-map'));
   if ($('ed-map').options.length) { $('ed-map').selectedIndex = 0; $('ed-map').onchange({ target: $('ed-map') }); }
 })();
+
+
+// ---- Localisation quality under the routes (2026-12-07, locquality.js) --------------------------
+// Off by default; ticked, the graded 0.5 m blocks of this revision are drawn under everything.
+let edQuality = null;
+async function loadEdQuality(c) {
+  const data = await lqFetch(mapId, mapRev);
+  if (!stillSameMap(c)) return;
+  edQuality = data;
+  const n = $('ed-lq-note'); n.hidden = false;
+  n.textContent = lqSummary(data) + (data && data.spots.length ? ` Weakest: ${lqSpotText(data.spots[0])} - fix it in Maps → Edit areas.` : '');
+  view.draw();
+}
+$('ed-lq').onchange = () => {
+  if ($('ed-lq').checked && mapId) loadEdQuality(ctx());
+  if (!$('ed-lq').checked) { $('ed-lq-note').hidden = true; view.draw(); }
+};
+view.overlays.unshift((c, v) => { if (edQuality && $('ed-lq').checked) lqDraw(v, edQuality); });

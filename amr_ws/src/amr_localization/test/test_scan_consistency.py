@@ -100,3 +100,50 @@ def test_detail_classes_every_beam_for_the_loss_report():
     assert cls[np.argmin(np.abs(GEOM.angles + math.radians(30)))] == sc.ON_MAP  # -30 deg: the wall
     assert 0.05 < detail["unmapped_frac"] < 0.4
     assert len(detail["x"]) == len(ranges) == len(cls)
+
+
+def _half_wall_half_grey():
+    """A wall 5 m ahead on the left half of the view; the right half looks into grey (never
+    mapped) floor that ends somewhere unknown."""
+    g = cage()
+    g.data[:, int((3.0 + 6.0) / RES)] = 0  # no mesh: the wall at 5 m is the only thing ahead
+    g.data[:120, int((0.5 + 6.0) / RES) :] = -1  # y < 0 (right side) beyond 0.5 m ahead: unknown
+    return g
+
+
+def test_beams_ending_in_grey_area_do_not_count_against_the_fit():
+    g = _half_wall_half_grey()
+    near = sc.occupied_near(g, TOL)
+    truth = cage()
+    truth.data[:, int((3.0 + 6.0) / RES)] = 0
+    ranges = cast(truth, 0.0, 0.0, 0.0, GEOM)  # the real wall is there on both sides
+    match, long = sc.compare(g, near, 0.0, 0.0, 0.0, ranges, GEOM, TOL)
+    # the right-hand beams end in grey: neither fit nor misfit, so the fit is the left half's
+    assert match > 0.95
+    assert long == 0.0
+    detail: dict = {}
+    sc.compare(g, near, 0.0, 0.0, 0.0, ranges, GEOM, TOL, None, detail)
+    assert (detail["cls"] == sc.OTHER).sum() > 0.3 * GEOM.beams  # they are still reported as such
+
+
+def test_at_most_half_of_the_beams_are_excused_for_ending_in_grey():
+    g = cage()
+    g.data[:, int((3.0 + 6.0) / RES)] = 0
+    g.data[:, int((0.5 + 6.0) / RES) :] = -1  # everything ahead beyond 0.5 m is unknown
+    g.data[:20, :] = 100  # a mapped wall far to the right edge, seen by a few beams only
+    near = sc.occupied_near(g, TOL)
+    ranges = np.full(GEOM.beams, 4.0)  # every beam returns at 4 m: in grey
+    ranges[:10] = 4.0
+    match, _ = sc.compare(g, near, 0.0, 0.0, 0.0, ranges, GEOM, TOL)
+    # nothing ends on a known cell: the denominator is still half the returned beams, so 0
+    assert match == 0.0
+
+
+def test_unmapped_objects_on_mapped_floor_still_lower_the_fit():
+    g = cage()
+    g.data[:, int((3.0 + 6.0) / RES)] = 0
+    near = sc.occupied_near(g, TOL)
+    ranges = cast(g, 0.0, 0.0, 0.0, GEOM)
+    ranges[: GEOM.beams // 2] = 2.0  # trolleys at 2 m on mapped free floor on half the beams
+    match, _ = sc.compare(g, near, 0.0, 0.0, 0.0, ranges, GEOM, TOL)
+    assert 0.4 < match < 0.6

@@ -207,13 +207,22 @@ def stage_bundle(
 # they must be listed too, or the bundle identity would not cover what is actually used.
 # dynamic.* marks areas whose scan may change (trolleys, parked forklifts); edits.json is the
 # ordered operator edits that made this revision from its parent (dynamic-mapping plan §1.1).
-MASKS = ("keepout", "dynamic")
+# tolerance.* (2026-12-07): localisation tolerance zones (amr_localization.readiness zone_*).
+MASKS = ("keepout", "dynamic", "tolerance")
 EDITS = "edits.json"
 # Re-map area (2026-11-09): a continued survey's OWN scans as a grid on the map's geometry
 # (amr_maps.survey_scan). Derived revisions carry it; a rotation drops it (other frame).
 SURVEY_SCAN = "survey_scan"
 SURVEY_SCAN_FILES = (f"{SURVEY_SCAN}.pgm", f"{SURVEY_SCAN}.yaml")
-CONSUMED_OPTIONAL = ("keepout.yaml", "keepout.pgm", "dynamic.yaml", "dynamic.pgm", EDITS)
+CONSUMED_OPTIONAL = (
+    "keepout.yaml",
+    "keepout.pgm",
+    "dynamic.yaml",
+    "dynamic.pgm",
+    "tolerance.yaml",
+    "tolerance.pgm",
+    EDITS,
+)
 
 
 def _contained(stage: str, name: str) -> str:
@@ -277,14 +286,16 @@ def verify(stage: str) -> Manifest:
     for mask in MASKS:
         if f"{mask}.yaml" in m.files and _image_of(stage, f"{mask}.yaml") not in m.files:
             raise BundleError(f"{mask}.yaml image is not a listed bundle file")
-    if "dynamic.pgm" in m.files and "dynamic.yaml" not in m.files:
-        raise BundleError("dynamic.pgm is listed without dynamic.yaml")
+    for mask in ("dynamic", "tolerance"):
+        if f"{mask}.pgm" in m.files and f"{mask}.yaml" not in m.files:
+            raise BundleError(f"{mask}.pgm is listed without {mask}.yaml")
     grid = _read_grid(os.path.join(stage, "map.yaml"))  # must parse
-    if "dynamic.yaml" in m.files:
-        # every consumer indexes the dynamic mask with the map's cells: it must align
-        problem = gridio.mask_misalignment(grid, _read_grid(os.path.join(stage, "dynamic.yaml")))
-        if problem:
-            raise BundleError(f"dynamic mask not aligned with the map: {problem}")
+    for mask in ("dynamic", "tolerance"):
+        if f"{mask}.yaml" in m.files:
+            # every consumer indexes the mask with the map's cells: it must align
+            problem = gridio.mask_misalignment(grid, _read_grid(os.path.join(stage, f"{mask}.yaml")))
+            if problem:
+                raise BundleError(f"{mask} mask not aligned with the map: {problem}")
     geom = (int(m.width), int(m.height), float(m.resolution), [float(v) for v in m.origin[:2]])
     actual = (grid.width, grid.height, grid.meta.resolution, [grid.meta.origin_x, grid.meta.origin_y])
     if (
@@ -375,21 +386,28 @@ def derive_edit(
     ops = edit.normalize_ops(ops)
     src_dir = revision_dir(maps_dir, map_id, from_revision)
     parent, grid = load(maps_dir, map_id, from_revision)
-    dyn = load_mask(src_dir, "dynamic")
-    res = edit.apply(grid, None if dyn is None else dyn.data >= 65, ops)
-    before = np.zeros(grid.data.shape, dtype=bool) if dyn is None else dyn.data >= 65
-    if np.array_equal(res.grid.data, grid.data) and np.array_equal(res.dynamic, before):
+    none = np.zeros(grid.data.shape, dtype=bool)
+    dyn, tol = load_mask(src_dir, "dynamic"), load_mask(src_dir, "tolerance")
+    before = none if dyn is None else dyn.data >= 65
+    tol_before = none if tol is None else tol.data >= 65
+    res = edit.apply(grid, before, ops, tol_before)
+    if (
+        np.array_equal(res.grid.data, grid.data)
+        and np.array_equal(res.dynamic, before)
+        and np.array_equal(res.tolerance, tol_before)
+    ):
         raise edit.EditError("the edits change nothing on this map (outside it, or already so)")
     with tempfile.TemporaryDirectory(prefix="amr_edit_") as tmp:
         gridio.write(res.grid, os.path.join(tmp, "map"))
         extra = {"map.pgm": os.path.join(tmp, "map.pgm"), "map.yaml": os.path.join(tmp, "map.yaml")}
         drop: tuple[str, ...] = ()
-        if res.dynamic.any():
-            gridio.write(edit.mask_grid(grid, res.dynamic), os.path.join(tmp, "dynamic"))
-            extra["dynamic.pgm"] = os.path.join(tmp, "dynamic.pgm")
-            extra["dynamic.yaml"] = os.path.join(tmp, "dynamic.yaml")
-        else:
-            drop = ("dynamic.pgm", "dynamic.yaml")  # every mark cleared: the child has none
+        for name, mask in (("dynamic", res.dynamic), ("tolerance", res.tolerance)):
+            if mask.any():
+                gridio.write(edit.mask_grid(grid, mask), os.path.join(tmp, name))
+                extra[f"{name}.pgm"] = os.path.join(tmp, f"{name}.pgm")
+                extra[f"{name}.yaml"] = os.path.join(tmp, f"{name}.yaml")
+            else:
+                drop += (f"{name}.pgm", f"{name}.yaml")  # every mark cleared: the child has none
         doc = {
             "parent": {"revision": int(from_revision), "sha256": parent.sha256},
             "created": now_iso(),
@@ -397,6 +415,7 @@ def derive_edit(
             "ops": ops,
             "cells": res.cells,
             "dynamic_cells": res.dynamic_cells,
+            "tolerance_cells": res.tolerance_cells,
         }
         with open(os.path.join(tmp, EDITS), "w") as fh:
             json.dump(doc, fh, indent=1)
