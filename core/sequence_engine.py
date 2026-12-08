@@ -213,16 +213,17 @@ class SequenceEngine:
     async def _approach_timeout_watch(self, name: str, timeout: float):
         """If `name` is still armed `timeout` seconds after its RFID arm-trigger
         (i.e. the marker never arrived), disarm it, log a fault, and resume
-        HIGH so the AGV doesn't sit crawling at APPROACH speed forever."""
+        the default speed (speeds.DEFAULT_SPEED) so the AGV doesn't sit crawling
+        at APPROACH speed forever."""
         await asyncio.sleep(timeout)
         if name in self._armed:
             del self._armed[name]
             self._state.pending_sequence = None
-            self._state.speed_mode       = "HIGH"
+            self._state.speed_mode       = config.DEFAULT_SPEED_MODE
             logger.error("[SEQ] '%s' approach timed out after %.0fs — no marker, "
-                         "resuming HIGH", name, timeout)
+                         "resuming %s", name, timeout, config.DEFAULT_SPEED_MODE)
             self._record_event(name, "timeout",
-                               f"approach timed out after {timeout:.0f}s — no marker, resumed HIGH")
+                               f"approach timed out after {timeout:.0f}s — no marker, resumed {config.DEFAULT_SPEED_MODE}")
 
     def cancel_armed(self):
         """Disarm all pending rfid_then_marker sequences.
@@ -354,8 +355,8 @@ class SequenceEngine:
         except SequenceTimeout as exc:
             logger.warning("[SEQ] '%s' timed out (%s) — resuming", name, exc)
             self._state.sequence_stop = False
-            self._state.speed_mode    = "HIGH"
-            self._record_event(name, "timeout", f"timed out ({exc}) — resumed HIGH")
+            self._state.speed_mode    = config.DEFAULT_SPEED_MODE
+            self._record_event(name, "timeout", f"timed out ({exc}) — resumed {config.DEFAULT_SPEED_MODE}")
 
         except SequencePositionFault as exc:
             # Same as a PLC fault: hold the AGV stopped, the PLC is NOT asked

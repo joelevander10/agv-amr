@@ -128,6 +128,10 @@ def _build_state_snapshot():
         "lidar_zone":           s.lidar_zone,
         "lidar_ignored":        s.lidar_ignored,
         "lidar_area":           list(s.lidar_area),
+        "lidar_stop":           dict(s.lidar_stop) if s.lidar_stop else None,
+        "lidar_resume_delay_s": config.LIDAR_RESUME_DELAY_S,
+        "lidar_outer_percent":  config.LIDAR_OUTER_PERCENT,
+        "lidar_middle_percent": config.LIDAR_MIDDLE_PERCENT,
     }
 
     # ── What the AGV is writing to the PLC right now ──────────────────────────

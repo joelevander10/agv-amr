@@ -175,6 +175,13 @@ ACCEL_RATE_MAX               = _params["speeds"].get("ACCEL_RATE_MAX", ACCEL_RAT
 HOMEPOST_START_SPEED         = str(_params["speeds"].get("HOMEPOST_START_SPEED", "HIGH")).upper()
 if HOMEPOST_START_SPEED not in ("APPROACH", "SLOW", "MEDIUM", "HIGH", "MAX"):
     HOMEPOST_START_SPEED = "HIGH"
+# Default speed mode: what the AGV drives at in AUTO until a tag or marker sets
+# another speed - after boot, after RESET / EMERGENCY / a mode change, and after
+# a station or approach timeout. The trip from the HOMEPOST still starts at
+# HOMEPOST_START_SPEED. Missing -> "SLOW".
+DEFAULT_SPEED_MODE           = str(_params["speeds"].get("DEFAULT_SPEED", "SLOW")).upper()
+if DEFAULT_SPEED_MODE not in ("APPROACH", "SLOW", "MEDIUM", "HIGH", "MAX"):
+    DEFAULT_SPEED_MODE = "SLOW"
 
 
 def accel_rate(speed_mode):

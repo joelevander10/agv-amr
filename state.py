@@ -149,6 +149,9 @@ class AMRState:
         self.lidar_zone    = None
         self.lidar_ignored = False
         self.lidar_area    = [False, False]
+        # Why the lidar holds the AGV right now, for the web pop-up: None, or
+        # {"reason": "inner" | "fault" | "clear", "since": epoch, "resume_in": s | None}
+        self.lidar_stop    = None
         self.do_setpoints = {}            # {channel_no: bool}
         self.ao_dirty     = asyncio.Event()
         self.do_dirty     = asyncio.Event()

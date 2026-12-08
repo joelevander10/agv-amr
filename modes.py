@@ -198,6 +198,9 @@ async def auto_mode(state, engine=None):
                     ff_filtered   = 0.0
                     lidar_stopped = True
                 lidar_clear_since = None
+                _prev = state.lidar_stop or {}
+                state.lidar_stop = {"reason": zone, "resume_in": None,
+                                    "since": _prev.get("since") if _prev.get("reason") in ("inner", "fault", "clear") else time.time()}
                 await asyncio.sleep(config.DT)
                 continue
             if lidar_stopped:
@@ -206,6 +209,8 @@ async def auto_mode(state, engine=None):
                     lidar_clear_since = _lt
                     logger.info("[AUTO] LIDAR clear — driving on in %.1f s",
                                 config.LIDAR_RESUME_DELAY_S)
+                state.lidar_stop = {**(state.lidar_stop or {}), "reason": "clear",
+                                    "resume_in": round(max(0.0, config.LIDAR_RESUME_DELAY_S - (_lt - lidar_clear_since)), 1)}
                 if _lt - lidar_clear_since < config.LIDAR_RESUME_DELAY_S:
                     await asyncio.sleep(config.DT)
                     continue
@@ -213,6 +218,7 @@ async def auto_mode(state, engine=None):
                 await motion.set_forward(state, 0.0)
                 lidar_stopped     = False
                 lidar_clear_since = None
+                state.lidar_stop  = None
 
             # ── Target speed and PID gain selection ───────────────────────────
             # Speed modes, slowest to fastest: APPROACH, SLOW, MEDIUM, HIGH, MAX.
@@ -708,7 +714,7 @@ async def mode_manager(state, engine=None, manager=None):
         await motion.set_brake(state)
 
     def _reset_sequence_state():
-        state.speed_mode          = "HIGH"
+        state.speed_mode          = config.DEFAULT_SPEED_MODE
         state.sequence_stop       = False
         state.nav_in_corner       = False
         state.track_follow        = "left"
@@ -728,6 +734,7 @@ async def mode_manager(state, engine=None, manager=None):
 
     run_started_at = 0.0        # time of the last START (homepost tag guard)
     state.lidar_area = list(config.LIDAR_DEFAULT_AREA)
+    state.speed_mode = config.DEFAULT_SPEED_MODE   # boot: profile speeds.DEFAULT_SPEED
 
     while True:
         # ── Horn (DO_HORN) and light (DO_LIGHT) ───────────────────────────
@@ -745,6 +752,7 @@ async def mode_manager(state, engine=None, manager=None):
                 state.set_do(_ch, state.lidar_area[_k])
         if state.current_mode != "running":
             state.lidar_zone, state.lidar_ignored = None, False
+            state.lidar_stop = None
 
         if state.latest_di is None:
             await asyncio.sleep(0.01)
