@@ -78,7 +78,7 @@ CABANG_NAMES = {f"point_{i}": str(_cn.get(f"point_{i}") or f"CABANG {i}") for i 
 
 
 def cabang_label(target):
-    """Display name of a fork target ("point_2" -> "C Flank"), "—" for None."""
+    """Display name of a fork target ("point_2" -> "Companion Flange"), "—" for None."""
     if not target:
         return "—"
     return CABANG_NAMES.get(target, str(target).replace("point_", "CABANG "))
