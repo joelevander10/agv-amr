@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AGV — Map / Virtual tags</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #d4d0c8;
+    color: #000;
+    font-family: Consolas, 'Courier New', Courier, monospace;
+    font-size: 20px;
+    padding: 15px;
+    padding-bottom: 101px;
+  }
+
+  .raised {
+    border-top:    2px solid #fff;
+    border-left:   2px solid #fff;
+    border-right:  2px solid #808080;
+    border-bottom: 2px solid #808080;
+  }
+
+  #header {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    background: #000080;
+    color: #fff;
+    padding: 10px 19px;
+    margin-bottom: 15px;
+    font-weight: bold;
+    font-size: 22px;
+    letter-spacing: 2px;
+  }
+  #header .title { flex: 1; }
+  #ts { font-size: 18px; color: #c0c0c0; letter-spacing: 1px; }
+
+  .mode-badge {
+    padding: 2px 28px;
+    font-size: 20px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    border-top:    2px solid #808080;
+    border-left:   2px solid #808080;
+    border-right:  2px solid #fff;
+    border-bottom: 2px solid #fff;
+    background: #c0c0c0; color: #000;
+  }
+  .mode-manual    { background: #0000c0; color: #fff; }
+  .mode-armed     { background: #c0a000; color: #000; }
+  .mode-running   { background: #008000; color: #fff; }
+  .mode-emergency { background: #c00000; color: #fff; }
+
+  .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 15px; }
+
+  .panel { background: #c0c0c0; padding: 0; }
+  .panel-title {
+    background: #000080;
+    color: #fff;
+    font-weight: bold;
+    font-size: 18px;
+    letter-spacing: 2px;
+    padding: 6px 15px;
+    text-transform: uppercase;
+  }
+  .panel-body { padding: 0; }
+
+  .io-row {
+    display: flex;
+    align-items: center;
+    height: 48px;
+    border-bottom: 1px solid #b0b0b0;
+  }
+  .io-row:last-child { border-bottom: none; }
+
+  .io-idx {
+    width: 62px;
+    flex-shrink: 0;
+    font-size: 15px;
+    color: #505050;
+    padding: 0 8px;
+    border-right: 1px solid #a0a0a0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    background: #b8b4ac;
+  }
+  .io-name {
+    flex: 1;
+    padding: 0 15px;
+    font-size: 19px;
+    font-weight: bold;
+    color: #000;
+    letter-spacing: 0.10px;
+  }
+  .io-name.spare { color: #909090; font-weight: normal; font-style: italic; }
+
+  .lamp {
+    width: 31px; height: 31px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    margin-right: 12px;
+    background: #666;
+    border: 2px solid #444;
+    box-shadow: inset 0 1px 2px #00000044;
+  }
+  .lamp.on {
+    background: radial-gradient(circle at 35% 35%, #ffee80, #c8a000);
+    border-color: #806000;
+    box-shadow: 0 0 10px 2px #ffc00066, inset 0 1px 2px #ffffff44;
+  }
+
+  /* ── Nav bar ── */
+  #nav-bar {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    height: 86px;
+    background: #1a1a6e;
+    display: flex;
+    z-index: 200;
+    border-top: 2px solid #4040a0;
+  }
+  .nav-btn {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #a0a0e0;
+    font-family: Consolas, 'Courier New', Courier, monospace;
+    font-size: 26px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    text-decoration: none;
+    text-transform: uppercase;
+    border-right: 2px solid #3030a0;
+  }
+  .nav-btn:last-child { border-right: none; }
+  .nav-btn.active { background: #0000c0; color: #fff; border-top: 2px solid #8080ff; }
+  .nav-btn:hover:not(.active) { background: #0000a0; color: #e0e0ff; }
+  .nav-btn.errors-btn { color: #ff8080; }
+  .nav-btn.errors-btn.active { background: #800000; color: #fff; border-top: 2px solid #ff8080; }
+</style>
+<style>
+  .kv { display: grid; grid-template-columns: 200px 1fr; font-size: 18px; }
+  .kv div { padding: 6px 12px; border-bottom: 1px solid #b0b0b0; }
+  .kv div:nth-child(odd) { background: #b8b4ac; font-weight: bold; }
+  .badge { display: inline-block; padding: 2px 14px; font-weight: bold; }
+  .st-READY { background: #008000; color: #fff; } .st-CHECKING { background: #c0a000; }
+  .st-LOST, .st-NO_LINK { background: #c00000; color: #fff; } .st-NO_MAP, .st-MAPPING { background: #0000c0; color: #fff; }
+  .btns { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px; }
+  button { font-family: inherit; font-size: 19px; font-weight: bold; padding: 10px 18px; background: #c0c0c0;
+    border-top: 2px solid #fff; border-left: 2px solid #fff; border-right: 2px solid #404040; border-bottom: 2px solid #404040; cursor: pointer; }
+  button.sel { background: #000080; color: #fff; }
+  button.warn { color: #a00000; }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; }
+  th { background: #808080; color: #fff; text-align: left; padding: 5px 8px; }
+  td { padding: 5px 8px; border-bottom: 1px solid #b0b0b0; }
+  tr.ready td:first-child { color: #006000; font-weight: bold; }
+  #msg { padding: 8px 12px; font-size: 17px; min-height: 36px; }
+  canvas { background: #f4f4f0; width: 100%; height: 360px; display: block; }
+  .help { font-size: 15px; padding: 8px 12px; color: #303030; line-height: 1.35; }
+</style>
+</head>
+<body>
+
+<div id="header" class="raised">
+  <span class="title">AGV MAP / VIRTUAL TAGS</span>
+  <span id="mode-badge" class="mode-badge">MODE: —</span>
+  <span id="ts">—</span>
+</div>
+
+<div class="columns">
+  <div class="panel raised">
+    <div class="panel-title">MAP POSITION (SIDECAR)</div>
+    <div class="kv" id="loc-kv"></div>
+    <div class="btns">
+      <button onclick="cmd('at_home')" title="The AGV stands at the homepost: put its map position there">AT HOMEPOST</button>
+      <button onclick="cmd('set_home')" title="Save the current map position as the homepost">SET HOMEPOST HERE</button>
+    </div>
+  </div>
+  <div class="panel raised">
+    <div class="panel-title">VIRTUAL TAGS</div>
+    <div class="btns" id="mode-btns">
+      <button data-m="off" onclick="setMode('off')">OFF</button>
+      <button data-m="shadow" onclick="setMode('shadow')">SHADOW</button>
+      <button data-m="backup" onclick="setMode('backup')">BACKUP</button>
+      <button data-m="live" onclick="setMode('live')">LIVE</button>
+      <button id="teach-btn" onclick="toggleTeach()">TEACH: —</button>
+      <button class="warn" onclick="clearAll()">CLEAR ALL</button>
+    </div>
+    <div class="kv" id="tag-kv"></div>
+    <div class="help">SHADOW: RFID decides, the map is only compared. BACKUP: whichever comes first. LIVE: the map decides; a real tag still acts if its twin is not ready or the map is not READY.</div>
+    <div id="msg"></div>
+  </div>
+</div>
+
+<div class="columns">
+  <div class="panel raised">
+    <div class="panel-title">MAP VIEW (TWINS + AGV)</div>
+    <canvas id="cv" width="900" height="360"></canvas>
+  </div>
+  <div class="panel raised">
+    <div class="panel-title">WHEEL ENCODERS</div>
+    <div class="kv" id="wh-kv"></div>
+  </div>
+</div>
+
+<div class="panel raised" style="margin-bottom:15px">
+  <div class="panel-title">TAUGHT TAGS (shadow error = map position at the real read, + = map ahead)</div>
+  <table><thead><tr><th>TAG</th><th>PASSES</th><th>SPREAD</th><th>X / Y / YAW</th><th>LAST</th><th>MEAN</th><th>MAX</th><th></th></tr></thead>
+  <tbody id="tags"></tbody></table>
+</div>
+
+<div class="panel raised">
+  <div class="panel-title">LAST TAG EVENTS</div>
+  <table><thead><tr><th>TIME</th><th>SOURCE</th><th>TAG</th><th>ACTED</th><th>WHY</th><th>MAP ERR</th></tr></thead>
+  <tbody id="events"></tbody></table>
+</div>
+
+<nav id="nav-bar">
+  <a class="nav-btn" href="/">HOME</a>
+  <a class="nav-btn" href="/manual">MANUAL</a>
+  <a class="nav-btn" href="/io">IO</a>
+  <a class="nav-btn" href="/trolley">TROLLEY</a>
+  <a class="nav-btn" href="/params">PARAMS</a>
+  <a class="nav-btn active" href="/loc">LOC</a>
+  <a class="nav-btn errors-btn" href="/errors">ERRORS</a>
+</nav>
+
+<script>
+let last = null;
+const $ = id => document.getElementById(id);
+function kv(id, rows) { $(id).innerHTML = rows.map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join(''); }
+function mm(v) { return v === null || v === undefined ? '—' : (v > 0 ? '+' : '') + v + ' mm'; }
+function post(url, body) {
+  return fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})})
+    .then(r => r.json()).then(d => { $('msg').textContent = d.ok ? 'OK ' + (d.note || d.sent || d.mode || '') : 'REFUSED: ' + d.error; poll(); });
+}
+function setMode(m) { if (m !== 'live' || confirm('LIVE: the map decides every taught tag. Continue?')) post('/api/loc/mode', {mode: m}); }
+function toggleTeach() { post('/api/loc/teach', {enabled: !(last && last.tags && last.tags.teach)}); }
+function cmd(n) { post('/api/loc/command', {name: n}); }
+function clearAll() { if (confirm('Forget ALL taught virtual tags?')) post('/api/loc/clear', {}); }
+function clearTag(t) { if (confirm('Forget tag ' + t + '?')) post('/api/loc/clear', {tag: t}); }
+
+function draw(d) {
+  const cv = $('cv'), g = cv.getContext('2d');
+  g.clearRect(0, 0, cv.width, cv.height);
+  const pts = (d.tags ? d.tags.twins : []).map(t => [t.x, t.y]);
+  const L = d.loc || {};
+  if (L.link) pts.push([L.x, L.y]);
+  if (!pts.length) { g.fillStyle = '#606060'; g.font = '20px Consolas'; g.fillText('no map position yet', 20, 40); return; }
+  let x0 = Math.min(...pts.map(p => p[0])) - 2, x1 = Math.max(...pts.map(p => p[0])) + 2;
+  let y0 = Math.min(...pts.map(p => p[1])) - 2, y1 = Math.max(...pts.map(p => p[1])) + 2;
+  const k = Math.min(cv.width / (x1 - x0), cv.height / (y1 - y0));
+  const X = x => (x - x0) * k, Y = y => cv.height - (y - y0) * k;
+  (d.tags ? d.tags.twins : []).forEach(t => {
+    g.fillStyle = t.ready ? '#008000' : '#c0a000';
+    g.beginPath(); g.arc(X(t.x), Y(t.y), 8, 0, 7); g.fill();
+    g.fillStyle = '#000'; g.font = 'bold 20px Consolas'; g.fillText(t.tag, X(t.x) + 8, Y(t.y) - 6);
+  });
+  if (L.link) {
+    const a = L.yaw, cx = X(L.x), cy = Y(L.y);
+    g.fillStyle = L.state === 'READY' ? '#000080' : '#c00000';
+    g.beginPath(); g.moveTo(cx + 16 * Math.cos(a), cy - 16 * Math.sin(a));
+    g.lineTo(cx + 9 * Math.cos(a + 2.5), cy - 9 * Math.sin(a + 2.5));
+    g.lineTo(cx + 9 * Math.cos(a - 2.5), cy - 9 * Math.sin(a - 2.5)); g.fill();
+  }
+}
+
+function poll() {
+  fetch('/api/loc').then(r => r.json()).then(d => {
+    last = d;
+    const L = d.loc || {}, T = d.tags, W = d.wheels;
+    const st = L.state || 'NO_LINK';
+    kv('loc-kv', [
+      ['STATE', `<span class="badge st-${st}">${st}</span>`],
+      ['MAP', L.map || '—'],
+      ['X / Y', L.link ? `${L.x.toFixed(3)} / ${L.y.toFixed(3)} m` : '—'],
+      ['HEADING', L.link ? (L.yaw * 57.2958).toFixed(1) + '°' : '—'],
+      ['σ X / Y / YAW', L.link ? `${(L.sx*1000).toFixed(0)} / ${(L.sy*1000).toFixed(0)} mm / ${(L.syaw*57.2958).toFixed(1)}°` : '—'],
+      ['AGE', L.age_s !== undefined ? L.age_s + ' s' : '—'],
+      ['DETAIL', L.detail || ''],
+    ]);
+    if (!d.enabled) { $('msg').textContent = 'localization.ENABLED is false in the profile'; }
+    if (T) {
+      document.querySelectorAll('#mode-btns button[data-m]').forEach(b => b.classList.toggle('sel', b.dataset.m === T.mode));
+      $('teach-btn').textContent = 'TEACH: ' + (T.teach ? 'ON' : 'OFF');
+      const ready = T.twins.filter(t => t.ready).length;
+      kv('tag-kv', [['MODE', T.mode.toUpperCase()], ['TWINS READY', `${ready} / ${T.twins.length} (min ${T.min_passes} passes, ≤ ${T.max_spread_mm} mm)`],
+                    ['WORST SHADOW', mm(T.worst_shadow_mm)], ['MAP OF TAGS', (T.map || '—') + (T.map_mismatch ? ' <b style="color:#c00">≠ current map: clear!</b>' : '')],
+                    ['LAST TAG', d.latest_tag || '—']]);
+      $('tags').innerHTML = T.twins.map(t => {
+        const s = t.shadow || {};
+        return `<tr class="${t.ready ? 'ready' : ''}"><td>${t.tag}</td><td>${t.passes}${t.outliers ? ' (+' + t.outliers + ' out)' : ''}</td><td>${t.spread_mm} mm</td>` +
+               `<td>${t.x} / ${t.y} / ${t.yaw_deg}°</td><td>${mm(s.last_mm)}</td><td>${mm(s.mean_mm)}</td><td>${mm(s.max_abs_mm)}</td>` +
+               `<td><button style="font-size:14px;padding:2px 8px" onclick="clearTag('${t.tag}')">X</button></td></tr>`;
+      }).join('');
+      $('events').innerHTML = T.events.slice().reverse().map(e =>
+        `<tr><td>${new Date(e.t * 1000).toLocaleTimeString()}</td><td>${e.source.toUpperCase()}</td><td>${e.tag}</td>` +
+        `<td>${e.act ? 'YES' : 'no'}</td><td>${e.why}</td><td>${mm(e.along_mm)}</td></tr>`).join('');
+    }
+    kv('wh-kv', W ? [['VALID', W.valid ? 'YES' : '<b style="color:#c00">NO</b>'], ['SPEED', W.v_mps + ' m/s'],
+                     ['LEFT', `${W.left_rad} rad, ${W.left_rad_s} rad/s`], ['RIGHT', `${W.right_rad} rad, ${W.right_rad_s} rad/s`],
+                     ['FRAMES L / R', W.frames.join(' / ')], ['SPIKES L / R', W.jumps.join(' / ')]]
+                 : [['STATUS', d.wheel_encoders ? 'no frames yet (CAN reader)' : 'wheel_encoders.ENABLED is false']]);
+    draw(d);
+    const badge = $('mode-badge'), m = d.agv_mode;
+    badge.textContent = 'MODE: ' + (m ? m.toUpperCase() : '—');
+    badge.className = 'mode-badge' + (m ? ' mode-' + m : '');
+    $('ts').textContent = new Date().toLocaleTimeString();
+  }).catch(() => { $('ts').textContent = 'NO CONN'; });
+}
+poll(); setInterval(poll, 500);
+</script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+# AGV KIM2A semi-trackless: the sidecar's vehicle settings (read by the launch files).
+# Values marked MEASURE must be measured on the AGV (see the conversion guide, chapter 6).
+wheel_radius_m: 0.09          # 0.18 m wheels; calibrate with the straight run (WHEEL_SCALE_* in the controller profile)
+track_m: 0.46                 # MEASURE: turn test (gyro vs wheels), chapter 6 step 8
+
+laser:                        # LR-M020 scan centre from the drive-axle centre, metres / degrees
+  x: 0.40                     # MEASURE: forward
+  y: 0.00                     # MEASURE: left
+  z: 0.20                     # MEASURE: up
+  yaw_deg: 0.0                # MEASURE: lidar_yaw test (pole on the centre line)
+  upside_down: false
+  mode: fake                  # fake | udp | tcp | capture  (udp/tcp need the Wonsor protocol: lrm020.parse_frame)
+  host: 192.168.3.2           # TO SET from the Wonsor configuration tool
+  port: 0                     # TO SET: the LR-M020 data port
+  local_port: 0               # udp/capture: local port the lidar sends to (0 = same as port)
+
+imu:
+  x: 0.0                      # on the axle centre-line
+  y: 0.0
+  z: 0.10
+  port: /dev/kim2a_imu        # udev symlink (localization/99-kim2a.rules)
+  baud: 115200
+  gyro_sign: 1.0              # -1 if turning LEFT shows a negative yaw rate
+
+link:                         # must match localization.ODOM_PORT / POSE_PORT in the controller profile
+  controller_host: 127.0.0.1
+  odom_port: 47801
+  pose_port: 47802
+
+health:                       # kim2a_loc/health.py: when the map position counts as READY / LOST
+  good_xy_m: 0.10
+  good_yaw_deg: 5.0
+  lost_xy_m: 0.30
+  lost_yaw_deg: 15.0
+  confirm_n: 5
+  lost_s: 1.0
+  silent_m: 3.0

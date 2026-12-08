@@ -15,9 +15,19 @@ All tags are forwarded to the engine.
 
 All sequence behaviour is still defined in the profile JSON under "sequences".
 To add a new action type, add one method to core/sequence_engine.py.
+
+Semi-trackless (localization.ENABLED)
+-------------------------------------
+Queue items are a tag string from the RFID reader, or ("map", tag) from a
+virtual tag (drivers/loc_udp.py). Both go through LocEngine.on_tag_event(),
+which teaches the virtual twin from real reads and decides, by mode
+(off / shadow / backup / live), whether this event reaches the engine. The
+engine never knows where a tag came from: the profile's sequences are unchanged.
 """
 
 import logging
+import time
+
 import config
 
 logger = logging.getLogger(__name__)
@@ -50,9 +60,22 @@ async def rfid_processor(state, engine):
 
     logger.info("[RFID Processor] Started.")
     while True:
-        tag = await state.rfid_queue.get()
+        item = await state.rfid_queue.get()
+        source, tag = ("map", item[1]) if isinstance(item, tuple) else ("rfid", item)
+
+        eng = state.loc_engine
+        if eng is not None:
+            w = state.wheels
+            now = time.monotonic()
+            v = w.ground_speed(config.WHEEL_DIAMETER / 2.0) if (w is not None and w.valid(now)) else 0.0
+            act, _why = eng.on_tag_event(source, tag, now, v)
+            if not act:
+                continue
+        elif source == "map":
+            continue
+
         state.latest_rfid_tag = tag
-        logger.debug("[RFID] Tag read: %s", tag)
+        logger.debug("[RFID] Tag %s (%s)", tag, source)
 
         # PID auto-tune drives its own test — tags (speed zones, set_track,
         # stops) must not change anything underneath it.

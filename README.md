@@ -1,5 +1,10 @@
 # AGV KIM2A Controller
 
+> **Branch `agv-kim2a-st` — semi-trackless.** This branch adds lidar-map localisation and
+> "virtual tags" to the KIM2A controller (the AGV still steers on the tape). It is off by default;
+> see [docs/SEMI_TRACKLESS.md](docs/SEMI_TRACKLESS.md).
+
+
 Controller software for the **KIM2A magnetic-tape AGVs**: tape following with PID control, RFID and magnetic-marker route
 logic, 12 branch lines (CABANG), trolley stations through a Mitsubishi PLC, lidar safety, a USB keypad and a web HMI.
 

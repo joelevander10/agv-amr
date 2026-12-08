@@ -10,3 +10,10 @@ analysis_plot/
 .DS_Store
 # Saved live tuning (PARAMS page / auto-tune APPLY) — per AGV, not in git
 data/
+
+# Semi-trackless map sidecar
+localization/ros2_ws/build/
+localization/ros2_ws/install/
+localization/ros2_ws/log/
+localization/maps/*
+!localization/maps/.gitkeep

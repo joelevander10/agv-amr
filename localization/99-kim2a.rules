@@ -1,0 +1,5 @@
+# AGV KIM2A semi-trackless: stable names for the USB devices.
+# Find the ids with:  udevadm info -a -n /dev/ttyUSB0 | grep -E 'idVendor|idProduct|serial' | head
+# then copy to /etc/udev/rules.d/ and run: sudo udevadm control --reload && sudo udevadm trigger
+# WitMotion IMU (CH340 / CP210x adapter - CHECK the ids on your unit):
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="kim2a_imu", MODE="0666"

@@ -373,6 +373,50 @@ KEYPAD_EXCLUDE_CONTAINS = list(_keypad.get("EXCLUDE_NAME_CONTAINS", ["AT Transla
 KEYPAD_GRAB             = bool(_keypad.get("GRAB", True))
 
 
+# ── Semi-trackless: wheel encoders + lidar-map localisation ──────────────────
+# Two CANopen absolute encoders on the drive-wheel shafts share the CANable bus
+# with the MGS1600 (drivers/can_mgs1600.py owns the bus and reads both). They
+# must run at the MGS1600's bit rate (can_sensor.BITRATE, 500 kbit/s).
+# The map itself lives in the ROS 2 sidecar (localization/); the controller
+# sends it wheel odometry and gets the map pose back (core/loc_link.py). RFID
+# sequences then also fire from "virtual tags" (core/virtual_tags.py).
+CAN_BITRATE = int(_params["can_sensor"].get("BITRATE", 500000))
+
+_we = _params.get("wheel_encoders", {})
+WHEEL_ENC_ENABLED        = bool(_we.get("ENABLED", False))
+WHEEL_ENC_LEFT_NODE      = int(_we.get("LEFT_NODE", 2))
+WHEEL_ENC_RIGHT_NODE     = int(_we.get("RIGHT_NODE", 3))
+WHEEL_ENC_TPDO_COB_BASE  = int(_we.get("TPDO_COB_ID_BASE", 0x180))
+WHEEL_ENC_POS_BYTES      = int(_we.get("POSITION_BYTES", 4))
+WHEEL_ENC_COUNTS_PER_REV = float(_we.get("COUNTS_PER_REV", 8192))
+WHEEL_ENC_TOTAL_RANGE    = int(_we.get("TOTAL_RANGE", 2 ** 32))
+WHEEL_ENC_INVERT_LEFT    = bool(_we.get("INVERT_LEFT", False))
+WHEEL_ENC_INVERT_RIGHT   = bool(_we.get("INVERT_RIGHT", True))
+WHEEL_ENC_SCALE_LEFT     = float(_we.get("WHEEL_SCALE_LEFT", 1.0))
+WHEEL_ENC_SCALE_RIGHT    = float(_we.get("WHEEL_SCALE_RIGHT", 1.0))
+WHEEL_ENC_TIMEOUT_S      = float(_we.get("TIMEOUT_S", 0.3))
+
+_loc = _params.get("localization", {})
+LOC_ENABLED            = bool(_loc.get("ENABLED", False))
+LOC_SIDECAR_HOST       = str(_loc.get("SIDECAR_HOST", "127.0.0.1"))
+LOC_ODOM_PORT          = int(_loc.get("ODOM_PORT", 47801))   # controller -> sidecar
+LOC_POSE_PORT          = int(_loc.get("POSE_PORT", 47802))   # sidecar -> controller
+LOC_ODOM_HZ            = float(_loc.get("ODOM_HZ", 50.0))
+LOC_POSE_TIMEOUT_S     = float(_loc.get("POSE_TIMEOUT_S", 0.5))
+LOC_MODE               = str(_loc.get("MODE", "shadow")).lower()   # off | shadow | backup | live
+LOC_TEACH              = bool(_loc.get("TEACH", True))
+LOC_TAG_MIN_PASSES     = int(_loc.get("TAG_MIN_PASSES", 3))
+LOC_TAG_MAX_SPREAD_M   = float(_loc.get("TAG_MAX_SPREAD_M", 0.10))
+LOC_TAG_REJECT_M       = float(_loc.get("TAG_REJECT_M", 0.50))
+LOC_TAG_LATERAL_M      = float(_loc.get("TAG_LATERAL_M", 0.30))
+LOC_TAG_HEADING_DEG    = float(_loc.get("TAG_HEADING_DEG", 30.0))
+LOC_TAG_LEAD_M         = float(_loc.get("TAG_LEAD_M", 0.0))
+LOC_TAG_LATE_M         = float(_loc.get("TAG_LATE_M", 0.5))
+LOC_DEDUPE_S           = float(_loc.get("DEDUPE_S", 3.0))
+LOC_MIN_SPEED_MPS      = float(_loc.get("MIN_SPEED_MPS", 0.03))
+LOC_TAGS_FILE          = str(_loc.get("TAGS_FILE", f"data/virtual_tags_{AGV_ID}.json"))
+
+
 # ── Config validation (fail-fast at boot) ─────────────────────────────────────
 class ConfigError(ValueError):
     """Raised at import time when a profile parameter is out of safe range."""
@@ -456,6 +500,30 @@ def _validate():
         check(0 < CAL_V_MAX <= _MAX_SPEED_MPS,
               f"calibration V_MAX must be in (0, {_MAX_SPEED_MPS}] (got {CAL_V_MAX})")
         check(CAL_DWELL_S > 0, f"calibration DWELL_S must be > 0 (got {CAL_DWELL_S})")
+
+    if WHEEL_ENC_ENABLED:
+        check(WHEEL_ENC_COUNTS_PER_REV > 0, f"wheel_encoders COUNTS_PER_REV must be > 0 (got {WHEEL_ENC_COUNTS_PER_REV})")
+        check(WHEEL_ENC_TOTAL_RANGE > 0, f"wheel_encoders TOTAL_RANGE must be > 0 (got {WHEEL_ENC_TOTAL_RANGE})")
+        check(1 <= WHEEL_ENC_POS_BYTES <= 4, f"wheel_encoders POSITION_BYTES must be 1..4 (got {WHEEL_ENC_POS_BYTES})")
+        check(WHEEL_ENC_LEFT_NODE != WHEEL_ENC_RIGHT_NODE, "wheel_encoders LEFT_NODE and RIGHT_NODE must differ")
+        check(CAN_NODE_ID not in (WHEEL_ENC_LEFT_NODE, WHEEL_ENC_RIGHT_NODE),
+              f"wheel encoder node ids must differ from the MGS1600 node {CAN_NODE_ID}")
+        check(not (ENCODER_ENABLED and ENCODER_NODE_ID in (WHEEL_ENC_LEFT_NODE, WHEEL_ENC_RIGHT_NODE)),
+              "the calibration encoder (encoder.NODE_ID) uses a wheel encoder node id: re-address one of them")
+        for name, v in (("WHEEL_SCALE_LEFT", WHEEL_ENC_SCALE_LEFT), ("WHEEL_SCALE_RIGHT", WHEEL_ENC_SCALE_RIGHT)):
+            check(0.8 <= v <= 1.2, f"wheel_encoders {name} must be within 0.8..1.2 (got {v})")
+
+    if LOC_ENABLED:
+        check(LOC_MODE in ("off", "shadow", "backup", "live"),
+              f"localization MODE must be off, shadow, backup or live (got {LOC_MODE!r})")
+        check(WHEEL_ENC_ENABLED, "localization needs wheel_encoders.ENABLED (the map runs on wheel odometry)")
+        for name, val in (("ODOM_PORT", LOC_ODOM_PORT), ("POSE_PORT", LOC_POSE_PORT)):
+            check(1024 <= val <= 65535, f"localization {name} must be in 1024..65535 (got {val})")
+        check(LOC_ODOM_PORT != LOC_POSE_PORT, "localization ODOM_PORT and POSE_PORT must differ")
+        check(LOC_TAG_MIN_PASSES >= 1, f"localization TAG_MIN_PASSES must be >= 1 (got {LOC_TAG_MIN_PASSES})")
+        check(0 < LOC_TAG_LATERAL_M <= 1.0, f"localization TAG_LATERAL_M must be in (0, 1] (got {LOC_TAG_LATERAL_M})")
+        check(0 < LOC_TAG_HEADING_DEG <= 90, f"localization TAG_HEADING_DEG must be in (0, 90] (got {LOC_TAG_HEADING_DEG})")
+        check(LOC_POSE_TIMEOUT_S > 0 and LOC_ODOM_HZ > 0, "localization POSE_TIMEOUT_S and ODOM_HZ must be > 0")
 
     if LIDAR_ENABLED:
         for name, idx in [("lidar DI_READY", LIDAR_DI_READY), ("lidar DI_OUTER", LIDAR_DI_OUTER),

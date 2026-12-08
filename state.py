@@ -149,6 +149,18 @@ class AMRState:
         self.lidar_zone    = None
         self.lidar_ignored = False
         self.lidar_area    = [False, False]
+        # ── Semi-trackless (drivers/loc_udp.py, core/virtual_tags.py) ─────────
+        # wheels: core.wheel_odom.WheelPair fed by the CAN reader (None = off).
+        # loc: the map sidecar's last pose and state, for the HMI and triggers.
+        # loc_engine: drivers.loc_udp.LocEngine (virtual tags, arbiter, stats).
+        # rfid_queue items are a tag string (the RFID reader) or ("map", tag).
+        self.wheels = None
+        self.loc = {"link": False, "state": "NO_LINK", "x": 0.0, "y": 0.0, "yaw": 0.0,
+                    "sx": 0.0, "sy": 0.0, "syaw": 0.0, "stamp": 0.0, "rx_t": 0.0,
+                    "map": "", "detail": ""}
+        self.loc_commands = []            # "set_home" | "at_home", from the web
+        self.loc_engine = None
+        self.homepost_reached_at = 0.0    # set by modes.py when a run ends at the homepost
         self.do_setpoints = {}            # {channel_no: bool}
         self.ao_dirty     = asyncio.Event()
         self.do_dirty     = asyncio.Event()
@@ -443,4 +455,4 @@ class AMRState:
     @property
     def plc_sequence_complete(self): return self.plc.plc_sequence_complete
     @plc_sequence_complete.setter
-    def plc_sequence_complete(self, v): self.plc.plc_sequence_complete = v
+    def plc_sequence_complete(self, v): self.plc.plc_sequence_complete = v

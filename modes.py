@@ -1019,6 +1019,7 @@ async def mode_manager(state, engine=None, manager=None):
             else:
                 logger.info("[HOME] Homepost reached — braking, AUTO ends, back to ARMED. "
                             "Press START (or G) for the next trip.")
+                state.homepost_reached_at = time.time()   # the map sidecar may re-check here
                 await _cancel_active()
                 await _flush_and_brake()
                 _reset_sequence_state()
@@ -1038,4 +1039,4 @@ async def mode_manager(state, engine=None, manager=None):
             state.current_mode = current_mode
             logger.info("ARMED. Press START to run again.")
 
-        await asyncio.sleep(0.01)
+        await asyncio.sleep(0.01)

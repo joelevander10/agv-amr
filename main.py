@@ -16,6 +16,7 @@ from drivers.can_mgs1600 import CANReader
 from drivers.rfid_tcp    import RFIDReader
 from drivers.slmp_plc    import SLMPDriver
 from drivers.keypad_evdev import keypad_reader
+from drivers.loc_udp     import LocEngine, LocLink
 from safety_watchdog import safety_watchdog
 import modes
 from rfid_processor import rfid_processor
@@ -173,6 +174,9 @@ async def run():
 
     state  = AMRState()
     engine = SequenceEngine(state, config.SEQUENCES)
+    if config.LOC_ENABLED:
+        # Created before the web server starts so the LOC page always has it.
+        state.loc_engine = LocEngine()
 
     logger.info("Loaded profile: %s  (%d sequence(s) defined)",
                 config.AGV_ID, len(config.SEQUENCES))
@@ -192,6 +196,8 @@ async def run():
         ("RFID NAV",    config.NAV_ENABLED),
         ("RFID SEQ",    config.SEQ_ENABLED),
         ("SLMP",        config.SLMP_ENABLED),
+        ("Wheel enc",   config.WHEEL_ENC_ENABLED),
+        ("Map sidecar", config.LOC_ENABLED),
     ]:
         logger.info("%-12s %s", name, "ENABLED" if enabled else "DISABLED")
 
@@ -222,6 +228,10 @@ async def run():
     core_tasks.append(rfid_processor(state, engine))
     core_tasks.append(modes.mode_manager(state, engine, manager))
     core_tasks.append(keypad_reader(state))      # USB keypad on the AGV PC (returns at once if disabled)
+    if config.LOC_ENABLED:
+        # Not watched by safety_watchdog on purpose: a lost map must not stop
+        # the AGV on its tape (drivers/loc_udp.py).
+        core_tasks.append(LocLink().run(state))
 
     # NAV/SEQ/SLMP run under the manager so the HMI can toggle them live.
     # Boots from the profile JSON values (hierarchy already enforced in config);

@@ -1,0 +1,17 @@
+# systemd unit for the map sidecar. Install:
+#   sudo cp localization/kim2a-loc.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now kim2a-loc
+# Edit User, the repo path and MAP below first. The controller runs as before (its own service).
+[Unit]
+Description=AGV KIM2A map sidecar (LR-M020, IMU, AMCL)
+After=network-online.target
+
+[Service]
+User=agv
+Environment=MAP=/home/agv/agv-kim2a-controller/localization/maps/kim2a_route.yaml
+ExecStart=/bin/bash -lc 'source /opt/ros/jazzy/setup.bash && source /home/agv/agv-kim2a-controller/localization/ros2_ws/install/setup.bash && exec ros2 launch kim2a_loc localization.launch.py map:=$MAP'
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -154,6 +154,8 @@
   },
 
   "can_sensor": {
+    "_comment_bitrate": "BITRATE = CAN bit rate of the CANable bus (MGS1600, and the wheel encoders when wheel_encoders.ENABLED). Semi-trackless: set the wheel encoders to this rate too.",
+    "BITRATE": 500000,
     "SENSOR_COB_ID": 390,
     "FLAG_TAPE_DETECT": 2,
     "FLAG_LEFT_MARKER": 4,
@@ -973,5 +975,40 @@
     "NAME_CONTAINS": "XING WEI",
     "EXCLUDE_NAME_CONTAINS": ["AT Translated Set 2"],
     "GRAB": true
+  },
+  "wheel_encoders": {
+    "_comment": "Semi-trackless: one CANopen absolute encoder on each drive-wheel shaft (after the 1:30 gearbox), on the SAME CANable bus as the MGS1600 and at its bit rate (can_sensor.BITRATE). TPDO1 = position 0x6004 (POSITION_BYTES little-endian), COB-ID TPDO_COB_ID_BASE + node, sent on the encoder's event timer (set 10-20 ms). INVERT_* = that encoder counts backwards when the AGV drives forward (check: push forward, both speeds positive on the LOC page). WHEEL_SCALE_* = straight-run calibration per wheel. Node ids 2 and 3: they must differ from the MGS1600 (CAN_NODE_ID 6) and from the old calibration encoder (encoder.NODE_ID 1). Set them on each encoder (LSS or SDO 0x2xxx, see the encoder manual) before fitting.",
+    "ENABLED": false,
+    "LEFT_NODE": 2,
+    "RIGHT_NODE": 3,
+    "TPDO_COB_ID_BASE": 384,
+    "POSITION_BYTES": 4,
+    "COUNTS_PER_REV": 8192,
+    "TOTAL_RANGE": 4294967296,
+    "INVERT_LEFT": false,
+    "INVERT_RIGHT": true,
+    "WHEEL_SCALE_LEFT": 1.0,
+    "WHEEL_SCALE_RIGHT": 1.0,
+    "TIMEOUT_S": 0.3
+  },
+  "localization": {
+    "_comment": "Semi-trackless: the ROS 2 map sidecar (localization/) builds the lidar map and sends the map pose back; RFID sequences then also fire from virtual tags (positions on the map, taught automatically from real reads). The tape still steers. MODE: off = RFID only; shadow = RFID decides, the map is compared and logged (start here); backup = whichever comes first acts; live = the map decides for every taught tag, a real tag acts only if its twin is not ready or the map is not READY. Needs wheel_encoders.ENABLED. A lost map never stops the AGV: virtual tags just do not fire.",
+    "ENABLED": false,
+    "SIDECAR_HOST": "127.0.0.1",
+    "ODOM_PORT": 47801,
+    "POSE_PORT": 47802,
+    "ODOM_HZ": 50,
+    "POSE_TIMEOUT_S": 0.5,
+    "MODE": "shadow",
+    "TEACH": true,
+    "TAG_MIN_PASSES": 3,
+    "TAG_MAX_SPREAD_M": 0.10,
+    "TAG_REJECT_M": 0.50,
+    "TAG_LATERAL_M": 0.30,
+    "TAG_HEADING_DEG": 30,
+    "TAG_LEAD_M": 0.0,
+    "TAG_LATE_M": 0.5,
+    "DEDUPE_S": 3.0,
+    "MIN_SPEED_MPS": 0.03
   }
 }

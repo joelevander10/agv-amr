@@ -128,6 +128,9 @@ def _build_state_snapshot():
         "lidar_zone":           s.lidar_zone,
         "lidar_ignored":        s.lidar_ignored,
         "lidar_area":           list(s.lidar_area),
+        "loc_enabled":          config.LOC_ENABLED,
+        "loc_state":            (s.loc or {}).get("state", "NO_LINK"),
+        "loc_mode":             s.loc_engine.arbiter.mode if s.loc_engine is not None else "off",
     }
 
     # ── What the AGV is writing to the PLC right now ──────────────────────────
@@ -471,6 +474,86 @@ def io_monitor():
 @app.route("/params")
 def params():
     return render_template("params.html")
+
+
+# ── Semi-trackless: map sidecar + virtual tags (drivers/loc_udp.py) ──────────
+@app.route("/loc")
+def loc_page():
+    return render_template("localization.html")
+
+
+@app.route("/api/loc")
+def api_loc():
+    import config
+    if _state is None:
+        return jsonify({"error": "state not initialised"}), 503
+    now_m = time.monotonic()
+    w = _state.wheels
+    wheels = None
+    if w is not None:
+        (l, r), (vl, vr) = w.angles(), w.speeds()
+        wheels = {"valid": w.valid(now_m), "left_rad": round(l, 3), "right_rad": round(r, 3),
+                  "left_rad_s": round(vl, 3), "right_rad_s": round(vr, 3),
+                  "v_mps": round(w.ground_speed(config.WHEEL_DIAMETER / 2.0), 3),
+                  "jumps": [w.left.jumps, w.right.jumps], "frames": [w.left.frames, w.right.frames]}
+    loc = dict(_state.loc or {})
+    if loc.get("rx_t"):
+        loc["age_s"] = round(time.time() - loc["rx_t"], 2)
+    eng = _state.loc_engine
+    return jsonify({
+        "enabled": config.LOC_ENABLED, "wheel_encoders": config.WHEEL_ENC_ENABLED,
+        "loc": loc, "wheels": wheels,
+        "tags": eng.summary(now_m) if eng is not None else None,
+        "agv_mode": _state.current_mode, "latest_tag": _state.latest_rfid_tag,
+    })
+
+
+@app.route("/api/loc/mode", methods=["POST"])
+def api_loc_mode():
+    eng = _state.loc_engine if _state is not None else None
+    if eng is None:
+        return jsonify({"ok": False, "error": "localization is not enabled in the profile"}), 400
+    mode = str((request.get_json(silent=True) or {}).get("mode", "")).lower()
+    if mode == "live" and _state.current_mode == "running":
+        return jsonify({"ok": False, "error": "stop the AGV (not RUNNING) before switching to live"}), 409
+    try:
+        eng.set_mode(mode)
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    return jsonify({"ok": True, "mode": mode, "note": "until restart; set localization.MODE in the profile to keep it"})
+
+
+@app.route("/api/loc/teach", methods=["POST"])
+def api_loc_teach():
+    eng = _state.loc_engine if _state is not None else None
+    if eng is None:
+        return jsonify({"ok": False, "error": "localization is not enabled in the profile"}), 400
+    eng.teach_enabled = bool((request.get_json(silent=True) or {}).get("enabled", True))
+    return jsonify({"ok": True, "teach": eng.teach_enabled})
+
+
+@app.route("/api/loc/command", methods=["POST"])
+def api_loc_command():
+    import config
+    if _state is None or not config.LOC_ENABLED:
+        return jsonify({"ok": False, "error": "localization is not enabled in the profile"}), 400
+    name = str((request.get_json(silent=True) or {}).get("name", ""))
+    if name not in ("set_home", "at_home"):
+        return jsonify({"ok": False, "error": "name must be set_home or at_home"}), 400
+    if _state.current_mode == "running":
+        return jsonify({"ok": False, "error": "stop the AGV first"}), 409
+    _state.loc_commands.append(name)
+    return jsonify({"ok": True, "sent": name})
+
+
+@app.route("/api/loc/clear", methods=["POST"])
+def api_loc_clear():
+    eng = _state.loc_engine if _state is not None else None
+    if eng is None:
+        return jsonify({"ok": False, "error": "localization is not enabled in the profile"}), 400
+    tag = (request.get_json(silent=True) or {}).get("tag") or None
+    n = eng.clear(tag)
+    return jsonify({"ok": True, "cleared": n, "tag": tag})
 
 
 @app.route("/api/io")
@@ -1066,4 +1149,4 @@ def run_server(state, engine=None, manager=None):
     _engine  = engine
     _manager = manager
     logger.info("[Flask] Dashboard at http://%s:5000", config.LOCAL_IP)
-    app.run(host="0.0.0.0", port=5000, debug=False, use_reloader=False)
+    app.run(host="0.0.0.0", port=5000, debug=False, use_reloader=False)
