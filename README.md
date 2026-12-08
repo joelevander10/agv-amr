@@ -45,7 +45,7 @@ One code base runs both AGVs. Each AGV has its own **profile** (`profiles/<AGV_I
 - **Five AUTO speeds:** APPROACH, SLOW, MEDIUM, HIGH and MAX, each with its own gains and acceleration.
 - **Route logic from the profile:** RFID tags and marker patterns trigger sequences (speed, track, stop, PLC request,
   homepost…). No code change is needed to change the route.
-- **12 branch lines (CABANG)** chosen on the HOME page or with F1–F12. Lines are shown by name (SCB, C Flank, …).
+- **12 branch lines (CABANG)** chosen on the HOME page or with F1–F12. Lines are shown by name (SCB, Companion Flange, …).
 - **Trolley stations:** proximity stop, ±15 mm in-position check, PLC sequence request, wait for complete, resume.
 - **Lidar safety (AGV1):** outer field 60 % speed, middle field 30 %, inner field stop, ready check, area select.
 - **Safety:** latched emergency stop, tape-loss stop, driver watchdogs, jog watchdogs, PLC emergency bits.
@@ -254,7 +254,7 @@ after every change**. `AGV_ID` chooses the file (default `agv1_kim`).
 
 ```json
 "cabang_names": {
-  "point_1": "SCB",            "point_2": "C Flank",       "point_3": "Hsg End",
+  "point_1": "SCB",            "point_2": "Companion Flange", "point_3": "Hsg End",
   "point_4": "Shaft Yoke/Spline", "point_5": "Tube Yoke C", "point_6": "Flange Yoke A",
   "point_7": "Tube Yoke A",    "point_8": "Sleeve Yoke B", "point_9": "Sleeve Yoke A",
   "point_10": "Tube Yoke",     "point_11": "Flange Yoke B", "point_12": "Flange Yoke C"
@@ -333,7 +333,7 @@ Do this after installing, and again for the parts you change.
    | Key | Line | Key | Line | Key | Line |
    |---|---|---|---|---|---|
    | F1 | SCB | F5 | Tube Yoke C | F9 | Sleeve Yoke A |
-   | F2 | C Flank | F6 | Flange Yoke A | F10 | Tube Yoke |
+   | F2 | Companion Flange | F6 | Flange Yoke A | F10 | Tube Yoke |
    | F3 | Hsg End | F7 | Tube Yoke A | F11 | Flange Yoke B |
    | F4 | Shaft Yoke/Spline | F8 | Sleeve Yoke B | F12 | Flange Yoke C |
 
@@ -660,7 +660,7 @@ Trigger fields: `type` (`rfid`, `marker`, `rfid_then_marker`), `rfid_tag`, `mark
 
 | Term | Meaning |
 |---|---|
-| CABANG | Branch line of the route (SCB, C Flank, …) |
+| CABANG | Branch line of the route (SCB, Companion Flange, …) |
 | Homepost | Parking point where each AUTO trip ends |
 | Track (left / right) | At a fork the sensor sees two tapes; the AGV follows the chosen one |
 | Marker | Short opposite-pole tape strip beside the guide tape |

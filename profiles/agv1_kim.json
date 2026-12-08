@@ -5,7 +5,7 @@
   "cabang_names": {
     "_comment": "Line name shown for each branch (CABANG) on the HOME page, in the keypad log and the run log. A branch not listed shows as CABANG n.",
     "point_1": "SCB",
-    "point_2": "C Flank",
+    "point_2": "Companion Flange",
     "point_3": "Hsg End",
     "point_4": "Shaft Yoke/Spline",
     "point_5": "Tube Yoke C",
