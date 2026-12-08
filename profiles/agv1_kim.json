@@ -57,9 +57,9 @@
   },
 
   "lidar": {
-    "_comment": "Lidar safety, ONLY while AUTO is driving forward (RUNNING). Wiring: lidar Out1 -> DI12 = lidar on / ready, Out4 -> DI13 = OUTER field, Out3 -> DI14 = MIDDLE field, Out2 -> DI15 = INNER field; lidar In1 <- DO8, In2 <- DO9 = field-set (area) select. NO outputs (NORMALLY_CLOSED false): field DI ON = object. Note NO: a broken field wire reads as clear. DI_READY OFF while driving = lidar fault/off -> stop (also at stations). OUTER -> OUTER_PERCENT of the current speed, MIDDLE -> MIDDLE_PERCENT, slowing at DECEL_RATE. INNER -> brake; drives on RESUME_DELAY_S after it clears. ENABLED false = lidar ignored (also switchable live on PARAMS -> LIDAR SAFETY, until restart).",
+    "_comment": "Lidar safety, ONLY while AUTO is driving forward (RUNNING). Wiring: lidar Out1 -> DI12 = lidar on / ready, Out4 -> DI13 = OUTER field, Out3 -> DI14 = MIDDLE field, Out2 -> DI15 = INNER field; lidar In1 <- DO8, In2 <- DO9 = field-set (area) select. NC outputs (NORMALLY_CLOSED true): field DI ON = clear, OFF = object (fail-safe: a broken field wire stops the AGV). DI_READY OFF while driving = lidar fault/off -> stop (also at stations). OUTER -> OUTER_PERCENT of the current speed, MIDDLE -> MIDDLE_PERCENT, slowing at DECEL_RATE. INNER -> brake; drives on RESUME_DELAY_S after it clears. ENABLED false = lidar ignored (also switchable live on PARAMS -> LIDAR SAFETY, until restart).",
     "ENABLED": true,
-    "NORMALLY_CLOSED": false,
+    "NORMALLY_CLOSED": true,
     "DI_READY": 12,
     "DI_OUTER": 13,
     "DI_MIDDLE": 14,
