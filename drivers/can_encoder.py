@@ -112,6 +112,10 @@ class EncoderReader(SensorDriver):
                 # NMT: Pre-Operational -> Operational (start all nodes), else silent
                 bus.send(can.Message(arbitration_id=0x000, data=[0x01, 0x00],
                                      is_extended_id=False))
+                mon = state.can_monitor
+                if mon is not None:
+                    mon.link_up(time.monotonic(), f"{channel} @ {config.ENCODER_BITRATE // 1000} kbit/s (calibration encoder)")
+                    mon.on_tx(time.monotonic(), 0x000, bytes([0x01, 0x00]), True, "NMT start all (encoder)")
                 await asyncio.sleep(0.1)
                 await loop.run_in_executor(None, self._read_geometry, bus)
 
@@ -123,6 +127,9 @@ class EncoderReader(SensorDriver):
                 state.encoder_last_rx   = time.time()
 
                 async for msg in reader:
+                    if mon is not None:
+                        mon.on_rx(time.monotonic(), msg.arbitration_id, bytes(msg.data),
+                                  bool(getattr(msg, "is_error_frame", False)))
                     if msg.arbitration_id != self._tpdo_cob_id or len(msg.data) < 4:
                         continue
 
@@ -152,6 +159,8 @@ class EncoderReader(SensorDriver):
                 raise
             except Exception as exc:                   # noqa: BLE001
                 logger.error("[Encoder] error (%s) — reconnecting in 2s", exc)
+                if state.can_monitor is not None:
+                    state.can_monitor.link_down(time.monotonic(), f"encoder reader: {exc}")
                 await asyncio.sleep(2)
             finally:
                 state.encoder_connected = False

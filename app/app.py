@@ -477,6 +477,58 @@ def params():
     return render_template("params.html")
 
 
+# ── CAN monitor (core/can_monitor.py) ────────────────────────────────────────
+_CAN_FILE_RE = re.compile(r"^can_[0-9_]+[A-Za-z0-9_]*\.txt$")
+
+
+@app.route("/can")
+def can_page():
+    return render_template("can_monitor.html")
+
+
+@app.route("/api/can")
+def api_can():
+    import config
+    mon = _state.can_monitor if _state is not None else None
+    if mon is None:
+        return jsonify({"enabled": False})
+    now = time.monotonic()
+    folder = config.CAN_MON_FOLDER
+    snaps = []
+    if os.path.isdir(folder):
+        for name in sorted(os.listdir(folder), reverse=True)[:50]:
+            if _CAN_FILE_RE.match(name):
+                p = os.path.join(folder, name)
+                snaps.append({"name": name, "kb": round(os.path.getsize(p) / 1024, 1),
+                              "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(p)))})
+    return jsonify({"enabled": True, **mon.summary(now), "frames": mon.recent_frames(now, 80),
+                    "gap_s": mon.gap_s, "buffer_s": mon.buffer_s, "snapshots": snaps,
+                    "last_snapshot": _state.can_snapshots_last, "agv_mode": _state.current_mode})
+
+
+@app.route("/api/can/snapshot", methods=["POST"])
+def api_can_snapshot():
+    import config
+    from core.can_monitor import save_snapshot
+    mon = _state.can_monitor if _state is not None else None
+    if mon is None:
+        return jsonify({"ok": False, "error": "CAN monitor is off (can_monitor.ENABLED)"}), 400
+    name = save_snapshot(mon, config.CAN_MON_FOLDER, "manual (CAN page)", "", config.CAN_MON_KEEP)
+    _state.can_snapshots_last = name
+    return jsonify({"ok": True, "name": name})
+
+
+@app.route("/api/can/snapshot/<name>")
+def api_can_snapshot_file(name):
+    import config
+    if not _CAN_FILE_RE.match(name):
+        return jsonify({"error": "bad name"}), 400
+    folder = os.path.abspath(config.CAN_MON_FOLDER)
+    if not os.path.isfile(os.path.join(folder, name)):
+        return jsonify({"error": "not found"}), 404
+    return send_from_directory(folder, name, mimetype="text/plain", as_attachment=False)
+
+
 @app.route("/api/io")
 def api_io():
     import config

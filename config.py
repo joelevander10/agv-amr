@@ -380,6 +380,20 @@ KEYPAD_EXCLUDE_CONTAINS = list(_keypad.get("EXCLUDE_NAME_CONTAINS", ["AT Transla
 KEYPAD_GRAB             = bool(_keypad.get("GRAB", True))
 
 
+# ── CAN monitor ("black box", core/can_monitor.py, CAN page) ────────────────
+# Every CAN frame in and out is kept for BUFFER_S seconds with error counters.
+# When the AGV stops (leaves RUNNING, EMERGENCY, SYSTEM ERROR, tape lost /
+# sensor failure while RUNNING, or no frame for GAP_S) the buffer is written to
+# FOLDER POST_S seconds later. KEEP_FILES newest files are kept.
+_canmon = _params.get("can_monitor", {})
+CAN_MON_ENABLED = bool(_canmon.get("ENABLED", True))
+CAN_MON_BUFFER_S = float(_canmon.get("BUFFER_S", 10.0))
+CAN_MON_POST_S = float(_canmon.get("POST_S", 2.0))
+CAN_MON_GAP_S = float(_canmon.get("GAP_S", _params["can_sensor"]["CAN_TIMEOUT"]))
+CAN_MON_KEEP = int(_canmon.get("KEEP_FILES", 50))
+CAN_MON_FOLDER = str(_canmon.get("FOLDER", "logs/can"))
+
+
 # ── Config validation (fail-fast at boot) ─────────────────────────────────────
 class ConfigError(ValueError):
     """Raised at import time when a profile parameter is out of safe range."""

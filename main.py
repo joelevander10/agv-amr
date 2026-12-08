@@ -20,6 +20,8 @@ from safety_watchdog import safety_watchdog
 import modes
 from rfid_processor import rfid_processor
 from app.app import run_server
+from core.can_monitor import CanMonitor
+from drivers.can_watch import can_watch
 
 logger = logging.getLogger(__name__)
 
@@ -173,6 +175,9 @@ async def run():
 
     state  = AMRState()
     engine = SequenceEngine(state, config.SEQUENCES)
+    if config.CAN_MON_ENABLED:
+        state.can_monitor = CanMonitor(buffer_s=config.CAN_MON_BUFFER_S, gap_s=config.CAN_MON_GAP_S,
+                                       mgs_cob=config.SENSOR_COB_ID)
 
     logger.info("Loaded profile: %s  (%d sequence(s) defined)",
                 config.AGV_ID, len(config.SEQUENCES))
@@ -222,6 +227,7 @@ async def run():
     core_tasks.append(rfid_processor(state, engine))
     core_tasks.append(modes.mode_manager(state, engine, manager))
     core_tasks.append(keypad_reader(state))      # USB keypad on the AGV PC (returns at once if disabled)
+    core_tasks.append(can_watch(state))          # CAN snapshot when the AGV stops (returns at once if disabled)
 
     # NAV/SEQ/SLMP run under the manager so the HMI can toggle them live.
     # Boots from the profile JSON values (hierarchy already enforced in config);

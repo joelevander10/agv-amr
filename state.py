@@ -152,6 +152,10 @@ class AMRState:
         # Why the lidar holds the AGV right now, for the web pop-up: None, or
         # {"reason": "inner" | "fault" | "clear", "since": epoch, "resume_in": s | None}
         self.lidar_stop    = None
+        # CAN "black box" (core/can_monitor.CanMonitor, set up in main.py) and
+        # the name of the last snapshot file it saved.
+        self.can_monitor   = None
+        self.can_snapshots_last = None
         self.do_setpoints = {}            # {channel_no: bool}
         self.ao_dirty     = asyncio.Event()
         self.do_dirty     = asyncio.Event()

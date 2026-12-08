@@ -950,6 +950,15 @@
     "TIMEOUT_S": 40.0,
     "SETTLE_S": 0.5
   },
+  "can_monitor": {
+    "_comment": "CAN black box (CAN page): every frame in and out is kept for BUFFER_S seconds with error counters (error frames, send failures, short frames, link losses, gaps longer than GAP_S). When the AGV stops - leaves RUNNING, EMERGENCY, SYSTEM ERROR, tape lost or MGS1600 sensor failure while RUNNING, or no CAN frame for GAP_S - the buffer is written to FOLDER POST_S seconds later (so the file also shows the bus right after the stop). KEEP_FILES newest files are kept.",
+    "ENABLED": true,
+    "BUFFER_S": 10,
+    "POST_S": 2,
+    "GAP_S": 0.5,
+    "KEEP_FILES": 50,
+    "FOLDER": "logs/can"
+  },
   "keypad": {
     "_comment": "Keypad USB (dongle) di PC AGV, mapping sama dengan AGV Kayaba. WASD/panah = gerak (tahan, hanya MANUAL), 1-5 = speed AUTO APPROACH/SLOW/MEDIUM/HIGH/MAX, Q = ganti MANUAL/AUTO, K/L = track kiri/kanan, E = EMERGENCY STOP (lepas dengan RESET), ENTER = RESET, G = START AUTO (hanya dari ARMED, harus ada tape). PLC trolley (tahan, hanya MANUAL, SLMP harus aktif): Z = pusher EXTEND, X = pusher RETRACT, U/I/O = conveyor atas FWD/RVS/CLR ERR, B/N/M = conveyor bawah FWD/RVS/CLR ERR. R (reverse) tidak ada di AGV ini. T = putar 180° kiri, Y = putar 180° kanan. cabang (7/8/9/0) tidak dipakai di keypad, pilih di HMI. NAME_CONTAINS kosong = semua keyboard USB dipakai; isi dengan sebagian nama keypad (lihat: python3 debugging/list_keypads.py) supaya hanya keypad itu yang dipakai. GRAB true = tombol tidak masuk ke desktop/terminal PC AGV.",
     "ENABLED": true,

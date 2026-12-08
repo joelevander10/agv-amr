@@ -105,7 +105,7 @@ core/sequence_engine.py route logic: triggers, conditions, actions
 core/track_select.py    left / right track selection at forks
 drivers/                CAN MGS1600, CAN encoder, Modbus DI/DO/AO, RFID TCP, SLMP PLC, keypad (evdev)
 app/app.py              Flask web HMI and API (port 5000)
-app/templates/          HOME, MANUAL, IO, TROLLEY, PARAMS, ERRORS pages
+app/templates/          HOME, MANUAL, IO, CAN, TROLLEY, PARAMS, ERRORS pages
 profiles/               agv1_kim.json, agv2_kim.json — all settings and the route
 debugging/              stand-alone test tools (section 13)
 docs/                   manuals (PDF) and README images
@@ -414,6 +414,17 @@ Hold-to-drive buttons (400 ms watchdog), ROTATE 180°, tape status, **WEB BUTTON
 
 Every DI / DO live with its name.
 
+### CAN
+
+![CAN page](docs/images/hmi_can.png)
+
+The CAN "black box" (`core/can_monitor.py`). Every frame **in (RX) and out (TX)** on the CANable bus, live; per id the
+frame count, rate, age and longest gap; error counters (CAN error frames, send failures, short MGS1600 frames, link
+losses, gaps longer than `can_monitor.GAP_S`). When the AGV **stops** — leaves RUNNING, EMERGENCY, SYSTEM ERROR, tape
+lost or MGS1600 sensor failure while RUNNING, or the bus goes silent — the last `BUFFER_S` (10 s) of frames is saved to
+`logs/can/` `POST_S` (2 s) later, so you can see whether CAN was healthy when it stopped. Open the files from the
+SNAPSHOTS list, or press **SAVE SNAPSHOT NOW**. Settings: profile block `can_monitor`.
+
 ### TROLLEY
 
 ![TROLLEY page](docs/images/hmi_trolley.png)
@@ -654,6 +665,7 @@ Trigger fields: `type` (`rfid`, `marker`, `rfid_then_marker`), `rfid_tag`, `mark
 | `/api/autotune`, `/api/calibration` | Auto-tune, wheel calibration |
 | `/api/trolley/state`, `/api/trolley/write` | PLC trolley bits |
 | `GET /api/io`, `/api/errors`, `/api/runlogs` | I/O, error log, run logs |
+| `GET /api/can`, `POST /api/can/snapshot`, `GET /api/can/snapshot/<file>` | CAN monitor, save a snapshot, read one |
 | `POST /api/restart` | Restart the controller service |
 
 ### Glossary

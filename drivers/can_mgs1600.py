@@ -45,15 +45,29 @@ class CANReader(SensorDriver):
                 reader = can.AsyncBufferedReader()
 
                 notifier = can.Notifier(bus, [reader])
-                bus.send(can.Message(
-                    arbitration_id=0x000,
-                    data=[0x01, config.CAN_NODE_ID],
-                    is_extended_id=False))
+                mon = state.can_monitor
+                if mon is not None:
+                    mon.link_up(time.monotonic(), f"{channel} @ {500_000 // 1000} kbit/s (MGS1600)")
+                nmt = can.Message(arbitration_id=0x000, data=[0x01, config.CAN_NODE_ID], is_extended_id=False)
+                try:
+                    bus.send(nmt)
+                    if mon is not None:
+                        mon.on_tx(time.monotonic(), 0x000, bytes(nmt.data), True, "NMT start MGS1600")
+                except Exception as e:
+                    if mon is not None:
+                        mon.on_tx(time.monotonic(), 0x000, bytes(nmt.data), False, f"NMT start MGS1600: {e}")
+                    raise
 
                 logger.info("CAN connected on %s", channel)
                 state.can_last_rx = time.time()
 
                 async for msg in reader:
+                    if mon is not None:
+                        _t = time.monotonic()
+                        mon.on_rx(_t, msg.arbitration_id, bytes(msg.data), bool(getattr(msg, "is_error_frame", False)))
+                        if msg.arbitration_id == config.SENSOR_COB_ID and len(msg.data) < 5:
+                            mon.bad_frame(_t, msg.arbitration_id, bytes(msg.data),
+                                          f"MGS1600 frame too short ({len(msg.data)} bytes)")
                     if (msg.arbitration_id == config.SENSOR_COB_ID
                             and len(msg.data) >= 5):
                         left, right = struct.unpack_from("<hh", msg.data, 0)
@@ -73,6 +87,8 @@ class CANReader(SensorDriver):
 
             except Exception as e:
                 logger.warning("CAN error or disconnect: %s, retrying in 2s...", e)
+                if state.can_monitor is not None:
+                    state.can_monitor.link_down(time.monotonic(), f"MGS1600 reader: {e}")
 
             finally:
                 if notifier is not None:
