@@ -22,7 +22,6 @@ import logging
 import time
 
 import config
-from core.branch_counter import BranchCounter
 
 logger = logging.getLogger(__name__)
 
@@ -52,19 +51,6 @@ class SequenceEngine:
         """
         self._state     = state
         self._sequences = sequence_defs
-
-        # Fork sequences (rfid + requires_target + set_track right): tag ->
-        # CABANG and CABANG -> sequence, for the marker-pair branch counter.
-        fork_tags, self._fork_seq = {}, {}
-        for _s in sequence_defs:
-            _t = _s.get("trigger", {})
-            if (_t.get("type") == "rfid" and _t.get("requires_target")
-                    and any(a.get("type") == "set_track" and str(a.get("side")).lower() == "right"
-                            for a in _s.get("actions", []))):
-                fork_tags[_t["rfid_tag"]] = _t["requires_target"]
-                self._fork_seq[_t["requires_target"]] = _s
-        self.branch = BranchCounter(config.BRANCH_MARKER_COUNT_FOR, fork_tags,
-                                    config.BRANCH_MARKER_ENABLED and bool(self._fork_seq))
 
         # name → epoch at which the cooldown expires (0.0 = never triggered yet)
         self._cooldowns: dict = {}
@@ -142,19 +128,11 @@ class SequenceEngine:
     async def on_rfid_tag(self, tag_hex: str):
         """Called by rfid_processor whenever a tag is read."""
         now = time.time()
-        target = getattr(self._state, "selected_fork_target", None)
-        _before = self.branch.status()
-        self.branch.on_tag(tag_hex, target)
-        self._publish_branch(_before)
         for seq in self._sequences:
             trig = seq["trigger"]
 
             if trig["type"] == "rfid" and trig["rfid_tag"] == tag_hex:
                 if not self._category_enabled(seq):
-                    continue
-                if (self.branch.by == "marker" and self.branch.taken
-                        and seq is self._fork_seq.get(self.branch.taken)):
-                    logger.debug("[SEQ] '%s' skipped — branch already taken by the marker count", seq["name"])
                     continue
                 if not self._check_preconditions(seq, now):
                     continue
@@ -224,44 +202,6 @@ class SequenceEngine:
                 self._active_task = asyncio.create_task(self._run_sequence(seq))
                 fired = True
         return fired
-
-    # ── Marker-pair branch counter (core/branch_counter.py) ──────────────────
-
-    def _publish_branch(self, before=None):
-        st = self.branch.status()
-        self._state.branch_status = st
-        if before is not None and before != st and self.branch.enabled:
-            logger.info("[BRANCH] count %d%s%s", st["count"], "" if st["valid"] else " (not trusted yet)",
-                        f" — branch {st['taken']} taken by {st['by']}" if st["taken"] else "")
-
-    def reset_branch(self, valid: bool):
-        """New AUTO run. valid = started on the homepost marker pair."""
-        self.branch.reset(valid)
-        self._publish_branch()
-        if self.branch.enabled:
-            logger.info("[BRANCH] marker count reset — %s", "counting from the homepost" if valid
-                        else "START not on the homepost pair: waiting for a fork tag")
-
-    async def on_marker_pair(self):
-        """auto_mode: a NEW left + right strip. Takes the picked branch when
-        the count says its fork is next (fork tag missed / not read yet)."""
-        if self._state.current_mode != "running":
-            return None
-        target = getattr(self._state, "selected_fork_target", None)
-        _before = self.branch.status()
-        take = self.branch.on_pair(target)
-        self._publish_branch(_before)
-        if not take:
-            return None
-        seq = self._fork_seq.get(take)
-        if seq is None:
-            return None
-        if time.time() < self._cooldowns.get(seq["name"], 0.0):
-            return take                               # the tag just did it
-        logger.warning("[BRANCH] marker pair #%d = fork of %s — taking the branch (%s)",
-                       self.branch.count, config.cabang_label(take), seq["name"])
-        self._active_task = asyncio.create_task(self._run_sequence(seq))
-        return take
 
     async def cancel_active(self):
         """Cancel the currently running sequence task, if any.

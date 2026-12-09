@@ -17,24 +17,6 @@
     "point_11": "Flange Yoke B",
     "point_12": "Flange Yoke C"
   },
-  "branch_markers": {
-    "_comment": "Backup for a missed fork RFID tag: the AGV counts the LEFT + RIGHT marker pairs from the homepost (the first pair, HIGH -> MEDIUM, is 1). When the count reaches COUNT_FOR of the CABANG picked, it takes that branch exactly like the fork tag (SLOW, right track, DO8 ON). Every fork tag read (00AA-00B5, picked or not) sets the count to that fork's number, so a missed marker is corrected at the next fork tag. Only trusted when AUTO started ON the homepost marker pair (or tag 0000 was read); after a START in the middle of the route it waits for a fork tag. After the branch is taken (by tag or marker) nothing more until the next START. Change a number here if the pairs on the floor differ. ENABLED false = fork tags only.",
-    "ENABLED": true,
-    "COUNT_FOR": {
-      "point_1": 2,
-      "point_2": 3,
-      "point_3": 4,
-      "point_4": 5,
-      "point_5": 6,
-      "point_6": 7,
-      "point_7": 8,
-      "point_8": 9,
-      "point_9": 10,
-      "point_10": 11,
-      "point_11": 12,
-      "point_12": 13
-    }
-  },
 
   "networking": {
     "LOCAL_IP": "192.168.2.100",

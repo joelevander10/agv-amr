@@ -347,8 +347,6 @@ async def auto_mode(state, engine=None):
                 _l0, _r0 = bool(sensor["left_marker"]), bool(sensor["right_marker"])
                 if start_pair is None:
                     start_pair, start_pair_last = _l0 and _r0, time.monotonic()
-                    if engine is not None:
-                        engine.reset_branch(start_pair)      # marker-pair branch count
                     if start_pair:
                         logger.info("[HOME] START on the marker pair — markers ignored "
                                     "until the AGV has left it (speed %s)", state.speed_mode)
@@ -375,8 +373,7 @@ async def auto_mode(state, engine=None):
                     if _pat is not None:
                         _now = time.monotonic()
                         _h = marker_hold.get(_pat)
-                        _new_strip = _h is None or _now - _h[1] > MARKER_GAP_S
-                        if _new_strip:
+                        if _h is None or _now - _h[1] > MARKER_GAP_S:
                             _h = [_now, _now, False]     # new strip: [first seen, last seen, used]
                         _h[1] = _now
                         marker_hold[_pat] = _h
@@ -387,10 +384,6 @@ async def auto_mode(state, engine=None):
                         if not _h[2]:
                             if await engine.on_marker(_pat, held_s=_now - _h[0]):
                                 _h[2] = True
-                        # Branch by counting pairs (after on_marker, so the fork's
-                        # SLOW wins over this pair's HIGH -> MEDIUM).
-                        if _pat == "both" and _new_strip:
-                            await engine.on_marker_pair()
 
                 # ── Acceleration / deceleration ramp ──────────────────────────
                 # Real time between sensor frames (~10 Hz), so the rates are true

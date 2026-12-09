@@ -169,8 +169,6 @@ class AMRState:
         # them on AUTO RUNNING / emergency and when the IO page stops polling
         # /api/io for DO_FORCE_TIMEOUT_S (page closed, tablet asleep).
         self.do_force      = {}
-        # Marker-pair branch counter (core/branch_counter.py), for the HMI / log
-        self.branch_status = None
         self.do_force_seen = 0.0
 
         # ── Wheel-speed calibration live status (read by Flask dashboard) ─────
