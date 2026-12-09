@@ -144,6 +144,22 @@
   .nav-btn.active { background: #0000c0; color: #fff; border-top: 2px solid #8080ff; }
   .nav-btn:hover:not(.active) { background: #0000a0; color: #e0e0ff; }
   .nav-btn.errors-btn { color: #ff8080; }
+  /* DO forcing (debug) */
+  .dof { display: flex; gap: 4px; margin-right: 10px; }
+  .dof button { font-family: inherit; font-size: 14px; font-weight: bold; min-width: 52px; height: 36px; padding: 0 6px;
+    background: #c0c0c0; border-top: 2px solid #fff; border-left: 2px solid #fff;
+    border-right: 2px solid #808080; border-bottom: 2px solid #808080; cursor: pointer; }
+  .dof button:active { border-top-color: #808080; border-left-color: #808080; border-right-color: #fff; border-bottom-color: #fff; }
+  .dof button.sel-on  { background: #ffd040; }
+  .dof button.sel-off { background: #606060; color: #fff; }
+  .dof button.sel-auto { background: #a0c8a0; }
+  .dof button:disabled { color: #909090; cursor: not-allowed; }
+  .io-row.forced { background: #f0d0ff; }
+  .io-row.forced .io-name::after { content: ' (FORCED)'; color: #800080; }
+  #do-tools { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: #d8d8d8; font-size: 15px; }
+  #do-tools button { font-family: inherit; font-size: 15px; font-weight: bold; padding: 4px 12px; background: #c0c0c0;
+    border-top: 2px solid #fff; border-left: 2px solid #fff; border-right: 2px solid #808080; border-bottom: 2px solid #808080; }
+  #do-msg.err { color: #c00000; font-weight: bold; }
   #lidar-panel { margin-top: 15px; }
   #lidar-bar { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding: 8px 12px; font-size: 18px; }
   #lidar-bar b { font-weight: bold; }
@@ -176,6 +192,8 @@
   </div>
   <div class="panel raised">
     <div class="panel-title">DIGITAL OUTPUTS [ DO ]</div>
+    <div id="do-tools"><button id="do-release">RELEASE ALL</button>
+      <span id="do-msg">ON / OFF force an output for testing &middot; AUTO = back to the controller.</span></div>
     <div class="panel-body" id="do-panel"></div>
   </div>
 </div>
@@ -221,9 +239,14 @@ function buildPanel(panelId, count, names) {
     const spare = name === '[SPARE]';
     const row   = document.createElement('div');
     row.className = 'io-row';
+    if (panelId === 'do-panel') row.id = 'do-row-' + i;
     row.innerHTML =
       `<span class="io-idx">${i}</span>` +
       `<span class="io-name${spare ? ' spare' : ''}">${name}</span>` +
+      (panelId === 'do-panel'
+        ? `<span class="dof"><button data-ch="${i}" data-v="on">ON</button>` +
+          `<button data-ch="${i}" data-v="off">OFF</button><button data-ch="${i}" data-v="auto">AUTO</button></span>`
+        : '') +
       `<span class="lamp" id="${panelId}-${i}"></span>`;
     panel.appendChild(row);
   }
@@ -247,6 +270,7 @@ function fetchIO() {
       }
       d.di.forEach((v, i) => setLamp('di-panel-' + i, v));
       d.do.forEach((v, i) => setLamp('do-panel-' + i, v));
+      showForce(d);
       document.getElementById('ts').textContent = new Date().toLocaleTimeString();
     })
     .catch(() => { document.getElementById('ts').textContent = 'NO CONN'; });
@@ -262,6 +286,63 @@ function fetchMode() {
       badge.className   = 'mode-badge' + (mode ? ' mode-' + mode : '');
     }).catch(() => {});
 }
+
+/* ── DO forcing (debug). ES5 on purpose (old tablet browsers). ───────────── */
+function showForce(d) {
+  var f = d.do_force || {}, allowed = d.force_allowed, i, row, btns, k, v;
+  for (i = 0; i < numDo; i++) {
+    row = document.getElementById('do-row-' + i);
+    if (!row) continue;
+    v = f.hasOwnProperty(String(i)) ? f[String(i)] : null;
+    row.className = 'io-row' + (v === null ? '' : ' forced');
+    btns = row.getElementsByTagName('button');
+    for (k = 0; k < btns.length; k++) {
+      var b = btns[k], bv = b.getAttribute('data-v');
+      b.disabled = !allowed;
+      b.className = (bv === 'on' && v === true) ? 'sel-on' : (bv === 'off' && v === false) ? 'sel-off' :
+                    (bv === 'auto' && v === null) ? 'sel-auto' : '';
+    }
+  }
+  var msg = document.getElementById('do-msg');
+  if (!allowed) {
+    msg.className = 'err';
+    msg.textContent = 'Forcing is locked while the AGV is ' + String(d.mode || '').toUpperCase() + '.';
+  } else if (msg.className === 'err' && msg.getAttribute('data-sticky') !== '1') {
+    msg.className = '';
+    msg.innerHTML = 'ON / OFF force an output for testing &middot; AUTO = back to the controller.';
+  }
+}
+
+function postForce(body) {
+  var x = new XMLHttpRequest();
+  x.open('POST', '/api/io/do', true);
+  x.setRequestHeader('Content-Type', 'application/json');
+  x.onreadystatechange = function () {
+    if (x.readyState !== 4) return;
+    var msg = document.getElementById('do-msg'), r = {};
+    try { r = JSON.parse(x.responseText); } catch (e) {}
+    if (x.status !== 200) {
+      msg.className = 'err'; msg.setAttribute('data-sticky', '1');
+      msg.textContent = r.error || ('Error ' + x.status);
+      setTimeout(function () { msg.setAttribute('data-sticky', '0'); }, 3000);
+    }
+    fetchIO();
+  };
+  x.send(JSON.stringify(body));
+}
+
+document.getElementById('do-panel').onclick = function (ev) {
+  var b = ev.target;
+  if (!b || b.tagName !== 'BUTTON' || b.disabled) return;
+  var ch = parseInt(b.getAttribute('data-ch'), 10), v = b.getAttribute('data-v');
+  var name = doNames[ch] || ('DO' + ch);
+  if (v !== 'auto' && /FWD|REV|BRAKE/.test(name) &&
+      !confirm('Force ' + name + ' (DO' + ch + ') ' + v.toUpperCase() + '?\n\nThis is a motor output. ' +
+               'Make sure the AGV is lifted or free to move. It goes back to the controller when you press AUTO, ' +
+               'leave this page, or AUTO / emergency starts.')) return;
+  postForce({ch: ch, value: v === 'on' ? true : v === 'off' ? false : null});
+};
+document.getElementById('do-release').onclick = function () { postForce({release_all: true}); };
 
 fetchIO();
 fetchMode();
@@ -330,6 +411,6 @@ setInterval(fetchMode, 1000);
   setInterval(poll, 700);
 })();
 </script>
-<script src="/static/obstacle_popup.js?v=4"></script>
+<script src="/static/obstacle_popup.js?v=5"></script>
 </body>
 </html>

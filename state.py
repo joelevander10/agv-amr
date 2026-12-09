@@ -164,6 +164,12 @@ class AMRState:
         self.do_setpoints = {}            # {channel_no: bool}
         self.ao_dirty     = asyncio.Event()
         self.do_dirty     = asyncio.Event()
+        # IO page debug forcing (POST /api/io/do): {channel: bool} written
+        # INSTEAD of the controller's own value. mode_manager releases all of
+        # them on AUTO RUNNING / emergency and when the IO page stops polling
+        # /api/io for DO_FORCE_TIMEOUT_S (page closed, tablet asleep).
+        self.do_force      = {}
+        self.do_force_seen = 0.0
 
         # ── Wheel-speed calibration live status (read by Flask dashboard) ─────
         self.calibration_status = {
@@ -197,6 +203,14 @@ class AMRState:
 
     def set_do(self, channel_no, active_state):
         self.do_setpoints[channel_no] = bool(active_state)
+        self.do_dirty.set()
+
+    def release_do_force(self, channels=None):
+        """Give forced DOs back to the controller (all when channels is None).
+        A channel the controller never set goes back to OFF."""
+        for ch in list(self.do_force if channels is None else channels):
+            self.do_force.pop(ch, None)
+            self.do_setpoints.setdefault(ch, False)
         self.do_dirty.set()
 
     # ── SystemState shims ─────────────────────────────────────────────────────

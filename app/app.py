@@ -126,6 +126,7 @@ def _build_state_snapshot():
         "track_noise":          dict(s.track_noise or {}),
         "sensor_hold_active":   s.sensor_hold_active,
         "lidar_enabled":        config.LIDAR_ENABLED,
+        "do_forced":            sorted([k, v] for k, v in _state.do_force.items()),
         "lidar_in_manual":      config.LIDAR_IN_MANUAL,
         "lidar_zone":           s.lidar_zone,
         "lidar_ignored":        s.lidar_ignored,
@@ -562,14 +563,59 @@ def api_io():
         return jsonify({"error": "state not initialised"}), 503
     di = _state.latest_di or [False] * config.NUM_DI
     do_raw = _state.latest_do
+    _state.do_force_seen = time.time()       # IO page open: forced DOs stay
+    mode = _state.current_mode
     return jsonify({
         "di":       list(di[:config.NUM_DI]),
         "di_names": _build_di_names(),
         "do":       [do_raw.get(i, False) for i in range(config.NUM_DO)],
+        "do_cmd":   [bool(_state.do_setpoints.get(i, False)) for i in range(config.NUM_DO)],
+        "do_force": {str(k): v for k, v in _state.do_force.items()},
+        "force_allowed": mode not in ("running", "emergency") and not _state.emergency_active,
+        "mode":     mode,
         "do_names": _build_do_names(),
         "num_di":   config.NUM_DI,
         "num_do":   config.NUM_DO,
     })
+
+
+@app.route("/api/io/do", methods=["POST"])
+def api_io_do():
+    """Debug: force a DO ON / OFF from the IO page, or give it back (AUTO).
+    Body {"ch": 3, "value": true | false | null} or {"release_all": true}.
+    Refused while AUTO runs or in emergency; mode_manager also releases every
+    forced DO when RUNNING / emergency starts or the IO page stops polling."""
+    import config
+    if _state is None:
+        return jsonify({"error": "state not initialised"}), 503
+    data = request.get_json(silent=True) or {}
+    if data.get("release_all"):
+        if _state.do_force:
+            logger.warning("[IO] forced DOs %s released from the web", sorted(_state.do_force))
+        _state.release_do_force()
+        return jsonify({"ok": True, "do_force": {}})
+    mode = _state.current_mode
+    if mode in ("running", "emergency") or _state.emergency_active:
+        return jsonify({"error": f"Cannot force outputs while AGV is {mode}"}), 403
+    try:
+        ch = int(data.get("ch"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "ch must be a DO number"}), 400
+    if not 0 <= ch < config.NUM_DO:
+        return jsonify({"error": f"DO {ch} does not exist (0-{config.NUM_DO - 1})"}), 400
+    value = data.get("value", None)
+    if value is not None and not isinstance(value, bool):
+        return jsonify({"error": "value must be true, false or null"}), 400
+    _state.do_force_seen = time.time()
+    name = _build_do_names()[ch]
+    if value is None:
+        _state.release_do_force([ch])
+        logger.info("[IO] DO%d %s back to the controller", ch, name)
+    else:
+        _state.do_force[ch] = value
+        _state.do_dirty.set()
+        logger.warning("[IO] DO%d %s FORCED %s from the web (mode %s)", ch, name, "ON" if value else "OFF", mode)
+    return jsonify({"ok": True, "do_force": {str(k): v for k, v in _state.do_force.items()}})
 
 
 @app.route("/api/params")

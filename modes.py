@@ -740,6 +740,9 @@ async def manual_mode(state):
 #  MODE MANAGER
 # ══════════════════════════════════════════════════════════════════════════════
 
+DO_FORCE_TIMEOUT_S = 10.0   # IO page must keep polling /api/io to hold a forced DO
+
+
 async def mode_manager(state, engine=None, manager=None):
     """Central state machine.
 
@@ -807,6 +810,18 @@ async def mode_manager(state, engine=None, manager=None):
     state.speed_mode = config.DEFAULT_SPEED_MODE   # boot: profile speeds.DEFAULT_SPEED
 
     while True:
+        # ── IO page DO forcing: never while AUTO runs / in emergency, and not
+        #    after the IO page stopped polling (closed, tablet asleep) ─────────
+        if state.do_force:
+            _why = None
+            if state.current_mode in ("running", "emergency") or state.emergency_active:
+                _why = "mode " + str(state.current_mode)
+            elif time.time() - state.do_force_seen > DO_FORCE_TIMEOUT_S:
+                _why = "IO page closed"
+            if _why:
+                logger.warning("[IO] forced DOs %s released (%s)", sorted(state.do_force), _why)
+                state.release_do_force()
+
         # ── Horn (DO_HORN) and light (DO_LIGHT) ───────────────────────────
         # ON while AUTO is RUNNING. Mode "moving": only while actually driving
         # (off during station / checkpoint stops). Never in emergency.

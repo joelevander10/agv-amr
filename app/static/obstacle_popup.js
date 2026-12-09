@@ -64,9 +64,16 @@
     var ls = agv.lidar_stop;
     var running = agv.mode === 'running' || agv.mode === 'manual';
     var manual = !!(ls && ls.manual);
-    if (agv.lidar_enabled === false) {
+    var forced = agv.do_forced || [], ftxt = '', fi;
+    for (fi = 0; fi < forced.length; fi++) {
+      ftxt += (fi ? ', ' : '') + 'DO' + forced[fi][0] + (forced[fi][1] ? ' ON' : ' OFF');
+    }
+    if (agv.lidar_enabled === false || forced.length) {
       strip.className = 'off';
-      strip.innerHTML = '&#9888; LIDAR SAFETY OFF &mdash; AGV WILL NOT STOP FOR OBSTACLES (PARAMS &rarr; LIDAR SAFETY)';
+      strip.innerHTML = (agv.lidar_enabled === false
+          ? '&#9888; LIDAR SAFETY OFF &mdash; AGV WILL NOT STOP FOR OBSTACLES (PARAMS &rarr; LIDAR SAFETY)' : '') +
+        (agv.lidar_enabled === false && forced.length ? '<br>' : '') +
+        (forced.length ? '&#9888; DEBUG: OUTPUT FORCED &mdash; ' + ftxt + ' (IO &rarr; RELEASE ALL)' : '');
       strip.style.display = 'block';
     } else if (running && !ls && (agv.lidar_zone === 'outer' || agv.lidar_zone === 'middle')) {
       strip.className = '';

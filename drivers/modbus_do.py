@@ -20,6 +20,10 @@ class DOWriter(ActuatorDriver):
             # Snapshot the latest setpoints — collapses any backlog to the
             # newest value per channel (no stale replay after a reconnect).
             setpoints = dict(state.do_setpoints)
+            # IO page debug forcing wins over the controller (never in emergency)
+            force = getattr(state, "do_force", None)
+            if force and not state.emergency_active:
+                setpoints.update(force)
             try:
                 if not client.connected:
                     await client.connect()
