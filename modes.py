@@ -147,10 +147,9 @@ async def auto_mode(state, engine=None):
         while True:
 
             # ── Emergency guard ───────────────────────────────────────────────
-            # Use idle (not brake) so the wheel brakes are released and the AGV
-            # can be pushed free by hand during an emergency.
+            # Emergency: brakes ON (every stop brakes).
             if state.emergency_active:
-                await motion.idle(state)
+                await motion.set_brake(state)
                 current_target_speed = 0.0
                 pid.reset()
                 last_valid_pv = None
@@ -778,12 +777,10 @@ async def mode_manager(state, engine=None, manager=None):
                 pass
             active_task = None
 
-    async def _flush_and_idle():
-        # Setpoint tables are latest-wins, so asserting idle overwrites any
-        # prior command — no queue to drain.
-        await motion.idle(state)
-
     async def _flush_and_brake():
+        # Every stop holds the wheel brakes ON (ARMED, MANUAL idle, RESET,
+        # emergency, end of a turn / calibration / auto-tune). Setpoint tables
+        # are latest-wins, so this overwrites any prior command.
         await motion.set_brake(state)
 
     def _reset_sequence_state():
@@ -917,9 +914,9 @@ async def mode_manager(state, engine=None, manager=None):
             if current_mode != "emergency":
                 logger.critical("!! EMERGENCY — all motion stopped")
                 await _cancel_active()
-                # Always idle (not brake) on emergency — brakes released so the
-                # AGV can be pushed free by hand.
-                await _flush_and_idle()
+                # Brakes ON in emergency too (every stop brakes). To push the
+                # AGV by hand, switch its power off.
+                await _flush_and_brake()
                 _reset_sequence_state()
                 state.emergency_active = True
                 current_mode           = "emergency"
@@ -941,13 +938,13 @@ async def mode_manager(state, engine=None, manager=None):
 
             if switch_manual:
                 logger.info("Entering MANUAL.")
-                await _flush_and_idle()
+                await _flush_and_brake()
                 active_task        = asyncio.create_task(manual_mode(state))
                 current_mode       = "manual"
                 state.current_mode = current_mode
             else:
                 logger.info("Entering ARMED. Press START to run AUTO.")
-                await _flush_and_idle()
+                await _flush_and_brake()
                 current_mode       = "armed"
                 state.current_mode = current_mode
 
@@ -959,7 +956,7 @@ async def mode_manager(state, engine=None, manager=None):
         # ══════════════════════════════════════════════════════════════════════
 
         if current_mode is None:
-            await _flush_and_idle()   # trigger DO/AO writer connections; they connect async
+            await _flush_and_brake()   # trigger DO/AO writer connections; they connect async
             # Always enter ARMED first so the DO/AO Modbus writers have time to
             # establish their TCP connections before manual_mode accepts pendant
             # input. The switch_manual check below fires on the very next loop
@@ -991,7 +988,7 @@ async def mode_manager(state, engine=None, manager=None):
                                 "RESET" if reset_rising else
                                 "STOP" if stop_req else "mode selector moved")
                     await _cancel_active()
-                await _flush_and_idle()
+                await _flush_and_brake()
                 state.rotate_request = None
                 if switch_manual:
                     logger.info("[ROTATE] finished — back to MANUAL.")
@@ -1015,7 +1012,7 @@ async def mode_manager(state, engine=None, manager=None):
             else:
                 rotate_from_manual = current_mode == "manual"
                 await _cancel_active()          # stops manual_mode's jog loop
-                await _flush_and_idle()
+                await _flush_and_brake()
                 state.web_manual_command = None
                 active_task        = asyncio.create_task(rotate.rotate_mode(state, direction))
                 current_mode       = "rotating"
@@ -1024,7 +1021,7 @@ async def mode_manager(state, engine=None, manager=None):
         elif switch_manual and current_mode != "manual":
             logger.info("Mode switch: MANUAL")
             await _cancel_active()
-            await _flush_and_idle()
+            await _flush_and_brake()
             _reset_sequence_state()
             active_task        = asyncio.create_task(manual_mode(state))
             current_mode       = "manual"
@@ -1033,7 +1030,7 @@ async def mode_manager(state, engine=None, manager=None):
         elif not switch_manual and current_mode == "manual":
             logger.info("Mode switch: AUTO — ARMED. Place AGV on tape and press START.")
             await _cancel_active()
-            await _flush_and_idle()
+            await _flush_and_brake()
             current_mode       = "armed"
             state.current_mode = current_mode
 
@@ -1071,7 +1068,7 @@ async def mode_manager(state, engine=None, manager=None):
             # the encoder. Allowed only from ARMED (AUTO selector, safe).
             logger.info("CALIBRATION START — launching open-loop wheel-speed ramp.")
             await _cancel_active()
-            await _flush_and_idle()
+            await _flush_and_brake()
             active_task        = asyncio.create_task(
                 calibration.calibrate_mode(state, manager))
             current_mode       = "calibrate"
@@ -1082,7 +1079,7 @@ async def mode_manager(state, engine=None, manager=None):
             # Tape check is done by the web endpoint; RFID tags are ignored.
             logger.info("AUTOTUNE START — launching relay test.")
             await _cancel_active()
-            await _flush_and_idle()
+            await _flush_and_brake()
             active_task        = asyncio.create_task(autotune.autotune_mode(state))
             current_mode       = "autotune"
             state.current_mode = current_mode
@@ -1098,7 +1095,7 @@ async def mode_manager(state, engine=None, manager=None):
         elif current_mode == "calibrate" and (reset_rising or not state.calibration_request):
             logger.info("CALIBRATION STOP — returning to ARMED.")
             await _cancel_active()
-            await _flush_and_idle()
+            await _flush_and_brake()
             state.calibration_request = False
             current_mode       = "armed"
             state.current_mode = current_mode
@@ -1125,7 +1122,7 @@ async def mode_manager(state, engine=None, manager=None):
         elif current_mode == "running" and reset_rising:
             logger.info("RESET — stopping AUTO, returning to ARMED.")
             await _cancel_active()
-            await _flush_and_idle()
+            await _flush_and_brake()
             _reset_sequence_state()
             current_mode       = "armed"
             state.current_mode = current_mode

@@ -166,4 +166,4 @@ async def rotate_mode(state, direction):
         _status(state, "aborted", "stopped", angle=round(angle))
         raise
     finally:
-        await motion.idle(state)
+        await motion.set_brake(state)        # every stop holds the brakes ON

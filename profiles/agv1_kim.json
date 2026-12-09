@@ -68,7 +68,7 @@
     "MIDDLE_PERCENT": 30,
     "DECEL_RATE": 0.3,
     "RESUME_DELAY_S": 2.0,
-    "_comment_area": "DO_AREA = [In1, In2] outputs. DEFAULT_AREA = pattern at start / reset (both off = area set 0). Changed on RFID tags with the action {\"type\": \"set_lidar_area\", \"area\": [In1, In2]}: the fork tags 00AA-00B5 (only for the CABANG picked) set [true, false] = DO8 ON while in the branch; the merge tag 00BB sets [false, false] = DO8 OFF. RESET / end of run also go back to DEFAULT_AREA.",
+    "_comment_area": "DO_AREA = [In1, In2] outputs. DEFAULT_AREA = pattern at start / reset (both off = area set 0). Changed on RFID tags with the action {\"type\": \"set_lidar_area\", \"area\": [In1, In2]}: the fork tags 00AA-00B5 (only for the CABANG picked) set [true, false] = DO8 ON while in the branch; the branch-exit tag 00BC (placeholder, replace with the real tag) sets [false, false] = DO8 OFF. RESET / end of run also go back to DEFAULT_AREA.",
     "DO_AREA": [8, 9],
     "DEFAULT_AREA": [false, false],
     "_comment_station": "IGNORE_AT_STATIONS true = the lidar FIELDS are ignored while a trolley station (00CC / 0078 / 00CD) is armed or docking, so the trolley itself does not stop the AGV. The READY check still works. Set false once a station area (set_lidar_area) is in place.",
@@ -272,7 +272,7 @@
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" },
-        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at branch-exit tag 00BC" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -285,7 +285,7 @@
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" },
-        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at branch-exit tag 00BC" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -298,7 +298,7 @@
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" },
-        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at branch-exit tag 00BC" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -311,7 +311,7 @@
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" },
-        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at branch-exit tag 00BC" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -324,7 +324,7 @@
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" },
-        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at branch-exit tag 00BC" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -337,7 +337,7 @@
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" },
-        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at branch-exit tag 00BC" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -350,7 +350,7 @@
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" },
-        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at branch-exit tag 00BC" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -363,7 +363,7 @@
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" },
-        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at branch-exit tag 00BC" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -376,7 +376,7 @@
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" },
-        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at branch-exit tag 00BC" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -389,7 +389,7 @@
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" },
-        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at branch-exit tag 00BC" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -402,7 +402,7 @@
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" },
-        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at branch-exit tag 00BC" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -415,7 +415,7 @@
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
         { "type": "set_track", "side": "right" },
-        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at branch-exit tag 00BC" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -702,8 +702,18 @@
       "category": "navigation",
       "trigger": { "type": "rfid", "rfid_tag": "00BB" },
       "actions": [
-        { "type": "set_track", "side": "left" },
-        { "type": "set_lidar_area", "area": [false, false], "_comment": "left the branch: DO8 OFF (main-line lidar fields)" }
+        { "type": "set_track", "side": "left" }
+      ],
+      "cooldown_s": 5.0,
+      "requires_mode": "running"
+    },
+    {
+      "_comment": "Branch exit — DO8 OFF (lidar back to the main-line field set). Placeholder tag 00BC (not used anywhere else): put a new tag at the end of the branch and replace 00BC with its scanned ID. Read on every pass; OFF when already OFF is harmless.",
+      "name": "branch_exit_lidar_area",
+      "category": "navigation",
+      "trigger": { "type": "rfid", "rfid_tag": "00BC" },
+      "actions": [
+        { "type": "set_lidar_area", "area": [false, false] }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"

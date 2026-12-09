@@ -144,7 +144,7 @@ async def calibrate_mode(state, manager=None):
             # Voltage logged is the command on the wheel the encoder is on.
             volt  = motion.rpm_to_voltage(rpm, wheel)
             if v_cmd <= 0.0:
-                await motion.idle(state)
+                await motion.set_brake(state)
                 volt = 0.0
             else:
                 await motion.set_forward(state, rpm)
@@ -169,9 +169,9 @@ async def calibrate_mode(state, manager=None):
 
 async def _cleanup(state, manager, enc_task, recorder, can_was_enabled):
     try:
-        await motion.idle(state)
+        await motion.set_brake(state)                  # every stop holds the brakes ON
     except Exception as exc:                           # noqa: BLE001
-        logger.error("[Calib] idle on cleanup failed: %s", exc)
+        logger.error("[Calib] brake on cleanup failed: %s", exc)
 
     if enc_task is not None and not enc_task.done():
         enc_task.cancel()

@@ -294,7 +294,7 @@ Do this after installing, and again for the parts you change.
 | **ARMED** | AUTO selected, standing, ready for START. Always ARMED after power-on and after each AUTO trip. |
 | **RUNNING** | Driving AUTO along the tape. Horn and light on. |
 | **MANUAL** | Driven by the keypad or the MANUAL page. Brakes on when no key is held. |
-| **EMERGENCY** | Emergency stop. Motors off, brakes released (can be pushed). Latched until RESET. |
+| **EMERGENCY** | Emergency stop. Motors off, brakes ON (every stop brakes; switch the power off to push it). Latched until RESET. |
 | **ROTATING** | 180° turn on the tape (T / Y), from MANUAL or ARMED. |
 | **AUTO-TUNE / CALIBRATION** | Test runs started from PARAMS, from ARMED. |
 | **SYSTEM ERROR** | A device stopped answering (DI module 1 s, CAN 1 s, RFID 5 s). Brakes until it is back. |
@@ -352,7 +352,7 @@ From MANUAL or ARMED on straight tape: **T** (left) or **Y** (right). The AGV sp
 ### 7.7 Emergency stop and recovery
 
 1. Emergency stop (button, E or web EMG) → EMERGENCY.
-2. Remove the cause (the AGV can be pushed; brakes are released).
+2. Remove the cause (brakes stay ON; to push the AGV, switch its power off first).
 3. Release the button, press **RESET** → MANUAL or ARMED (by the selector).
 4. In ARMED set the speed (2 = SLOW away from the homepost) and press START.
 
