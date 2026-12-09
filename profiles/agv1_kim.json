@@ -68,7 +68,7 @@
     "MIDDLE_PERCENT": 30,
     "DECEL_RATE": 0.3,
     "RESUME_DELAY_S": 2.0,
-    "_comment_area": "DO_AREA = [In1, In2] outputs. DEFAULT_AREA = pattern at start / reset (both off = area set 0). Change it on an RFID tag with the action {\"type\": \"set_lidar_area\", \"area\": [true, false]} - areas per tag still to be decided.",
+    "_comment_area": "DO_AREA = [In1, In2] outputs. DEFAULT_AREA = pattern at start / reset (both off = area set 0). Changed on RFID tags with the action {\"type\": \"set_lidar_area\", \"area\": [In1, In2]}: the fork tags 00AA-00B5 (only for the CABANG picked) set [true, false] = DO8 ON while in the branch; the merge tag 00BB sets [false, false] = DO8 OFF. RESET / end of run also go back to DEFAULT_AREA.",
     "DO_AREA": [8, 9],
     "DEFAULT_AREA": [false, false],
     "_comment_station": "IGNORE_AT_STATIONS true = the lidar FIELDS are ignored while a trolley station (00CC / 0078 / 00CD) is armed or docking, so the trolley itself does not stop the AGV. The READY check still works. Set false once a station area (set_lidar_area) is in place.",
@@ -271,7 +271,8 @@
       "trigger": { "type": "rfid", "rfid_tag": "00AA", "requires_target": "point_1" },
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
-        { "type": "set_track", "side": "right" }
+        { "type": "set_track", "side": "right" },
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -283,7 +284,8 @@
       "trigger": { "type": "rfid", "rfid_tag": "00AB", "requires_target": "point_2" },
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
-        { "type": "set_track", "side": "right" }
+        { "type": "set_track", "side": "right" },
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -295,7 +297,8 @@
       "trigger": { "type": "rfid", "rfid_tag": "00AC", "requires_target": "point_3" },
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
-        { "type": "set_track", "side": "right" }
+        { "type": "set_track", "side": "right" },
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -307,7 +310,8 @@
       "trigger": { "type": "rfid", "rfid_tag": "00AD", "requires_target": "point_4" },
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
-        { "type": "set_track", "side": "right" }
+        { "type": "set_track", "side": "right" },
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -319,7 +323,8 @@
       "trigger": { "type": "rfid", "rfid_tag": "00AE", "requires_target": "point_5" },
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
-        { "type": "set_track", "side": "right" }
+        { "type": "set_track", "side": "right" },
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -331,7 +336,8 @@
       "trigger": { "type": "rfid", "rfid_tag": "00AF", "requires_target": "point_6" },
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
-        { "type": "set_track", "side": "right" }
+        { "type": "set_track", "side": "right" },
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -343,7 +349,8 @@
       "trigger": { "type": "rfid", "rfid_tag": "00B0", "requires_target": "point_7" },
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
-        { "type": "set_track", "side": "right" }
+        { "type": "set_track", "side": "right" },
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -355,7 +362,8 @@
       "trigger": { "type": "rfid", "rfid_tag": "00B1", "requires_target": "point_8" },
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
-        { "type": "set_track", "side": "right" }
+        { "type": "set_track", "side": "right" },
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -367,7 +375,8 @@
       "trigger": { "type": "rfid", "rfid_tag": "00B2", "requires_target": "point_9" },
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
-        { "type": "set_track", "side": "right" }
+        { "type": "set_track", "side": "right" },
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -379,7 +388,8 @@
       "trigger": { "type": "rfid", "rfid_tag": "00B3", "requires_target": "point_10" },
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
-        { "type": "set_track", "side": "right" }
+        { "type": "set_track", "side": "right" },
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -391,7 +401,8 @@
       "trigger": { "type": "rfid", "rfid_tag": "00B4", "requires_target": "point_11" },
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
-        { "type": "set_track", "side": "right" }
+        { "type": "set_track", "side": "right" },
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -403,7 +414,8 @@
       "trigger": { "type": "rfid", "rfid_tag": "00B5", "requires_target": "point_12" },
       "actions": [
         { "type": "set_speed", "speed": "SLOW", "corner": false },
-        { "type": "set_track", "side": "right" }
+        { "type": "set_track", "side": "right" },
+        { "type": "set_lidar_area", "area": [true, false], "_comment": "DO8 ON in the branch (lidar field set In1); OFF again at 00BB" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
@@ -690,7 +702,8 @@
       "category": "navigation",
       "trigger": { "type": "rfid", "rfid_tag": "00BB" },
       "actions": [
-        { "type": "set_track", "side": "left" }
+        { "type": "set_track", "side": "left" },
+        { "type": "set_lidar_area", "area": [false, false], "_comment": "left the branch: DO8 OFF (main-line lidar fields)" }
       ],
       "cooldown_s": 5.0,
       "requires_mode": "running"
