@@ -8,6 +8,7 @@ write for plc_sequence_request).
 Access from any device on 192.168.2.x: http://192.168.2.100:5000
 """
 
+import json
 import os
 import re
 import subprocess
@@ -726,13 +727,6 @@ def api_set_features():
     if _state is None:
         return jsonify({"error": "state not initialised"}), 503
 
-    mode = _state.current_mode
-    if mode in ("running", "emergency"):
-        return jsonify({"error": f"Cannot change settings while AGV is {mode}"}), 403
-
-    if _manager is None:
-        return jsonify({"error": "driver manager unavailable"}), 503
-
     data    = request.get_json(silent=True) or {}
     allowed = {"CAN_ENABLED", "NAV_ENABLED", "SEQ_ENABLED", "SLMP_ENABLED", "LIDAR_ENABLED"}
     updates = {k: v for k, v in data.items() if k in allowed}
@@ -742,15 +736,30 @@ def api_set_features():
         if not isinstance(v, bool):
             return jsonify({"error": f"{k} must be true or false"}), 400
 
-    # Lidar is a plain flag read live by auto_mode (no driver to start/stop).
-    # Live only — back to the profile's lidar.ENABLED on restart.
+    # The lidar switch works in every mode, also while AUTO is running / held by
+    # the lidar: it is a plain flag read live by auto_mode (no driver to restart).
+    mode = _state.current_mode
+    if mode in ("running", "emergency") and set(updates) - {"LIDAR_ENABLED"}:
+        return jsonify({"error": f"Cannot change settings while AGV is {mode}"}), 403
+
+    # Saved to data/ (config.LIDAR_SWITCH_FILE) so it is kept after a restart.
     if "LIDAR_ENABLED" in updates:
         config.LIDAR_ENABLED = bool(updates.pop("LIDAR_ENABLED"))
         _state.lidar_zone = None
+        try:
+            os.makedirs(os.path.dirname(config.LIDAR_SWITCH_FILE), exist_ok=True)
+            with open(config.LIDAR_SWITCH_FILE, "w") as f:
+                json.dump({"LIDAR_ENABLED": config.LIDAR_ENABLED,
+                           "changed": time.strftime("%Y-%m-%d %H:%M:%S")}, f)
+        except OSError as e:
+            logger.error("[HMI] could not save the lidar switch: %s", e)
         if config.LIDAR_ENABLED:
-            logger.info("[HMI] Lidar safety ENABLED")
+            logger.info("[HMI] Lidar safety ENABLED from the web (mode %s)", mode)
         else:
-            logger.warning("[HMI] Lidar safety DISABLED from the web (until restart)")
+            logger.warning("[HMI] Lidar safety DISABLED from the web (mode %s) — saved, kept after restart", mode)
+
+    if updates and _manager is None:
+        return jsonify({"error": "driver manager unavailable"}), 503
 
     # The manager enforces the NAV -> SEQ -> SLMP hierarchy: disabling a parent
     # cascades to children; enabling a child whose parent is off is rejected.

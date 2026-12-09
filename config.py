@@ -105,6 +105,16 @@ LIGHT_MODE     = str(_params["io_mapping"].get("LIGHT_MODE", "running")).lower()
 # docking (rfid_then_marker armed or running) so the trolley does not stop it.
 _lidar = _params.get("lidar", {})
 LIDAR_ENABLED         = bool(_lidar.get("ENABLED", False))
+# The PARAMS page LIDAR SAFETY switch is saved here and wins over the profile
+# on boot (delete the file, or switch it back, to follow lidar.ENABLED again).
+LIDAR_ENABLED_PROFILE = LIDAR_ENABLED
+LIDAR_SWITCH_FILE = os.environ.get(
+    "AGV_LIDAR_SWITCH_FILE", os.path.join(_dir, "data", f"lidar_switch_{AGV_ID}.json"))
+try:
+    with open(LIDAR_SWITCH_FILE, "r") as _f:
+        LIDAR_ENABLED = bool(json.load(_f)["LIDAR_ENABLED"])
+except (OSError, ValueError, KeyError, TypeError):
+    pass
 LIDAR_NORMALLY_CLOSED = bool(_lidar.get("NORMALLY_CLOSED", False))
 LIDAR_DI_READY        = _lidar.get("DI_READY",  -1)
 LIDAR_DI_OUTER        = _lidar.get("DI_OUTER",  -1)

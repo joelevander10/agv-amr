@@ -129,3 +129,34 @@ def test_di_reader_hook_and_api(monkeypatch):
         assert c.get("/api/lidar").get_json()["events"] == []
     finally:
         loop.close()
+
+
+def test_lidar_switch_works_while_running_and_is_saved(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    import config
+    import app.app as web
+    from state import AMRState
+
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    try:
+        f = tmp_path / "lidar_switch.json"
+        monkeypatch.setattr(config, "LIDAR_SWITCH_FILE", str(f))
+        monkeypatch.setattr(config, "LIDAR_ENABLED", True)
+        st = AMRState()
+        st.current_mode = "running"
+        monkeypatch.setattr(web, "_state", st)
+        web.app.testing = True
+        c = web.app.test_client()
+        r = c.post("/api/params/features", json={"LIDAR_ENABLED": False})
+        assert r.status_code == 200 and r.get_json()["LIDAR_ENABLED"] is False
+        assert config.LIDAR_ENABLED is False
+        assert json.load(open(f))["LIDAR_ENABLED"] is False
+        # other switches stay locked while running
+        assert c.post("/api/params/features", json={"CAN_ENABLED": False}).status_code == 403
+        assert c.get("/api/state").get_json()["agv"]["lidar_enabled"] is False
+        assert c.post("/api/params/features", json={"LIDAR_ENABLED": True}).get_json()["LIDAR_ENABLED"] is True
+        assert json.load(open(f))["LIDAR_ENABLED"] is True
+    finally:
+        loop.close()

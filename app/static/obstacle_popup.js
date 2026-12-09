@@ -25,6 +25,7 @@
     '#obst-card .f span{float:left;line-height:44px}' +
     '#obst-card button{float:right;font-family:inherit;font-size:20px;font-weight:bold;padding:8px 22px;background:#c0c0c0;cursor:pointer;' +
     'border-top:2px solid #fff;border-left:2px solid #fff;border-right:2px solid #404040;border-bottom:2px solid #404040}' +
+    '#obst-strip.off{background:#c00000;color:#fff;border-bottom-color:#600000}' +
     '#obst-strip{position:fixed;top:0;left:0;right:0;z-index:899;display:none;text-align:center;background:#f0c000;color:#000;' +
     'font:bold 24px Consolas,"Courier New",monospace;padding:8px;letter-spacing:1px;border-bottom:3px solid #806000}' +
     '@-webkit-keyframes obstBlink{50%{background:#800000}}@keyframes obstBlink{50%{background:#800000}}';
@@ -62,7 +63,12 @@
   function update(agv) {
     var ls = agv.lidar_stop;
     var running = agv.mode === 'running';
-    if (running && !ls && (agv.lidar_zone === 'outer' || agv.lidar_zone === 'middle')) {
+    if (agv.lidar_enabled === false) {
+      strip.className = 'off';
+      strip.innerHTML = '&#9888; LIDAR SAFETY OFF &mdash; AGV WILL NOT STOP FOR OBSTACLES (PARAMS &rarr; LIDAR SAFETY)';
+      strip.style.display = 'block';
+    } else if (running && !ls && (agv.lidar_zone === 'outer' || agv.lidar_zone === 'middle')) {
+      strip.className = '';
       var pct = agv.lidar_zone === 'outer' ? agv.lidar_outer_percent : agv.lidar_middle_percent;
       strip.innerHTML = '&#9888; OBSTACLE AHEAD &mdash; SLOWING DOWN TO ' + Math.round(pct || 0) + ' %';
       strip.style.display = 'block';

@@ -141,6 +141,7 @@
   }
   .toggle.on .toggle-knob { left: calc(100% - 48px); }
   #settings-card.locked .toggle { opacity: 0.5; cursor: not-allowed; }
+  #settings-card.locked #toggle-LIDAR_ENABLED { opacity: 1; cursor: pointer; }
   .toggle.dep-disabled { opacity: 0.4; cursor: not-allowed; }
   .dep-note { font-weight: normal; font-size: 13px; color: #707070; letter-spacing: 0; }
   #settings-msg {
@@ -332,7 +333,7 @@
     </button>
   </div>
   <div class="setting-row">
-    <span class="setting-name">LIDAR SAFETY <span class="dep-note">(until restart; profile lidar.ENABLED)</span></span>
+    <span class="setting-name">LIDAR SAFETY <span class="dep-note">(works in every mode, also in AUTO; saved — kept after restart)</span></span>
     <button class="toggle" id="toggle-LIDAR_ENABLED" data-flag="LIDAR_ENABLED">
       <span class="toggle-knob"></span>
     </button>
@@ -497,13 +498,15 @@ function applyResponse(d) {
 
 ['CAN_ENABLED', 'NAV_ENABLED', 'SEQ_ENABLED', 'SLMP_ENABLED', 'LIDAR_ENABLED'].forEach(flag => {
   document.getElementById('toggle-' + flag).addEventListener('click', () => {
-    if (_card.classList.contains('locked')) return;
+    if (_card.classList.contains('locked') && flag !== 'LIDAR_ENABLED') return;
     const btn = document.getElementById('toggle-' + flag);
     if (btn.classList.contains('dep-disabled')) {
       _setMsg('Enable its parent feature first (NAV → SEQ → SLMP).', 'warn');
       return;
     }
     const newVal = !btn.classList.contains('on');
+    if (flag === 'LIDAR_ENABLED' && !newVal &&
+        !confirm('Turn OFF lidar safety?\n\nThe AGV will NOT slow down or stop for obstacles until you turn it on again. This is kept after a restart.')) return;
     _setMsg('Saving…', 'info');
     fetch('/api/params/features', {
       method: 'POST',
@@ -514,7 +517,9 @@ function applyResponse(d) {
       .then(({ ok, d }) => {
         if (!ok) { _setMsg(d.error || 'Failed to apply.', 'warn'); return; }
         applyResponse(d);
-        _setMsg('Applied. Resets to profile default on restart.', 'ok');
+        _setMsg(flag === 'LIDAR_ENABLED'
+          ? 'Lidar safety ' + (d.LIDAR_ENABLED ? 'ON' : 'OFF') + ' — saved, kept after restart.'
+          : 'Applied. Resets to profile default on restart.', d.LIDAR_ENABLED === false && flag === 'LIDAR_ENABLED' ? 'warn' : 'ok');
       })
       .catch(() => _setMsg('Connection error — not saved.', 'warn'));
   });
@@ -774,7 +779,7 @@ function pollMode() {
         _card.classList.toggle('locked', isLocked);
         _tCard.classList.toggle('locked', isLocked);
         if (isLocked) {
-          _setMsg('Locked — cannot change while AGV is ' + mode.toUpperCase() + '.', 'warn');
+          _setMsg('Locked while AGV is ' + mode.toUpperCase() + ' — only LIDAR SAFETY can be switched.', 'warn');
           _setTMsg('Locked — tuning is only editable in idle ARMED or idle MANUAL.', 'warn');
         } else {
           _setMsg('Changes apply immediately. Resets to profile default on restart.', 'info');
@@ -855,6 +860,6 @@ function pollCalib() {
 pollCalib();
 setInterval(pollCalib, 500);
 </script>
-<script src="/static/obstacle_popup.js?v=2"></script>
+<script src="/static/obstacle_popup.js?v=3"></script>
 </body>
 </html>
