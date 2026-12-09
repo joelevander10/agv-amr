@@ -1,0 +1,51 @@
+name: Build TZBOT RFID Tool .exe
+on:
+  push:
+    branches: [tzbot-rfid-tool]
+    paths-ignore: ["dist/**"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build one-file exe
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip pyinstaller pyserial
+          python -m PyInstaller --noconfirm --onefile --name "TZBOT RFID Tool" --icon app.ico --add-data "web;web" --paths vendor --hidden-import serial.urlhandler.protocol_socket --hidden-import serial.tools.list_ports_windows run.py
+      - name: Smoke test (serves the page, talks to the simulated reader)
+        shell: pwsh
+        run: |
+          $sim = Start-Process -FilePath python -ArgumentList "tools/sim_reader.py","--tcp","7777" -PassThru
+          $p = Start-Process -FilePath "dist\TZBOT RFID Tool.exe" -ArgumentList "--port","8790","--no-browser" -PassThru
+          Start-Sleep -Seconds 8
+          $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8790/
+          if ($r.Content -notmatch "TZBOT") { throw "page not served" }
+          (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8790/api/ports).Content
+          $c = Invoke-WebRequest -UseBasicParsing -Method Post -Body '{"port":"socket://127.0.0.1:7777","baud":9600}' http://127.0.0.1:8790/api/connect
+          Write-Output $c.Content
+          if ($c.Content -notmatch '"connected": true') { throw "connect to simulator failed" }
+          Start-Sleep -Seconds 2
+          $s = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8790/api/state).Content
+          Write-Output $s
+          if ($s -notmatch '"params": \{') { throw "settings not loaded" }
+          Stop-Process -Id $p.Id -Force
+          Stop-Process -Id $sim.Id -Force
+      - name: Commit the exe back to this branch
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f "dist/TZBOT RFID Tool.exe"
+          git commit -m "Build TZBOT RFID Tool.exe [skip ci]" || exit 0
+          git push
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TZBOT-RFID-Tool-exe
+          path: dist/TZBOT RFID Tool.exe

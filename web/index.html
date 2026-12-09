@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TZBOT RFID Tool</title>
+<style>
+:root { --bg:#f4f5f7; --panel:#fff; --text:#1d2329; --muted:#6b7682; --line:#dde1e6; --accent:#0f6e56; --accent-bg:#e1f5ee;
+  --warn:#9a5b00; --err:#b42318; --ok:#1d7a4f; --mono:ui-monospace, SFMono-Regular, Menlo, monospace; }
+@media (prefers-color-scheme: dark) { :root { --bg:#17191c; --panel:#212428; --text:#e8eaed; --muted:#9aa3ad; --line:#353a40;
+  --accent:#5dcaa5; --accent-bg:#0f3a2e; --warn:#f0b35a; --err:#ff8a80; --ok:#6fd39b; } }
+* { box-sizing:border-box; }
+body { margin:0; font:14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+header { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:12px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
+header h1 { font-size:16px; font-weight:600; margin:0 12px 0 0; }
+header .sep { flex:1; }
+input, select, button { font:inherit; color:inherit; }
+input[type=text], input[type=number], select { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
+button { border:1px solid var(--line); background:var(--panel); border-radius:6px; padding:5px 12px; cursor:pointer; }
+button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+@media (prefers-color-scheme: dark) { button.primary { color:#0b1f19; } }
+button:disabled { opacity:.45; cursor:default; }
+.pill { font-size:12px; padding:3px 10px; border-radius:20px; background:var(--line); color:var(--muted); }
+.pill.on { background:var(--accent-bg); color:var(--accent); }
+main { display:grid; grid-template-columns: minmax(330px, 1fr) minmax(330px, 1fr); gap:14px; padding:14px 16px; }
+@media (max-width: 760px) { main { grid-template-columns:1fr; } }
+section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+section h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px; font-weight:600; }
+.grid { display:grid; grid-template-columns: 120px 1fr 1fr; gap:8px 10px; align-items:center; }
+.grid .h { font-size:12px; color:var(--muted); }
+.grid input[type=number] { width:100%; }
+label.r { display:flex; align-items:center; gap:6px; cursor:pointer; }
+.row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+.note { font-size:12px; color:var(--muted); }
+.warn { color:var(--warn); }
+hr { border:0; border-top:1px solid var(--line); margin:14px 0; }
+.det { display:flex; align-items:center; gap:10px; }
+.lamp { width:16px; height:16px; border-radius:50%; background:#9aa3ad; }
+.lamp.on { background:#1fae6b; box-shadow:0 0 0 4px rgba(31,174,107,.18); }
+.big { font:600 34px/1.1 var(--mono); letter-spacing:.02em; }
+.kv { display:grid; grid-template-columns: 110px 1fr; gap:4px 10px; margin-top:10px; font-size:13px; }
+.kv div:nth-child(odd) { color:var(--muted); }
+.mono { font-family:var(--mono); }
+.bar { height:10px; border-radius:5px; background:var(--line); overflow:hidden; margin-top:4px; }
+.bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .2s; }
+#log { font:12px/1.5 var(--mono); max-height:170px; overflow:auto; background:var(--bg); border-radius:6px; padding:8px; margin:0; }
+#log .error { color:var(--err); } #log .warn { color:var(--warn); }
+.full { grid-column: 1 / -1; }
+#toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); padding:8px 16px; border-radius:8px; background:var(--text); color:var(--panel); opacity:0; transition:opacity .2s; pointer-events:none; }
+#toast.show { opacity:.95; }
+.seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+.seg button { border:0; border-radius:0; }
+.seg button.on { background:var(--accent-bg); color:var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>TZBOT RFID Tool</h1>
+  <input type="text" id="port" list="ports" placeholder="/dev/cu.usbserial-…" style="width:230px" title="Serial port">
+  <datalist id="ports"></datalist>
+  <button id="btnRefresh" title="Find serial ports">Refresh</button>
+  <select id="baud" title="Baud rate of the RS232 / RS485 port"></select>
+  <button id="btnConnect" class="primary">Connect</button>
+  <button id="btnDisconnect" disabled>Disconnect</button>
+  <span id="status" class="pill">Not connected</span>
+  <span class="sep"></span>
+  <span class="note" id="ver"></span>
+  <button id="btnQuit">Quit</button>
+</header>
+
+<main>
+  <section>
+    <h2>Reader settings</h2>
+    <div class="grid">
+      <div class="h">Interface</div><div class="h">Baud rate</div><div class="h">Node ID</div>
+      <label class="r"><input type="radio" name="iface" value="0"> CAN</label>
+      <select id="canBaud"></select>
+      <input type="number" id="canId" min="0" max="65535" title="0 - 65535">
+      <label class="r"><input type="radio" name="iface" value="1"> RS485</label>
+      <select id="b485"></select>
+      <input type="number" id="id485" min="0" max="255" title="0 - 255">
+      <label class="r"><input type="radio" name="iface" value="2"> RS232</label>
+      <select id="b232"></select>
+      <span class="note">—</span>
+    </div>
+    <hr>
+    <div class="grid">
+      <div class="h">Work mode</div><div class="h">Cycle</div><div></div>
+      <label class="r"><input type="radio" name="mode" value="0"> Broadcast</label>
+      <select id="cycle"></select><div></div>
+      <label class="r"><input type="radio" name="mode" value="1"> Poll</label><div></div><div></div>
+      <label class="r"><input type="radio" name="mode" value="2"> Trigger once</label><div></div><div></div>
+    </div>
+    <p class="note" style="margin:8px 0 0">Broadcast sends the tag continuously; Poll answers a master request (RS485 Modbus); Trigger once sends one message per new tag.</p>
+    <div class="row">
+      <button id="btnLoad" disabled>Load</button>
+      <button id="btnSave" class="primary" disabled>Save to reader</button>
+      <button id="btnPreset" title="Fill in the settings for the AGV CAN bus (does not save yet)">AGV preset: CAN 500k, Broadcast</button>
+    </div>
+    <p id="setWarn" class="note warn" style="display:none"></p>
+    <p class="note mono" id="raw"></p>
+  </section>
+
+  <section>
+    <h2>Tag under the reader</h2>
+    <div class="det"><span class="lamp" id="lamp"></span><b id="detText">—</b><span class="note" id="age"></span></div>
+    <div class="big" id="actId" style="margin-top:12px">—</div>
+    <div class="kv">
+      <div>AGV tag ID</div><div class="mono" id="agvId">—</div>
+      <div>Hex (32 bit)</div><div class="mono" id="hexId">—</div>
+      <div>Strength</div><div><span id="strText">—</span><div class="bar"><i id="strBar"></i></div></div>
+      <div>Data 1-8</div><div class="mono" id="data8">—</div>
+      <div>Node</div><div class="mono" id="node">—</div>
+    </div>
+    <hr>
+    <h2>Write a new ID to the tag</h2>
+    <div class="row" style="margin-top:0">
+      <span class="seg"><button id="fmtAgv" class="on">AGV tag (hex)</button><button id="fmtDec">Decimal</button></span>
+      <input type="text" id="newId" placeholder="e.g. 00AC" style="width:140px" class="mono">
+      <button id="btnSetId" class="primary" disabled>Write to tag</button>
+    </div>
+    <p class="note" id="newIdNote">Hold the tag under the reader (DET light on). "00AC" is written as ID 172, which the AGV shows as tag 00AC.</p>
+  </section>
+
+  <section class="full">
+    <h2>Log</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+let META = null, ST = null, loadedOnce = false, fmt = "agv", lastLogLen = -1;
+
+function toast(t, err) { const e = $("#toast"); e.textContent = t; e.style.background = err ? "var(--err)" : ""; e.classList.add("show"); clearTimeout(toast.h); toast.h = setTimeout(() => e.classList.remove("show"), 2600); }
+async function api(path, body) {
+  const r = await fetch("/api/" + path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function opts(sel, list, label) { sel.innerHTML = list.map((v, i) => `<option value="${i}">${label ? label(v) : v}</option>`).join(""); }
+function radio(name, v) { const e = document.querySelector(`input[name=${name}][value="${v}"]`); if (e) e.checked = true; }
+function radioVal(name) { const e = document.querySelector(`input[name=${name}]:checked`); return e ? +e.value : 0; }
+
+function fillParams(p) {
+  if (!p) return;
+  radio("iface", p.interface); radio("mode", p.work_mode);
+  $("#canBaud").value = p.can_baud; $("#b485").value = p.rs485_baud; $("#b232").value = p.rs232_baud;
+  $("#cycle").value = p.cycle; $("#canId").value = p.can_id; $("#id485").value = p.rs485_id;
+  $("#raw").textContent = "Reader data: " + p.raw;
+  checkSettings();
+}
+function readForm() {
+  return { interface: radioVal("iface"), work_mode: radioVal("mode"), can_baud: +$("#canBaud").value,
+           rs485_baud: +$("#b485").value, rs232_baud: +$("#b232").value, cycle: +$("#cycle").value,
+           can_id: +$("#canId").value, rs485_id: +$("#id485").value };
+}
+function checkSettings() {
+  const p = readForm(), w = [];
+  if (p.interface === 1 && p.work_mode === 0 && p.cycle === 0 && p.rs485_baud < 2) w.push("RS485 broadcast every 4 ms needs 38400 baud or more: choose 10 ms.");
+  if (p.interface === 0 && p.can_baud !== 2) w.push("Your AGV CAN bus runs at 500k: the reader must be on 500k there.");
+  if (p.interface === 0 && (p.can_id === 6 || p.can_id === 0x186)) w.push("Node 6 / 0x186 is used by the MGS1600: pick another node ID.");
+  if (p.work_mode === 2) w.push("Trigger once sends a tag only once: if that message is lost the AGV misses the tag.");
+  if (!(p.can_id >= 0 && p.can_id <= 65535)) w.push("CAN node ID must be 0 - 65535.");
+  if (!(p.rs485_id >= 0 && p.rs485_id <= 255)) w.push("RS485 node ID must be 0 - 255.");
+  $("#setWarn").style.display = w.length ? "" : "none";
+  $("#setWarn").textContent = w.join(" ");
+}
+
+function parseNewId() {
+  const t = $("#newId").value.trim();
+  if (!t) return null;
+  if (fmt === "agv") { if (!/^[0-9a-fA-F]{1,16}$/.test(t)) return NaN; return BigInt("0x" + t); }
+  if (!/^\d{1,20}$/.test(t)) return NaN;
+  return BigInt(t);
+}
+function updateNewIdNote() {
+  const v = parseNewId(), n = $("#newIdNote");
+  if (v === null) { n.textContent = 'Hold the tag under the reader (DET light on). "00AC" is written as ID 172, which the AGV shows as tag 00AC.'; return; }
+  if (Number.isNaN(v) || v > 0xFFFFFFFFFFFFFFFFn) { n.textContent = fmt === "agv" ? "Use hex digits 0-9, A-F." : "Use digits only."; return; }
+  const agv = (v & 0xFFFFn).toString(16).toUpperCase().padStart(4, "0");
+  n.textContent = `Writes ID ${v.toString()} (0x${v.toString(16).toUpperCase()}). The AGV will see tag ${agv}.` + (v > 0xFFFFFFFFn ? " Only the low 32 bits are the tag ID." : "");
+}
+
+function render(s) {
+  ST = s;
+  const c = s.connected, busy = !!s.busy;
+  $("#status").textContent = c ? `${s.port} · ${s.baud}` + (busy ? ` · ${s.busy}…` : "") : "Not connected";
+  $("#status").classList.toggle("on", c);
+  $("#btnConnect").disabled = c; $("#btnDisconnect").disabled = !c;
+  $("#btnLoad").disabled = !c || busy; $("#btnSave").disabled = !c || busy || !s.params;
+  if (s.params && !loadedOnce) { fillParams(s.params); loadedOnce = true; }
+  const t = s.tag, live = t && t.live, det = live && t.detected;
+  $("#lamp").classList.toggle("on", !!det);
+  $("#detText").textContent = !c ? "—" : !t ? "No data from the reader yet" : !live ? "No data (check wiring / baud)" : det ? "Tag detected" : "No tag";
+  $("#age").textContent = t && c ? `${s.frames} frames` : "";
+  if (det) {
+    $("#actId").textContent = t.id;
+    $("#agvId").textContent = (t.id & 0xFFFF).toString(16).toUpperCase().padStart(4, "0");
+    $("#hexId").textContent = "0x" + t.id_hex;
+    $("#data8").textContent = t.data;
+  } else { $("#actId").textContent = "—"; $("#agvId").textContent = "—"; $("#hexId").textContent = "—"; $("#data8").textContent = "—"; }
+  $("#strText").textContent = live ? `${t.strength} / 28 (${t.strength_pct}%)` : "—";
+  $("#strBar").style.width = (live ? t.strength_pct : 0) + "%";
+  $("#node").textContent = t ? t.node : "—";
+  $("#btnSetId").disabled = !c || busy;
+  if (s.log.length !== lastLogLen || (s.log.length && s.log[s.log.length - 1].t !== render.lt)) {
+    lastLogLen = s.log.length; render.lt = s.log.length ? s.log[s.log.length - 1].t : "";
+    const L = $("#log"); L.innerHTML = s.log.map(l => `<div class="${l.level}">${l.t}  ${l.msg.replace(/</g, "&lt;")}</div>`).join("");
+    L.scrollTop = L.scrollHeight;
+  }
+}
+
+async function refreshPorts() {
+  const j = await api("ports");
+  $("#ports").innerHTML = j.ports.map(p => `<option value="${p.device}">${p.description || ""}</option>`).join("");
+  if (!$("#port").value && j.ports.length) $("#port").value = j.ports[0].device;
+}
+async function poll() {
+  try { render(await api("state")); } catch (e) { $("#status").textContent = "App stopped"; $("#status").classList.remove("on"); }
+  setTimeout(poll, 250);
+}
+
+$("#btnRefresh").onclick = () => refreshPorts().then(() => toast("Ports refreshed"));
+$("#btnConnect").onclick = async () => {
+  const port = $("#port").value.trim(); if (!port) return toast("Choose a serial port", true);
+  loadedOnce = false;
+  try { const s = await api("connect", { port, baud: +META.bauds[+$("#baud").value] }); render(s); toast(s.params ? "Connected, parameters loaded" : "Connected - no answer to Load yet", !s.params); }
+  catch (e) { toast(e.message, true); }
+};
+$("#btnDisconnect").onclick = async () => { render(await api("disconnect", {})); };
+$("#btnLoad").onclick = async () => { try { const j = await api("load", {}); fillParams(j.params); toast("Parameters loaded"); } catch (e) { toast(e.message, true); } };
+$("#btnSave").onclick = async () => {
+  const p = readForm();
+  const sum = `${META.interfaces[p.interface]}, CAN node ${p.can_id} @ ${META.can_rates[p.can_baud]}, RS485 node ${p.rs485_id} @ ${META.bauds[p.rs485_baud]}, ${META.work_modes[p.work_mode]}, cycle ${META.cycles[p.cycle]} ms`;
+  if (!confirm("Save to the reader?\n\n" + sum)) return;
+  try { const j = await api("save", p); fillParams(j.params); toast("Saved to the reader"); } catch (e) { toast(e.message, true); }
+};
+$("#btnPreset").onclick = () => { radio("iface", 0); $("#canBaud").value = 2; radio("mode", 0); $("#cycle").value = 0; if (!$("#canId").value) $("#canId").value = 102; checkSettings(); toast("AGV preset filled in - press Save to reader"); };
+$("#btnSetId").onclick = async () => {
+  const v = parseNewId(); if (v === null || Number.isNaN(v)) return toast("Enter a valid ID", true);
+  if (!confirm(`Write ID ${v.toString()} to the tag under the reader?`)) return;
+  try { await api("setid", { id: Number(v) <= Number.MAX_SAFE_INTEGER ? Number(v) : v.toString() }); toast("ID written"); } catch (e) { toast(e.message, true); }
+};
+$("#fmtAgv").onclick = () => { fmt = "agv"; $("#fmtAgv").classList.add("on"); $("#fmtDec").classList.remove("on"); $("#newId").placeholder = "e.g. 00AC"; updateNewIdNote(); };
+$("#fmtDec").onclick = () => { fmt = "dec"; $("#fmtDec").classList.add("on"); $("#fmtAgv").classList.remove("on"); $("#newId").placeholder = "e.g. 172"; updateNewIdNote(); };
+$("#newId").oninput = updateNewIdNote;
+$("#btnQuit").onclick = async () => { await api("quit", {}).catch(() => {}); document.body.innerHTML = "<p style='padding:24px'>TZBOT RFID Tool has quit. You can close this window.</p>"; };
+document.querySelectorAll("main input, main select").forEach(e => e.addEventListener("change", checkSettings));
+
+(async () => {
+  META = await api("meta");
+  $("#ver").textContent = "v" + META.version;
+  $("#port").placeholder = META.platform === "win32" ? "COM3" : "/dev/cu.usbserial-…";
+  opts($("#baud"), META.bauds); opts($("#b485"), META.bauds); opts($("#b232"), META.bauds);
+  opts($("#canBaud"), META.can_rates); opts($("#cycle"), META.cycles, v => v + " ms");
+  radio("iface", 0); radio("mode", 0); $("#canBaud").value = 1; $("#canId").value = 102; $("#id485").value = 10;
+  await refreshPorts(); poll();
+})();
+</script>
+</body>
+</html>
