@@ -117,6 +117,15 @@ LIDAR_RESUME_DELAY_S  = float(_lidar.get("RESUME_DELAY_S", 2.0))
 LIDAR_DO_AREA         = list(_lidar.get("DO_AREA", [-1, -1]))
 LIDAR_DEFAULT_AREA    = [bool(v) for v in _lidar.get("DEFAULT_AREA", [False, False])]
 LIDAR_IGNORE_AT_STATIONS = bool(_lidar.get("IGNORE_AT_STATIONS", True))
+# Diagnostics (core/lidar_watch.py). FILTER_MS: a field / the ready fault must
+# be seen this long without a break before the AGV reacts (0 = react to a
+# single 10 ms DI sample, the old behaviour). Clearing is never delayed.
+# LOG_ENABLED: every field trigger is logged (IO page -> LIDAR EVENTS, and
+# LOG_FILE); triggers shorter than BLIP_MS are marked BLIP (noise, not object).
+LIDAR_FILTER_MS   = float(_lidar.get("FILTER_MS", 0.0))
+LIDAR_LOG_ENABLED = bool(_lidar.get("LOG_ENABLED", True))
+LIDAR_BLIP_MS     = float(_lidar.get("BLIP_MS", 150.0))
+LIDAR_LOG_FILE    = str(_lidar.get("LOG_FILE", "logs/lidar_events.csv"))
 
 # ── Motor Channels (parameterized — avoids hardcoded DO 0-5 in motion.py) ────
 # Falls back to the hardcoded mapping if the profile doesn't have this section
@@ -566,6 +575,8 @@ TUNABLE_SPECS = {   # key: (min, max)
     "FF_SCALE":                       (0.0,   5.0),
     "FF_ALPHA":                       (0.001, 1.0),
     "FF_EXIT_ALPHA":                  (0.001, 1.0),
+    # Lidar blip filter (ms a field must hold before the AGV reacts; 0 = off)
+    "LIDAR_FILTER_MS":                (0.0,   300.0),
 }
 
 # Snapshot for "reset to profile". Captured after _validate(), so it reflects the

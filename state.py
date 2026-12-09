@@ -152,6 +152,11 @@ class AMRState:
         # Why the lidar holds the AGV right now, for the web pop-up: None, or
         # {"reason": "inner" | "fault" | "clear", "since": epoch, "resume_in": s | None}
         self.lidar_stop    = None
+        # Lidar diagnostics (core/lidar_watch.py, fed by the DI reader every
+        # sample): the event log (LidarEventLog, set up in main.py) and the
+        # zone after the blip filter (lidar.FILTER_MS) that the AUTO loop uses.
+        self.lidar_log           = None
+        self.lidar_zone_filtered = None
         # CAN "black box" (core/can_monitor.CanMonitor, set up in main.py) and
         # the name of the last snapshot file it saved.
         self.can_monitor   = None

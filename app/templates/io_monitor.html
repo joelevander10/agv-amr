@@ -144,6 +144,20 @@
   .nav-btn.active { background: #0000c0; color: #fff; border-top: 2px solid #8080ff; }
   .nav-btn:hover:not(.active) { background: #0000a0; color: #e0e0ff; }
   .nav-btn.errors-btn { color: #ff8080; }
+  #lidar-panel { margin-top: 15px; }
+  #lidar-bar { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding: 8px 12px; font-size: 18px; }
+  #lidar-bar b { font-weight: bold; }
+  .lz { display: inline-block; min-width: 90px; text-align: center; padding: 1px 8px; font-weight: bold; background: #808080; color: #fff; }
+  .lz-outer { background: #c0a000; color: #000; } .lz-middle { background: #e07000; color: #000; }
+  .lz-inner { background: #c00000; } .lz-fault { background: #600060; } .lz-clear { background: #008000; }
+  #lidar-panel button { font-family: inherit; font-size: 16px; padding: 2px 12px; background: #c0c0c0;
+    border-top: 2px solid #fff; border-left: 2px solid #fff; border-right: 2px solid #808080; border-bottom: 2px solid #808080; }
+  #lidar-tbl { width: 100%; border-collapse: collapse; font-size: 16px; }
+  #lidar-tbl th { background: #808080; color: #fff; text-align: left; padding: 3px 6px; }
+  #lidar-tbl td { padding: 2px 6px; border-bottom: 1px solid #a0a0a0; white-space: nowrap; }
+  #lidar-tbl tr.blip td { color: #606060; }
+  #lidar-wrap { max-height: 420px; overflow-y: auto; background: #fff; }
+  #lidar-hint { padding: 6px 12px; font-size: 15px; color: #303030; }
   .nav-btn.errors-btn.active { background: #800000; color: #fff; border-top: 2px solid #ff8080; }
 </style>
 </head>
@@ -164,6 +178,25 @@
     <div class="panel-title">DIGITAL OUTPUTS [ DO ]</div>
     <div class="panel-body" id="do-panel"></div>
   </div>
+</div>
+
+<div id="lidar-panel" class="panel raised">
+  <div class="panel-title">LIDAR EVENTS [ every field trigger ]</div>
+  <div id="lidar-bar">
+    <span>NOW <span id="lz-raw" class="lz">—</span></span>
+    <span>AGV USES <span id="lz-used" class="lz">—</span></span>
+    <span id="lz-counts">—</span>
+    <span id="lz-filter">—</span>
+    <label><input type="checkbox" id="lz-runonly"> only while RUNNING</label>
+    <label><input type="checkbox" id="lz-noblip"> hide blips</label>
+    <button id="lz-clear">CLEAR</button>
+  </div>
+  <div id="lidar-wrap"><table id="lidar-tbl">
+    <thead><tr><th>TIME</th><th>WORST</th><th>MS</th><th>TYPE</th><th>SEQUENCE</th><th>MODE</th><th>SPEED</th><th>LAST TAG</th></tr></thead>
+    <tbody id="lidar-body"><tr><td colspan="8">loading…</td></tr></tbody>
+  </table></div>
+  <div id="lidar-hint">BLIP = shorter than the blip time: noise (reflection, dust, sun, loose DI wire), not a real object.
+    Many blips &rarr; set PARAMS &rarr; LIDAR &rarr; Blip filter 60&ndash;80 ms. Long triggers at the same tag &rarr; floor, wall or a part of the AGV inside the field: fix the mount or the field in the Wonsor tool.</div>
 </div>
 
 <nav id="nav-bar">
@@ -234,6 +267,68 @@ fetchIO();
 fetchMode();
 setInterval(fetchIO,   500);
 setInterval(fetchMode, 1000);
+</script>
+<script>
+/* Lidar events panel — ES5 on purpose (old tablet browsers). */
+(function () {
+  var LZ = { outer: 'OUTER', middle: 'MIDDLE', inner: 'INNER', fault: 'NOT READY' };
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function setZone(el, z) {
+    el.className = 'lz lz-' + (z || 'clear');
+    el.textContent = z ? LZ[z] || z : 'CLEAR';
+  }
+  function get(url, cb) {
+    var x = new XMLHttpRequest();
+    x.open('GET', url, true);
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      if (x.status === 200) { try { cb(JSON.parse(x.responseText)); } catch (e) {} }
+    };
+    x.send();
+  }
+  function render(d) {
+    setZone($('lz-raw'), d.zone_raw);
+    setZone($('lz-used'), d.zone_used);
+    $('lz-filter').innerHTML = 'FILTER <b>' + (d.filter_ms > 0 ? d.filter_ms + ' ms' : 'OFF') +
+      '</b> &middot; BLIP &lt; <b>' + d.blip_ms + ' ms</b>' + (d.enabled ? '' : ' &middot; <b>LIDAR SAFETY OFF</b>');
+    if (!d.log) {
+      $('lz-counts').textContent = 'event log off (lidar.LOG_ENABLED)';
+      $('lidar-body').innerHTML = '<tr><td colspan="8">event log off</td></tr>';
+      return;
+    }
+    var c = d.counts || {};
+    $('lz-counts').innerHTML = 'OUTER <b>' + c.outer + '</b> &middot; MIDDLE <b>' + c.middle +
+      '</b> &middot; INNER <b>' + c.inner + '</b> &middot; NOT READY <b>' + c.fault + '</b> &middot; BLIPS <b>' + c.blips + '</b>';
+    var runOnly = $('lz-runonly').checked, noBlip = $('lz-noblip').checked, rows = [], i, e;
+    if (d.open) {
+      rows.push('<tr><td>now</td><td><span class="lz lz-' + d.open.worst + '">' + LZ[d.open.worst] + '</span></td><td>' +
+        d.open.ms + '</td><td>ACTIVE</td><td>' + esc(d.open.seq) + '</td><td colspan="3"></td></tr>');
+    }
+    for (i = 0; i < d.events.length; i++) {
+      e = d.events[i];
+      if (runOnly && e.mode !== 'running') continue;
+      if (noBlip && e.blip) continue;
+      rows.push('<tr' + (e.blip ? ' class="blip"' : '') + '><td>' + esc(e.time.slice(5)) + '</td><td><span class="lz lz-' + e.worst + '">' +
+        LZ[e.worst] + '</span></td><td>' + e.ms + '</td><td>' + (e.blip ? 'BLIP' : 'OBJECT') + '</td><td>' + esc(e.seq) +
+        '</td><td>' + esc((e.mode || '—').toUpperCase()) + (e.ignored ? ' (station)' : '') + '</td><td>' + esc(e.speed_mode || '') + ' ' +
+        (e.speed === null || e.speed === undefined ? '' : e.speed + ' m/s') + '</td><td>' + esc(e.tag || '—') + '</td></tr>');
+    }
+    $('lidar-body').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="8">no lidar events</td></tr>';
+  }
+  function poll() { get('/api/lidar', render); }
+  $('lz-clear').onclick = function () {
+    var x = new XMLHttpRequest();
+    x.open('POST', '/api/lidar/clear', true);
+    x.onreadystatechange = function () { if (x.readyState === 4) poll(); };
+    x.send();
+  };
+  $('lz-runonly').onclick = poll;
+  $('lz-noblip').onclick = poll;
+  poll();
+  setInterval(poll, 700);
+})();
 </script>
 <script src="/static/obstacle_popup.js?v=2"></script>
 </body>

@@ -35,6 +35,13 @@ def _lidar_zone(state, ignore_fields=False):
         return None
     def has(idx):
         return 0 <= idx < len(di)
+    if config.LIDAR_FILTER_MS > 0:
+        # Blip filter on (lidar.FILTER_MS): the DI reader keeps the filtered
+        # zone up to date every 10 ms sample (core/lidar_watch.LidarFilter).
+        z = state.lidar_zone_filtered
+        if z == "fault":
+            return "fault"
+        return None if ignore_fields else z
     if has(config.LIDAR_DI_READY) and not di[config.LIDAR_DI_READY]:
         return "fault"
     if ignore_fields:

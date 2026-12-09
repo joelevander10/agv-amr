@@ -72,7 +72,12 @@
     "DO_AREA": [8, 9],
     "DEFAULT_AREA": [false, false],
     "_comment_station": "IGNORE_AT_STATIONS true = the lidar FIELDS are ignored while a trolley station (00CC / 0078 / 00CD) is armed or docking, so the trolley itself does not stop the AGV. The READY check still works. Set false once a station area (set_lidar_area) is in place.",
-    "IGNORE_AT_STATIONS": true
+    "IGNORE_AT_STATIONS": true,
+    "_comment_diag": "Diagnostics: every field trigger is logged (IO page -> LIDAR EVENTS, LOG_FILE). Triggers shorter than BLIP_MS are marked BLIP = noise, not an object. FILTER_MS > 0 = a field must hold that long before the AGV reacts (try 60-80 if the log shows many blips; 0 = react at once). Also on PARAMS -> LIDAR.",
+    "FILTER_MS": 0,
+    "LOG_ENABLED": true,
+    "BLIP_MS": 150,
+    "LOG_FILE": "logs/lidar_events.csv"
   },
 
   "motor_channels": {

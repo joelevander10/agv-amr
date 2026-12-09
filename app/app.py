@@ -529,6 +529,30 @@ def api_can_snapshot_file(name):
     return send_from_directory(folder, name, mimetype="text/plain", as_attachment=False)
 
 
+# ── Lidar diagnostics (core/lidar_watch.py) ──────────────────────────────────
+@app.route("/api/lidar")
+def api_lidar():
+    import config
+    log = _state.lidar_log if _state is not None else None
+    base = {"enabled": config.LIDAR_ENABLED, "filter_ms": config.LIDAR_FILTER_MS,
+            "blip_ms": config.LIDAR_BLIP_MS, "file": config.LIDAR_LOG_FILE,
+            "zone_raw": None, "zone_used": _state.lidar_zone if _state is not None else None}
+    if log is None:
+        return jsonify({**base, "log": False})
+    n = max(1, min(500, request.args.get("n", 200, type=int)))
+    return jsonify({**base, "log": True, "zone_raw": log.raw, "counts": dict(log.counts),
+                    "open": log.open_event(time.monotonic()),
+                    "events": list(log.events)[-n:][::-1]})
+
+
+@app.route("/api/lidar/clear", methods=["POST"])
+def api_lidar_clear():
+    log = _state.lidar_log if _state is not None else None
+    if log is not None:
+        log.clear()
+    return jsonify({"ok": True})
+
+
 @app.route("/api/io")
 def api_io():
     import config
