@@ -1,0 +1,43 @@
+name: Build LR-1008 Configurator .exe
+on:
+  push:
+    branches: [lr1008-configurator]
+    paths-ignore: ["dist/**"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build one-file exe
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip pyinstaller pyserial
+          python -m PyInstaller --noconfirm --onefile --name "LR-1008 Configurator" --add-data "web;web" --paths vendor run.py
+      - name: Smoke test (starts and serves the page)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\LR-1008 Configurator.exe" -ArgumentList "8790","--no-browser" -PassThru
+          Start-Sleep -Seconds 8
+          $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8790/
+          if ($r.Content -notmatch "LR-1008") { throw "page not served" }
+          $j = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8790/api/ports
+          Write-Output $j.Content
+          Stop-Process -Id $p.Id -Force
+      - name: Commit the exe back to this branch
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f "dist/LR-1008 Configurator.exe"
+          git commit -m "Build LR-1008 Configurator.exe [skip ci]" || exit 0
+          git push
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LR-1008-Configurator-exe
+          path: dist/LR-1008 Configurator.exe

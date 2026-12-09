@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LR-1008 Configurator</title>
+<style>
+:root {
+  --bg: #eef0f3; --panel: #ffffff; --panel2: #f6f7f9; --line: #d9dde3; --text: #1c2430; --muted: #66707d;
+  --accent: #1f6feb; --accent-ink: #fff; --ok: #1a9b55; --warn: #c27c0e; --bad: #d1333c;
+  --canvas: #fbfcfd; --grid: #e2e6eb; --grid2: #c9cfd7; --scan: #1f6feb;
+  --outer: #e3b100; --middle: #f07a12; --inner: #d1333c;
+  --blind: rgba(30,40,60,.06);
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161c; --panel: #1a2029; --panel2: #202733; --line: #2e3744; --text: #e5e9ef; --muted: #8d97a5;
+    --accent: #3b82f6; --canvas: #151a21; --grid: #232b36; --grid2: #334050; --scan: #5aa2ff;
+    --blind: rgba(255,255,255,.04);
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; overflow: hidden; }
+button, select, input { font: inherit; color: inherit; }
+button { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button.danger { color: var(--bad); }
+button:disabled { opacity: .45; cursor: default; }
+select, input[type=number], input[type=text] { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; min-width: 0; }
+input[type=number] { width: 80px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: var(--panel); padding: 5px 9px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.on { background: var(--accent); color: var(--accent-ink); }
+header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+header .title { font-weight: 650; margin-right: 6px; }
+header .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 2px; }
+main { flex: 1; display: flex; min-height: 0; }
+#viewWrap { flex: 1; position: relative; min-width: 0; background: var(--canvas); }
+canvas#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+canvas#view.dragging { cursor: grabbing; }
+.hud { position: absolute; left: 10px; bottom: 8px; font: 12px var(--mono); color: var(--muted); background: color-mix(in srgb, var(--panel) 80%, transparent); padding: 4px 8px; border-radius: 6px; pointer-events: none; }
+.banner { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; font-size: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.08); display: none; }
+.banner.show { display: block; }
+aside { width: 360px; flex: none; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.scroll { overflow-y: auto; flex: 1; min-height: 0; }
+section { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+section h3 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+.kv { display: grid; grid-template-columns: 110px 1fr; gap: 3px 8px; }
+.kv div:nth-child(odd) { color: var(--muted); }
+.mono { font-family: var(--mono); font-size: 12px; }
+.lamps { display: flex; gap: 14px; flex-wrap: wrap; }
+.lamp { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+.lamp i { width: 12px; height: 12px; border-radius: 50%; background: #9aa3ad; display: inline-block; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+.lamp i.in-on { background: var(--ok); }
+.lamp i.out-on { background: var(--bad); box-shadow: 0 0 6px var(--bad); }
+.row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.row label { color: var(--muted); }
+.layers { display: flex; flex-direction: column; gap: 4px; }
+.layer { display: grid; grid-template-columns: 14px 1fr auto auto; gap: 8px; align-items: center; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.layer.sel { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+.layer .sw { width: 14px; height: 14px; border-radius: 3px; }
+.layer .dirty { color: var(--warn); font-size: 11px; }
+.layer .vis { color: var(--muted); font-size: 11px; }
+table.pts { width: 100%; border-collapse: collapse; font: 12px var(--mono); }
+table.pts td, table.pts th { padding: 2px 4px; text-align: right; border-bottom: 1px solid var(--line); }
+table.pts th { color: var(--muted); font-weight: 500; }
+table.pts input { width: 70px; text-align: right; padding: 2px 4px; }
+table.pts tr.sel td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.err { color: var(--bad); font-size: 12px; margin-top: 6px; }
+.note { color: var(--muted); font-size: 12px; }
+#log { font: 11.5px var(--mono); height: 150px; overflow-y: auto; background: var(--panel2); border-radius: 6px; padding: 6px; white-space: pre-wrap; word-break: break-word; }
+#log .error { color: var(--bad); } #log .warn { color: var(--warn); }
+dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); padding: 0; width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 40px); }
+dialog::backdrop { background: rgba(10,15,25,.35); }
+dialog .dh { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); font-weight: 650; }
+dialog .db { padding: 12px 16px; overflow-y: auto; max-height: calc(100vh - 140px); }
+dialog fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 12px; padding: 8px 12px 10px; }
+dialog legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+.grid48 { display: grid; grid-template-columns: 70px repeat(3, 1fr); gap: 2px 8px; font: 12px var(--mono); }
+.grid48 .h { color: var(--muted); }
+.pill { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 11px; border: 1px solid var(--line); }
+.pill.ok { color: var(--ok); border-color: var(--ok); } .pill.bad { color: var(--bad); border-color: var(--bad); } .pill.warn { color: var(--warn); border-color: var(--warn); }
+@media (max-width: 900px) {
+  main { flex-direction: column; overflow-y: auto; }
+  #viewWrap { min-height: 60vh; }
+  aside { width: 100%; border-left: 0; border-top: 1px solid var(--line); }
+}
+</style>
+</head>
+<body>
+<header>
+  <span class="title">LR-1008</span>
+  <select id="port" title="Serial port" style="max-width: 230px"></select>
+  <button id="btnRefresh" title="Refresh port list">↻</button>
+  <select id="baud" title="Baud rate"></select>
+  <select id="proto" title="Connection protocol">
+    <option value="serial">Serial</option>
+    <option value="typec">Type-C</option>
+  </select>
+  <button id="btnConnect" class="primary">Connect</button>
+  <span class="sep"></span>
+  <div class="seg" id="segRun"><button data-v="1">Start</button><button data-v="0">Pause</button></div>
+  <div class="seg" id="segMode"><button data-v="monitor" class="on">Monitor</button><button data-v="edit">Edit</button></div>
+  <div class="seg" id="segDraw"><button data-v="line" class="on">Line</button><button data-v="point">Points</button></div>
+  <div class="seg" id="segMount"><button data-v="1" class="on">Right side up</button><button data-v="-1">Upside down</button></div>
+  <button id="btnFit">Restore view</button>
+  <span class="sep"></span>
+  <button id="btnParams">Settings</button>
+  <button id="btnImpExp">Import / Export</button>
+  <span style="flex:1"></span>
+  <button id="btnQuit" class="danger" title="Stop the configurator">Quit</button>
+</header>
+<main>
+  <div id="viewWrap">
+    <canvas id="view"></canvas>
+    <div class="hud" id="hud">—</div>
+    <div class="banner" id="banner"></div>
+  </div>
+  <aside>
+    <div class="scroll">
+      <section>
+        <h3>Device <span id="connPill" class="pill">offline</span></h3>
+        <div class="kv">
+          <div>Status</div><div id="stStatus">Not connected</div>
+          <div>Firmware</div><div id="stFw" class="mono">—</div>
+          <div>Serial no.</div><div id="stSn" class="mono">—</div>
+          <div>Mode</div><div id="stMode">—</div>
+          <div>Scan range</div><div id="stScan">—</div>
+          <div>Work area</div><div id="stWork">—</div>
+        </div>
+        <div style="margin-top:10px" class="lamps" id="lampsIn"></div>
+        <div style="margin-top:6px" class="lamps" id="lampsOut"></div>
+      </section>
+      <section>
+        <h3>Area group <label style="text-transform:none;letter-spacing:0;font-weight:400"><input type="checkbox" id="follow" checked> follow device</label></h3>
+        <div class="row">
+          <select id="group"></select>
+          <button id="btnReload" title="Read all 48 areas from the lidar again">Reload from lidar</button>
+        </div>
+        <div class="layers" id="layers"></div>
+      </section>
+      <section id="editor" style="display:none">
+        <h3>Edit <span id="edTitle"></span></h3>
+        <div class="row">
+          <label>Shape</label>
+          <div class="seg" id="segShape"><button data-v="0">Rectangle</button><button data-v="1">Sector</button><button data-v="5">Polygon</button></div>
+        </div>
+        <div id="edBody"></div>
+        <div class="err" id="edErr"></div>
+        <div class="row" style="margin-top:10px">
+          <button id="btnRevert">Revert layer</button>
+          <span style="flex:1"></span>
+          <button id="btnSave" class="primary">Save group to lidar</button>
+        </div>
+        <div class="note">Coordinates in cm in the lidar frame: X to the right, Y forward (as seen right side up). Angles −45° … 225°, range ≤ 2500 cm.</div>
+      </section>
+      <section>
+        <h3>Log <button id="btnClearLog" style="padding:1px 8px;font-size:11px">Clear</button></h3>
+        <div id="log"></div>
+      </section>
+    </div>
+  </aside>
+</main>
+
+<dialog id="dlgParams">
+  <div class="dh">Parameter settings <button data-close>✕</button></div>
+  <div class="db">
+    <div class="row"><button id="pRead" class="primary">Read from lidar</button><span class="note" id="pMsg"></span></div>
+    <fieldset><legend>Obstacle avoidance</legend>
+      <div class="row"><label style="width:150px">Min. detection width</label><select id="pWidth"></select><button data-set="detect_width">Set</button></div>
+      <div class="row"><label style="width:150px">Recovery delay</label><input type="number" id="pDelay" min="0" max="60000" step="100"> ms <button data-set="recovery_delay">Set</button></div>
+    </fieldset>
+    <fieldset><legend>Response time &amp; sensitivity</legend>
+      <div class="row">
+        <label><input type="radio" name="pScope" value="all" checked> All 48 areas</label>
+        <label><input type="radio" name="pScope" value="single"> Single area:</label>
+        <select id="pGroup"></select><select id="pLayer"><option value="0">Outer</option><option value="1">Middle</option><option value="2">Inner</option></select>
+      </div>
+      <div class="row">
+        <label>Response</label><select id="pResp"></select>
+        <label>Sensitivity</label><select id="pSens"></select>
+        <button data-set="detect_level">Set</button>
+      </div>
+      <div id="pLevels" class="grid48" style="margin-top:8px"></div>
+    </fieldset>
+    <fieldset><legend>Advanced</legend>
+      <div class="row"><label style="width:150px">Indicator colours</label>
+        O <select id="pLo"></select> M <select id="pLm"></select> I <select id="pLi"></select> <button data-set="indicator">Set</button></div>
+      <div class="row"><label style="width:150px">Area detection</label><select id="pEnable"><option value="0">Disabled</option><option value="1">Enabled</option></select><button data-set="area_enable">Set</button></div>
+      <div class="row"><label style="width:150px">Scan range</label><input type="number" id="pScanS" min="-45" max="225"> to <input type="number" id="pScanE" min="-45" max="225"> ° <button data-set="scan_area">Set</button></div>
+      <div class="row"><label style="width:150px">Output level type<br><span class="note">Err In Mid Out (idle)</span></label><select id="pLevelType"></select><button data-set="level_type">Set</button></div>
+      <div class="row" id="pWaRow"><label style="width:150px">Work area (protocol)</label><select id="pWa"></select><button data-set="work_area_switch">Set</button></div>
+    </fieldset>
+  </div>
+</dialog>
+
+<dialog id="dlgIE">
+  <div class="dh">Area file import / export <button data-close>✕</button></div>
+  <div class="db">
+    <fieldset><legend>Export the lidar's configuration to a file</legend>
+      <div class="row">
+        <label>Section names</label>
+        <select id="ieLang"><option value="1">中文 (matches the Windows tool in Chinese)</option><option value="0">English</option></select>
+        <button id="btnExport" class="primary">Export…</button>
+      </div>
+    </fieldset>
+    <fieldset><legend>Import a configuration file into the lidar</legend>
+      <div class="row"><input type="file" id="ieFile" accept=".ini,text/plain"></div>
+      <div id="iePreview" class="note"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="btnShowFile" disabled>Show file areas in viewer</button>
+        <span style="flex:1"></span>
+        <button id="btnImport" class="primary" disabled>Write to lidar</button>
+      </div>
+      <div id="ieProgress" class="note"></div>
+    </fieldset>
+  </div>
+</dialog>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const LAYERS = ["Outer", "Middle", "Inner"];
+const SHAPES = {0: "Rectangle", 1: "Sector", 5: "Polygon"};
+const MAXD = 2500;
+
+const S = {
+  state: {}, meta: {}, areas: new Array(48).fill(null),
+  group: 0, layer: 0, mode: "monitor", draw: "line", flip: 1, follow: true,
+  edits: {}, scan: null, preview: null, sel: -1, busy: false, hidden: [false, false, false],
+};
+function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+
+// ------------------------------------------------------------------ API
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  let j = null;
+  try { j = await r.json(); } catch (e) { throw new Error("HTTP " + r.status); }
+  if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+function toast(msg, ms = 3500) {
+  const b = $("#banner"); b.textContent = msg; b.classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => b.classList.remove("show"), ms);
+}
+function logLine(l) {
+  const d = document.createElement("div");
+  d.className = l.level || "";
+  d.textContent = l.t + "  " + l.msg;
+  const box = $("#log"); box.appendChild(d);
+  while (box.children.length > 400) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+
+// --------------------------------------------------------------- geometry
+// "U" coords: lidar frame as drawn right side up: x = -dx, y = dy (cm)
+const devToU = p => [-p[0], p[1]];
+const uToDev = p => [-p[0], p[1]];
+function uAngle(x, y) { let a = Math.atan2(y, x) * 180 / Math.PI; if (a <= -90) a += 360; return a; }
+
+function modelFromStored(a) {
+  if (!a || a.shape < 0) return null;
+  const P = a.points.map(devToU);
+  if (a.shape === 0 && P.length === 4) {
+    const xs = P.map(p => p[0]), ys = P.map(p => p[1]);
+    return {shape: 0, L: Math.min(...xs), R: Math.max(...xs), B: Math.min(...ys), T: Math.max(...ys)};
+  }
+  if (a.shape === 1 && P.length === 2) {
+    const r = Math.round((Math.hypot(...P[0]) + Math.hypot(...P[1])) / 2);
+    return {shape: 1, r, s: +uAngle(...P[0]).toFixed(2), e: +uAngle(...P[1]).toFixed(2), raw: P};
+  }
+  if (a.shape === 5) return {shape: 5, v: sortPoly(P.map(p => p.slice()))};
+  return {shape: a.shape, unsupported: true, v: P};
+}
+function sortPoly(v) { return v.sort((p, q) => uAngle(...p) - uAngle(...q)); }
+function sectorPts(m) {
+  if (m.raw) return m.raw;
+  const p = a => [Math.round(m.r * Math.cos(a * Math.PI / 180)), Math.round(m.r * Math.sin(a * Math.PI / 180))];
+  return [p(m.s), p(m.e)];
+}
+function modelToStored(m) {
+  if (m.shape === 0) return [[m.R, m.B], [m.L, m.B], [m.R, m.T], [m.L, m.T]].map(uToDev);
+  if (m.shape === 1) return sectorPts(m).map(uToDev);
+  if (m.shape === 5) return sortPoly(m.v.slice()).map(uToDev);
+  return [];
+}
+function outline(m) { // U-space polygon to draw
+  if (!m) return [];
+  if (m.shape === 0) return [[m.L, m.B], [m.R, m.B], [m.R, m.T], [m.L, m.T]];
+  if (m.shape === 1) {
+    const pts = [[0, 0]]; let s = m.s, e = m.e; if (e < s) e += 360;
+    const n = Math.max(8, Math.ceil((e - s) / 2));
+    for (let i = 0; i <= n; i++) { const a = (s + (e - s) * i / n) * Math.PI / 180; pts.push([m.r * Math.cos(a), m.r * Math.sin(a)]); }
+    return pts;
+  }
+  if (m.shape === 5) return [[0, 0], ...m.v];
+  return [];
+}
+function defaultModel(shape) {
+  if (shape === 0) return {shape: 0, L: -50, R: 50, B: 0, T: 100};
+  if (shape === 1) return {shape: 1, r: 150, s: 45, e: 135};
+  return {shape: 5, v: [[100, 100], [0, 150], [-100, 100]]};
+}
+function clone(m) { return m ? JSON.parse(JSON.stringify(m)) : m; }
+function code(g, l) { return g * 3 + l; }
+function getModel(c) {
+  if (S.preview) return modelFromStored(S.preview[c]);
+  if (S.edits[c]) return S.edits[c];
+  return modelFromStored(S.areas[c]);
+}
+function isDirty(c) { return !!S.edits[c]; }
+
+// ---------------------------------------------------------------- canvas
+const cv = $("#view"), ctx = cv.getContext("2d");
+const V = {scale: 0.25, ox: 0, oy: 0, w: 0, h: 0, dpr: 1};
+function resize() {
+  const r = cv.getBoundingClientRect(); V.dpr = window.devicePixelRatio || 1;
+  const first = V.w === 0;
+  V.w = r.width; V.h = r.height; cv.width = Math.round(r.width * V.dpr); cv.height = Math.round(r.height * V.dpr);
+  if (first) fitView();
+  draw();
+}
+function fitView() {
+  V.ox = V.w / 2; V.oy = V.h * 0.62;
+  V.scale = Math.min(V.w / 2, V.h * 0.6) / 600; // ~6 m visible ahead
+  draw();
+}
+const toS = (x, y) => [V.ox + S.flip * x * V.scale, V.oy - y * V.scale];
+const fromS = (sx, sy) => [S.flip * (sx - V.ox) / V.scale, (V.oy - sy) / V.scale];
+
+function niceStep(px) {
+  const steps = [5, 10, 20, 50, 100, 200, 250, 500, 1000];
+  for (const s of steps) if (s * V.scale >= px) return s;
+  return 2500;
+}
+let raf = 0;
+function draw() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); }
+function render() {
+  const c = ctx; c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
+  c.clearRect(0, 0, V.w, V.h);
+  const gridC = cssVar("--grid"), grid2 = cssVar("--grid2"), muted = cssVar("--muted");
+  // blind zone (225..315 deg)
+  c.fillStyle = cssVar("--blind"); c.beginPath(); c.moveTo(V.ox, V.oy);
+  const R = Math.hypot(V.w, V.h) * 2;
+  for (let a = 225; a <= 315; a += 5) { const [x, y] = toS(R / V.scale * Math.cos(a * Math.PI / 180), R / V.scale * Math.sin(a * Math.PI / 180)); c.lineTo(x, y); }
+  c.closePath(); c.fill();
+  // rings
+  const step = niceStep(55);
+  const maxR = Math.hypot(Math.max(V.ox, V.w - V.ox), Math.max(V.oy, V.h - V.oy)) / V.scale;
+  c.lineWidth = 1; c.font = "11px " + cssVar("--mono"); c.fillStyle = muted;
+  for (let r = step; r <= Math.min(maxR, MAXD); r += step) {
+    c.strokeStyle = (r % (step * 5) === 0) ? grid2 : gridC;
+    c.beginPath(); c.arc(V.ox, V.oy, r * V.scale, 0, Math.PI * 2); c.stroke();
+    const [lx, ly] = toS(0, r); c.fillText(r >= 100 ? (r / 100) + " m" : r + " cm", lx + 3, ly - 3);
+  }
+  // max range
+  c.setLineDash([6, 5]); c.strokeStyle = grid2; c.beginPath(); c.arc(V.ox, V.oy, MAXD * V.scale, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+  // spokes
+  for (let a = -45; a <= 225; a += 15) {
+    const L = Math.min(maxR, MAXD); const [x, y] = toS(L * Math.cos(a * Math.PI / 180), L * Math.sin(a * Math.PI / 180));
+    c.strokeStyle = (a % 45 === 0) ? grid2 : gridC; c.beginPath(); c.moveTo(V.ox, V.oy); c.lineTo(x, y); c.stroke();
+    if (a % 45 === 0) { const rr = Math.min(maxR * 0.9, step * 4.5); const [tx, ty] = toS(rr * Math.cos(a * Math.PI / 180), rr * Math.sin(a * Math.PI / 180)); c.fillText(a + "°", tx + 3, ty); }
+  }
+  // areas
+  const colors = [cssVar("--outer"), cssVar("--middle"), cssVar("--inner")];
+  for (let l = 0; l < 3; l++) {
+    if (S.hidden[l]) continue;
+    const m = getModel(code(S.group, l)); if (!m) continue;
+    const pts = outline(m); if (pts.length < 3) continue;
+    const selL = S.mode === "edit" && l === S.layer && !S.preview;
+    c.beginPath(); pts.forEach((p, i) => { const [x, y] = toS(...p); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.closePath();
+    c.globalAlpha = selL ? .30 : .18; c.fillStyle = colors[l]; c.fill(); c.globalAlpha = 1;
+    c.lineWidth = selL ? 2.2 : 1.4; c.strokeStyle = colors[l]; c.stroke();
+  }
+  // scan
+  if (S.scan && !S.preview) {
+    const {angles, dist} = S.scan; c.fillStyle = c.strokeStyle = cssVar("--scan");
+    if (S.draw === "line") {
+      // A beam with no return (distance 0) is a GAP in the line, not a point
+      // at the lidar centre: drawing it at the centre looked like an object
+      // touching the window.
+      c.beginPath(); let started = false;
+      for (let i = 0; i < dist.length; i++) {
+        const d = dist[i];
+        if (!d) { started = false; continue; }
+        const a = angles[i] * Math.PI / 180; const [x, y] = toS(d * Math.cos(a), d * Math.sin(a));
+        if (started) c.lineTo(x, y); else { c.moveTo(x, y); started = true; }
+      }
+      c.globalAlpha = .9; c.lineWidth = 1; c.stroke(); c.globalAlpha = 1;
+    } else {
+      for (let i = 0; i < dist.length; i++) {
+        if (!dist[i]) continue; const a = angles[i] * Math.PI / 180, d = dist[i];
+        const [x, y] = toS(d * Math.cos(a), d * Math.sin(a)); c.fillRect(x - 1.2, y - 1.2, 2.4, 2.4);
+      }
+    }
+  }
+  // origin
+  c.fillStyle = cssVar("--text"); c.beginPath(); c.arc(V.ox, V.oy, 4, 0, Math.PI * 2); c.fill();
+  // handles
+  if (S.mode === "edit" && !S.preview) {
+    const m = getModel(code(S.group, S.layer));
+    handles(m).forEach((h, i) => {
+      const [x, y] = toS(...h.p); c.beginPath(); c.rect(x - 5, y - 5, 10, 10);
+      c.fillStyle = (h.kind === "v" && h.i === S.sel) ? cssVar("--bad") : cssVar("--panel"); c.fill();
+      c.lineWidth = 1.5; c.strokeStyle = cssVar("--accent"); c.stroke();
+    });
+  }
+  if (S.preview) { c.fillStyle = muted; c.font = "12px sans-serif"; c.fillText("Showing areas from file (not the lidar). Close via Import / Export.", 12, 20); }
+}
+function handles(m) {
+  if (!m || m.unsupported) return [];
+  if (m.shape === 0) return [{kind: "c", c: "LB", p: [m.L, m.B]}, {kind: "c", c: "RB", p: [m.R, m.B]}, {kind: "c", c: "RT", p: [m.R, m.T]}, {kind: "c", c: "LT", p: [m.L, m.T]}];
+  if (m.shape === 1) { const P = sectorPts(m); return [{kind: "s", w: "s", p: P[0]}, {kind: "s", w: "e", p: P[1]}]; }
+  if (m.shape === 5) return m.v.map((p, i) => ({kind: "v", i, p}));
+  return [];
+}
+
+// ------------------------------------------------------------ interaction
+let drag = null;
+function hitHandle(sx, sy) {
+  if (S.mode !== "edit" || S.preview) return null;
+  const m = getModel(code(S.group, S.layer)); const hs = handles(m);
+  for (let i = hs.length - 1; i >= 0; i--) { const [x, y] = toS(...hs[i].p); if (Math.abs(x - sx) <= 7 && Math.abs(y - sy) <= 7) return hs[i]; }
+  return null;
+}
+function insideModel(m, ux, uy) {
+  const pts = outline(m); let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if (((yi > uy) !== (yj > uy)) && (ux < (xj - xi) * (uy - yi) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+function editable() { return S.mode === "edit" && !S.preview && S.state.ready && !S.state.busy && S.state.function_model !== 0; }
+function ensureEdit(c) { if (!S.edits[c]) S.edits[c] = clone(modelFromStored(S.areas[c])) || defaultModel(0); return S.edits[c]; }
+cv.addEventListener("mousedown", e => {
+  const r = cv.getBoundingClientRect(); const sx = e.clientX - r.left, sy = e.clientY - r.top;
+  const h = editable() ? hitHandle(sx, sy) : null;
+  const c = code(S.group, S.layer);
+  if (h) {
+    ensureEdit(c); drag = {type: "handle", h};
+    if (h.kind === "v") { S.sel = h.i; renderEditor(); }
+  } else if (editable() && getModel(c) && insideModel(getModel(c), ...fromS(sx, sy)) && !e.altKey) {
+    ensureEdit(c); drag = {type: "body", last: fromS(sx, sy).map(Math.round)};
+  } else {
+    drag = {type: "pan", sx, sy, ox: V.ox, oy: V.oy}; cv.classList.add("dragging");
+  }
+});
+window.addEventListener("mousemove", e => {
+  const r = cv.getBoundingClientRect(); const sx = e.clientX - r.left, sy = e.clientY - r.top;
+  const [ux, uy] = fromS(sx, sy);
+  if (sx >= 0 && sy >= 0 && sx <= V.w && sy <= V.h) {
+    $("#hud").textContent = `X ${ux.toFixed(0)}  Y ${uy.toFixed(0)} cm   ρ ${Math.hypot(ux, uy).toFixed(0)} cm  θ ${uAngle(ux, uy).toFixed(1)}°   grid ${niceStep(55)} cm`;
+  }
+  if (!drag) return;
+  if (drag.type === "pan") { V.ox = drag.ox + sx - drag.sx; V.oy = drag.oy + sy - drag.sy; draw(); return; }
+  const c = code(S.group, S.layer); const m = S.edits[c]; if (!m) return;
+  const X = Math.round(ux), Y = Math.round(uy);
+  if (drag.type === "body") {
+    const dx = X - drag.last[0], dy = Y - drag.last[1]; if (!dx && !dy) return; drag.last = [X, Y];
+    if (m.shape === 0) { m.L += dx; m.R += dx; m.B += dy; m.T += dy; }
+    else if (m.shape === 5) m.v = m.v.map(p => [p[0] + dx, p[1] + dy]);
+    else if (m.shape === 1) { /* sectors are anchored at the lidar: rotate instead */
+      const a0 = uAngle(X - dx, Y - dy), a1 = uAngle(X, Y); const d = a1 - a0; m.s = +(m.s + d).toFixed(2); m.e = +(m.e + d).toFixed(2); delete m.raw; }
+  } else {
+    const h = drag.h;
+    if (h.kind === "c") {
+      if (h.c[0] === "L") m.L = X; else m.R = X;
+      if (h.c[1] === "B") m.B = Y; else m.T = Y;
+    } else if (h.kind === "s") {
+      m.r = Math.round(Math.hypot(X, Y)); const a = +uAngle(X, Y).toFixed(2); if (h.w === "s") m.s = a; else m.e = a; delete m.raw;
+    } else if (h.kind === "v") { m.v[h.i] = [X, Y]; }
+  }
+  changed(false);
+});
+window.addEventListener("mouseup", () => {
+  if (drag && drag.type !== "pan") {
+    const m = S.edits[code(S.group, S.layer)];
+    if (m && m.shape === 0) { const L = Math.min(m.L, m.R), R = Math.max(m.L, m.R), B = Math.min(m.B, m.T), T = Math.max(m.B, m.T); Object.assign(m, {L, R, B, T}); }
+    if (m && m.shape === 5) { const sel = S.sel >= 0 ? m.v[S.sel] : null; sortPoly(m.v); S.sel = sel ? m.v.indexOf(sel) : -1; }
+    if (m && m.shape === 1 && m.e < m.s) { const t = m.s; m.s = m.e; m.e = t; }
+    changed(true);
+  }
+  drag = null; cv.classList.remove("dragging");
+});
+cv.addEventListener("dblclick", e => {
+  if (!editable()) return; const c = code(S.group, S.layer); const m = getModel(c);
+  if (!m || m.shape !== 5) return;
+  const r = cv.getBoundingClientRect(); const [ux, uy] = fromS(e.clientX - r.left, e.clientY - r.top);
+  const mm = ensureEdit(c); if (mm.v.length >= 16) { toast("A polygon has up to 16 vertices"); return; }
+  const p = [Math.round(ux), Math.round(uy)]; mm.v.push(p); sortPoly(mm.v); S.sel = mm.v.indexOf(p); changed(true);
+});
+cv.addEventListener("wheel", e => {
+  e.preventDefault(); const r = cv.getBoundingClientRect(); const sx = e.clientX - r.left, sy = e.clientY - r.top;
+  const k = Math.exp(-e.deltaY * 0.0015); const ns = Math.min(8, Math.max(0.01, V.scale * k)); const f = ns / V.scale;
+  V.ox = sx - (sx - V.ox) * f; V.oy = sy - (sy - V.oy) * f; V.scale = ns; draw();
+}, {passive: false});
+window.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if ((e.key === "Delete" || e.key === "Backspace") && editable()) {
+    const c = code(S.group, S.layer); const m = S.edits[c] || getModel(c);
+    if (m && m.shape === 5 && S.sel >= 0) { const mm = ensureEdit(c); if (mm.v.length <= 2) { toast("A polygon needs at least 2 vertices"); return; } mm.v.splice(S.sel, 1); S.sel = -1; changed(true); e.preventDefault(); }
+  }
+});
+
+let vTimer = 0;
+function changed(final) {
+  draw(); renderLayers();
+  if (final) renderEditor(); else updateEditorInputs();
+  clearTimeout(vTimer); vTimer = setTimeout(validate, 250);
+}
+async function validate() {
+  const c = code(S.group, S.layer); const m = S.edits[c];
+  if (!m) { $("#edErr").textContent = ""; return; }
+  try {
+    const j = await fetch("/api/areas/validate", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({items: [{code: c, shape: m.shape, points: modelToStored(m)}]})}).then(r => r.json());
+    $("#edErr").textContent = j.ok ? "" : j.errors.map(x => x.error).join("\n");
+  } catch (e) { /* server gone */ }
+}
+
+// ---------------------------------------------------------------- sidebar
+function renderLayers() {
+  const box = $("#layers"); box.innerHTML = "";
+  const colors = [cssVar("--outer"), cssVar("--middle"), cssVar("--inner")];
+  for (let l = 0; l < 3; l++) {
+    const c = code(S.group, l); const m = getModel(c);
+    const d = document.createElement("div"); d.className = "layer" + (S.mode === "edit" && l === S.layer ? " sel" : "");
+    d.innerHTML = `<span class="sw" style="background:${colors[l]}"></span><span>${LAYERS[l]} <span class="note">· ${m ? (SHAPES[m.shape] || "type " + m.shape) : "—"}</span></span>` +
+      `<span class="dirty">${isDirty(c) ? "unsaved" : ""}</span><span class="vis" data-l="${l}">${S.hidden[l] ? "show" : "hide"}</span>`;
+    d.addEventListener("click", ev => {
+      if (ev.target.classList.contains("vis")) { S.hidden[l] = !S.hidden[l]; renderLayers(); draw(); return; }
+      S.layer = l; S.sel = -1; renderLayers(); renderEditor(); draw();
+    });
+    box.appendChild(d);
+  }
+}
+function num(id, v, step = 1) { return `<input type="number" id="${id}" value="${v}" step="${step}">`; }
+function renderEditor() {
+  const show = S.mode === "edit" && !S.preview;
+  $("#editor").style.display = show ? "" : "none"; if (!show) return;
+  const c = code(S.group, S.layer); const m = getModel(c);
+  $("#edTitle").textContent = `Group ${S.group + 1} · ${LAYERS[S.layer]}`;
+  $$("#segShape button").forEach(b => b.classList.toggle("on", m && +b.dataset.v === m.shape));
+  const en = editable();
+  $$("#segShape button").forEach(b => b.disabled = !en);
+  let h = "";
+  if (!m) h = `<div class="note">No area data. Pick a shape to create one.</div>`;
+  else if (m.unsupported) h = `<div class="note">This layer uses shape type ${m.shape}, which the Windows tool can't edit either. Pick a shape to replace it.</div>`;
+  else if (m.shape === 0) h = `<div class="row"><label style="width:60px">Left X</label>${num("eL", m.L)}<label>Right X</label>${num("eR", m.R)}</div>
+      <div class="row"><label style="width:60px">Near Y</label>${num("eB", m.B)}<label>Far Y</label>${num("eT", m.T)}</div>
+      <div class="note">Width ${m.R - m.L} cm × length ${m.T - m.B} cm. Drag corners or the body on the view.</div>`;
+  else if (m.shape === 1) h = `<div class="row"><label style="width:60px">Radius</label>${num("eRad", m.r)} cm</div>
+      <div class="row"><label style="width:60px">Start</label>${num("eS", m.s, 0.5)}°<label>End</label>${num("eE", m.e, 0.5)}°</div>
+      <div class="note">Pie slice from the lidar, counter-clockwise from start to end. Drag the two end points or rotate by dragging the body.</div>`;
+  else if (m.shape === 5) {
+    h = `<table class="pts"><tr><th>#</th><th>X</th><th>Y</th><th>θ</th><th></th></tr>` +
+      m.v.map((p, i) => `<tr class="${i === S.sel ? "sel" : ""}"><td>${i + 1}</td><td><input type="number" data-i="${i}" data-k="0" value="${p[0]}"></td><td><input type="number" data-i="${i}" data-k="1" value="${p[1]}"></td><td>${uAngle(...p).toFixed(1)}°</td><td><button data-del="${i}" style="padding:0 6px">✕</button></td></tr>`).join("") +
+      `</table><div class="row" style="margin-top:6px"><button id="eAdd">Add vertex</button><span class="note">${m.v.length}/16 · plus the lidar origin. Double-click the view to add, Delete removes the selected vertex.</span></div>`;
+  }
+  $("#edBody").innerHTML = h;
+  $$("#edBody input").forEach(inp => { inp.disabled = !en; inp.addEventListener("change", onEditorInput); });
+  $$("#edBody button").forEach(b => b.disabled = !en);
+  $$("#edBody [data-del]").forEach(b => b.addEventListener("click", () => {
+    const mm = ensureEdit(c); if (mm.v.length <= 2) { toast("A polygon needs at least 2 vertices"); return; }
+    mm.v.splice(+b.dataset.del, 1); S.sel = -1; changed(true);
+  }));
+  const add = $("#eAdd"); if (add) add.addEventListener("click", () => {
+    const mm = ensureEdit(c); if (mm.v.length >= 16) { toast("A polygon has up to 16 vertices"); return; }
+    let p;
+    if (S.sel >= 0 && S.sel < mm.v.length - 1) { const a = mm.v[S.sel], b = mm.v[S.sel + 1]; p = [Math.round((a[0] + b[0]) / 2), Math.round((a[1] + b[1]) / 2)]; }
+    else { const a = mm.v[mm.v.length - 1]; const ang = uAngle(...a) + 10, r = Math.hypot(...a); p = [Math.round(r * Math.cos(ang * Math.PI / 180)), Math.round(r * Math.sin(ang * Math.PI / 180))]; }
+    mm.v.push(p); sortPoly(mm.v); S.sel = mm.v.indexOf(p); changed(true);
+  });
+  $("#btnRevert").disabled = !isDirty(c);
+  $("#btnSave").disabled = !en || ![0, 1, 2].some(l => isDirty(code(S.group, l)));
+}
+function updateEditorInputs() {
+  const m = S.edits[code(S.group, S.layer)]; if (!m) return;
+  const set = (id, v) => { const e = document.getElementById(id); if (e && document.activeElement !== e) e.value = v; };
+  if (m.shape === 0) { set("eL", m.L); set("eR", m.R); set("eB", m.B); set("eT", m.T); }
+  if (m.shape === 1) { set("eRad", m.r); set("eS", m.s); set("eE", m.e); }
+  if (m.shape === 5) $$("#edBody input[data-i]").forEach(inp => { const p = m.v[+inp.dataset.i]; if (p && document.activeElement !== inp) inp.value = p[+inp.dataset.k]; });
+  $("#btnSave").disabled = !editable() || ![0, 1, 2].some(l => isDirty(code(S.group, l)));
+  $("#btnRevert").disabled = false;
+}
+function onEditorInput(e) {
+  const c = code(S.group, S.layer); const m = ensureEdit(c); const v = Math.round(+e.target.value * 100) / 100;
+  if (!isFinite(v)) return;
+  const id = e.target.id;
+  if (m.shape === 0) { const k = {eL: "L", eR: "R", eB: "B", eT: "T"}[id]; if (k) m[k] = Math.round(v); const L = Math.min(m.L, m.R), R = Math.max(m.L, m.R), B = Math.min(m.B, m.T), T = Math.max(m.B, m.T); Object.assign(m, {L, R, B, T}); }
+  if (m.shape === 1) { if (id === "eRad") m.r = Math.round(v); if (id === "eS") m.s = v; if (id === "eE") m.e = v; delete m.raw; }
+  if (m.shape === 5 && e.target.dataset.i !== undefined) { m.v[+e.target.dataset.i][+e.target.dataset.k] = Math.round(v); sortPoly(m.v); }
+  changed(true);
+}
+$$("#segShape button").forEach(b => b.addEventListener("click", () => {
+  if (!editable()) return; const c = code(S.group, S.layer); const shape = +b.dataset.v;
+  const cur = getModel(c); if (cur && cur.shape === shape) return;
+  const stored = modelFromStored(S.areas[c]);
+  S.edits[c] = (stored && stored.shape === shape) ? clone(stored) : defaultModel(shape);
+  S.sel = -1; changed(true);
+}));
+$("#btnRevert").addEventListener("click", () => { delete S.edits[code(S.group, S.layer)]; S.sel = -1; $("#edErr").textContent = ""; changed(true); });
+$("#btnSave").addEventListener("click", async () => {
+  const items = [0, 1, 2].map(l => code(S.group, l)).filter(isDirty).map(c => ({code: c, shape: S.edits[c].shape, points: modelToStored(S.edits[c])}));
+  if (!items.length) return;
+  const names = items.map(i => LAYERS[i.code % 3]).join(", ");
+  if (!confirm(`Write area group ${S.group + 1} (${names}) to the lidar?\n\nMonitoring stops briefly while the areas are saved. Make sure the vehicle is in a safe state.`)) return;
+  $("#btnSave").disabled = true;
+  try {
+    const j = await api("/api/areas/save", {items});
+    j.results.forEach(r => { if (r.ok) delete S.edits[r.code]; });
+    j.areas.forEach(a => S.areas[a.code] = a);
+    toast(j.ok ? "Saved to lidar" : "Some layers were not saved - see the log", 4000);
+  } catch (e) { toast("Save failed: " + e.message, 6000); }
+  changed(true);
+});
+
+function renderState() {
+  const st = S.state;
+  const pill = $("#connPill");
+  pill.textContent = st.connected ? (st.ready ? "online" : (st.busy || "connecting")) : "offline";
+  pill.className = "pill " + (st.connected ? (st.ready ? "ok" : "warn") : "");
+  $("#btnConnect").textContent = st.connected ? "Disconnect" : "Connect";
+  $("#btnConnect").classList.toggle("primary", !st.connected);
+  ["#port", "#baud", "#proto", "#btnRefresh"].forEach(s => $(s).disabled = !!st.connected);
+  let status = "Not connected";
+  if (st.connected) status = st.busy ? st.busy + "…" : (st.ready ? (st.error_code ? `Error E${st.error_code}: ${st.error_text}` : "Normal operation") : "Connected");
+  $("#stStatus").textContent = status; $("#stStatus").style.color = st.error_code ? cssVar("--bad") : "";
+  $("#stFw").textContent = st.version || "—"; $("#stSn").textContent = st.serial_no || "—";
+  $("#stMode").textContent = st.function_model === undefined || st.function_model < 0 ? "—" : (["Navigation", "Obstacle avoidance", "Navigation + obstacle avoidance"][st.function_model] || "?") + (st.trigger_mode ? ` · groups via ${st.trigger_mode === "io" ? "I/O inputs" : "protocol"}` : "");
+  $("#stScan").textContent = st.ready ? `${st.scan_area[0]}° … ${st.scan_area[1]}°` : "—";
+  $("#stWork").textContent = st.work_area >= 0 ? "Area group " + (st.work_area + 1) : "—";
+  lamps(st.inputs || [], st.outputs || []);
+  const ready = st.ready && !st.busy;
+  $$("#segRun button").forEach(b => { b.disabled = !st.connected || !st.ready; b.classList.toggle("on", st.connected && ((+b.dataset.v === 1) === !!st.monitoring)); });
+  $("#btnReload").disabled = !ready || st.function_model === 0;
+  $("#btnParams").disabled = !ready; $("#btnImpExp").disabled = false;
+  $$("#segMode button")[1].disabled = st.function_model === 0;
+  renderEditor();
+}
+function lamps(ins, outs) {
+  $("#lampsIn").innerHTML = [0, 1, 2, 3].map(i => `<span class="lamp"><i class="${ins[i] ? "in-on" : ""}"></i>IN${i + 1}</span>`).join("");
+  $("#lampsOut").innerHTML = [0, 1, 2].map(i => `<span class="lamp"><i class="${outs[i] ? "out-on" : ""}"></i>OUT${i + 1}${outs[i] ? " triggered" : ""}</span>`).join("");
+}
+function setGroup(g, user) {
+  if (g === S.group) return;
+  const dirty = [0, 1, 2].some(l => isDirty(code(S.group, l)));
+  if (dirty && user && !confirm("Group " + (S.group + 1) + " has unsaved changes. Discard them?")) { $("#group").value = S.group; return; }
+  if (dirty) [0, 1, 2].forEach(l => delete S.edits[code(S.group, l)]);
+  S.group = g; S.sel = -1; $("#group").value = g; renderLayers(); renderEditor(); draw();
+}
+
+// ------------------------------------------------------------- toolbar
+async function loadPorts() {
+  try {
+    const j = await api("/api/ports"); const sel = $("#port"); const prev = sel.value || localStorage.getItem("lr_port");
+    sel.innerHTML = j.ports.length ? j.ports.map(p => `<option value="${p.device}">${p.device.replace("/dev/", "")}${p.description && p.description !== "n/a" ? " — " + p.description : ""}</option>`).join("") : `<option value="">No serial ports found</option>`;
+    if (prev && j.ports.some(p => p.device === prev)) sel.value = prev;
+    const b = $("#baud"); if (!b.options.length) { b.innerHTML = j.bauds.map(x => `<option>${x}</option>`).join(""); b.value = localStorage.getItem("lr_baud") || "115200"; }
+  } catch (e) { toast(e.message); }
+}
+$("#btnRefresh").addEventListener("click", loadPorts);
+$("#btnConnect").addEventListener("click", async () => {
+  try {
+    if (S.state.connected) { await api("/api/disconnect", {}); return; }
+    const port = $("#port").value; if (!port) { toast("Plug in the lidar's USB adapter, then press ↻"); return; }
+    try { localStorage.setItem("lr_port", port); localStorage.setItem("lr_baud", $("#baud").value); } catch (e) {}
+    S.edits = {}; S.scan = null;
+    await api("/api/connect", {port, baud: +$("#baud").value, protocol: $("#proto").value});
+  } catch (e) { toast(e.message, 6000); }
+});
+$$("#segRun button").forEach(b => b.addEventListener("click", () => api("/api/monitor", {on: b.dataset.v === "1"}).catch(e => toast(e.message))));
+$$("#segMode button").forEach(b => b.addEventListener("click", () => {
+  if (b.disabled) return; S.mode = b.dataset.v; $$("#segMode button").forEach(x => x.classList.toggle("on", x === b));
+  if (S.mode === "monitor") { [0, 1, 2].forEach(l => { const c = code(S.group, l); if (isDirty(c)) {} }); }
+  renderLayers(); renderEditor(); draw();
+}));
+$$("#segDraw button").forEach(b => b.addEventListener("click", () => { S.draw = b.dataset.v; $$("#segDraw button").forEach(x => x.classList.toggle("on", x === b)); draw(); }));
+$$("#segMount button").forEach(b => b.addEventListener("click", () => { S.flip = +b.dataset.v; $$("#segMount button").forEach(x => x.classList.toggle("on", x === b)); draw(); }));
+$("#btnFit").addEventListener("click", fitView);
+$("#follow").addEventListener("change", e => { S.follow = e.target.checked; if (S.follow && S.state.work_area >= 0 && S.mode === "monitor") setGroup(S.state.work_area, false); });
+$("#group").innerHTML = Array.from({length: 16}, (_, i) => `<option value="${i}">Area group ${i + 1}</option>`).join("");
+$("#group").addEventListener("change", e => { $("#follow").checked = S.follow = false; setGroup(+e.target.value, true); });
+$("#btnReload").addEventListener("click", async () => {
+  if (Object.keys(S.edits).length && !confirm("Discard unsaved edits and reload all areas from the lidar?")) return;
+  S.edits = {}; try { await api("/api/areas/reload", {}); } catch (e) { toast(e.message); }
+});
+$("#btnClearLog").addEventListener("click", () => $("#log").innerHTML = "");
+$("#btnQuit").addEventListener("click", async () => {
+  if (!confirm("Quit the configurator? The serial port will be closed.")) return;
+  try { await api("/api/quit", {}); } catch (e) {}
+  document.body.innerHTML = '<div style="margin:auto;padding:40px;text-align:center">The configurator has stopped. You can close this tab.</div>';
+});
+
+// ---------------------------------------------------------- params dialog
+function initDialogs() {
+  $$("dialog [data-close]").forEach(b => b.addEventListener("click", () => b.closest("dialog").close()));
+  const opts = (arr, f) => arr.map((x, i) => `<option value="${f ? f(x, i).v : i}">${f ? f(x, i).t : x}</option>`).join("");
+  $("#pWidth").innerHTML = opts(S.meta.widths, w => ({v: w, t: w + " mm"}));
+  $("#pResp").innerHTML = opts(S.meta.response_ms, (m, i) => ({v: i + 1, t: m + " ms"}));
+  $("#pSens").innerHTML = opts([1, 2, 3, 4, 5, 6, 7, 8, 9], s => ({v: s, t: "Level " + s}));
+  $("#pGroup").innerHTML = opts([...Array(16).keys()], g => ({v: g, t: "Group " + (g + 1)}));
+  $("#pWa").innerHTML = opts([...Array(16).keys()], g => ({v: g, t: "Group " + (g + 1)}));
+  ["#pLo", "#pLm", "#pLi"].forEach(s => $(s).innerHTML = opts(S.meta.colors));
+  $("#pLevelType").innerHTML = opts(S.meta.level_types);
+}
+$("#btnParams").addEventListener("click", () => { $("#pWaRow").style.display = S.state.trigger_mode === "protocol" ? "" : "none"; $("#dlgParams").showModal(); });
+$("#pRead").addEventListener("click", async () => {
+  $("#pMsg").textContent = "Reading…";
+  try {
+    const p = (await api("/api/params/get", {})).params;
+    if (p.detect_width !== undefined) $("#pWidth").value = p.detect_width;
+    if (p.recovery_delay !== undefined) $("#pDelay").value = p.recovery_delay;
+    if (p.indicator) { $("#pLo").value = p.indicator[0]; $("#pLm").value = p.indicator[1]; $("#pLi").value = p.indicator[2]; }
+    if (p.area_enable !== undefined) $("#pEnable").value = p.area_enable;
+    if (p.scan_area) { $("#pScanS").value = p.scan_area[0]; $("#pScanE").value = p.scan_area[1]; }
+    if (p.level_type !== undefined) $("#pLevelType").value = p.level_type;
+    if (p.work_area_switch !== undefined) $("#pWa").value = p.work_area_switch;
+    if (p.response_levels) {
+      const R = p.response_levels, Sn = p.sensitivity_levels;
+      let h = `<div class="h">Group</div><div class="h">Outer</div><div class="h">Middle</div><div class="h">Inner</div>`;
+      for (let g = 0; g < 16; g++) { h += `<div class="h">${g + 1}</div>`; for (let l = 0; l < 3; l++) { const i = g * 3 + l; h += `<div>${S.meta.response_ms[R[i] - 1] || "?"} ms · L${Sn[i]}</div>`; } }
+      $("#pLevels").innerHTML = h;
+      const i = (+$("#pGroup").value) * 3 + (+$("#pLayer").value); $("#pResp").value = R[i]; $("#pSens").value = Sn[i];
+    }
+    $("#pMsg").textContent = p.errors ? "Read with errors: " + p.errors.join("; ") : "Read OK";
+  } catch (e) { $("#pMsg").textContent = e.message; }
+});
+$$("#dlgParams [data-set]").forEach(b => b.addEventListener("click", async () => {
+  const name = b.dataset.set; let body = {name};
+  if (name === "detect_width") body.value = +$("#pWidth").value;
+  if (name === "recovery_delay") body.value = +$("#pDelay").value;
+  if (name === "detect_level") Object.assign(body, {all: document.querySelector("input[name=pScope]:checked").value === "all", group: +$("#pGroup").value, layer: +$("#pLayer").value, response: +$("#pResp").value, sensitivity: +$("#pSens").value});
+  if (name === "indicator") body.value = [+$("#pLo").value, +$("#pLm").value, +$("#pLi").value];
+  if (name === "area_enable") body.value = +$("#pEnable").value;
+  if (name === "scan_area") Object.assign(body, {start: +$("#pScanS").value, end: +$("#pScanE").value});
+  if (name === "level_type") body.value = +$("#pLevelType").value;
+  if (name === "work_area_switch") body.value = +$("#pWa").value;
+  if (name === "detect_level" && body.all && !confirm("Apply this response time and sensitivity to all 48 areas?")) return;
+  b.disabled = true; $("#pMsg").textContent = "Writing…";
+  try { $("#pMsg").textContent = (await api("/api/params/set", body)).msg; } catch (e) { $("#pMsg").textContent = "Failed: " + e.message; }
+  b.disabled = false;
+}));
+
+// ------------------------------------------------------- import / export
+let ieRaw = null, ieCfg = null;
+$("#btnImpExp").addEventListener("click", () => { $("#btnExport").disabled = $("#btnImport").disabled = !(S.state.ready && !S.state.busy); if (ieCfg && S.state.ready) $("#btnImport").disabled = false; else $("#btnImport").disabled = true; $("#dlgIE").showModal(); });
+$("#btnExport").addEventListener("click", async () => {
+  const chinese = $("#ieLang").value === "1"; $("#ieProgress").textContent = "Exporting…";
+  try {
+    const r = await fetch("/api/export", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({chinese})});
+    if (!r.ok) throw new Error((await r.json()).error);
+    const blob = await r.blob(); const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+    a.download = (chinese ? "C" : "E") + "Temp-LR-1008.ini"; document.body.appendChild(a); a.click(); a.remove();
+    $("#ieProgress").textContent = "Exported - saved to your Downloads folder.";
+  } catch (e) { $("#ieProgress").textContent = "Export failed: " + e.message; }
+});
+$("#ieFile").addEventListener("change", async e => {
+  const f = e.target.files[0]; ieRaw = null; ieCfg = null; $("#btnImport").disabled = $("#btnShowFile").disabled = true; $("#iePreview").textContent = "";
+  if (!f) return;
+  ieRaw = await f.arrayBuffer();
+  try {
+    const r = await fetch("/api/import/preview", {method: "POST", body: ieRaw}); const j = await r.json();
+    if (!j.ok) throw new Error(j.error);
+    ieCfg = j.config;
+    const shapes = {}; ieCfg.areas.forEach(a => shapes[SHAPES[a.shape] || a.shape] = (shapes[SHAPES[a.shape] || a.shape] || 0) + 1);
+    $("#iePreview").innerHTML = `<b>${ieCfg.laser_type}</b> · saved ${ieCfg.config_time || "?"} · 48 areas (${Object.entries(shapes).map(([k, v]) => v + " " + k.toLowerCase()).join(", ")}) · recovery ${ieCfg.recovery} ms · min width ${ieCfg.min_width} mm` +
+      (j.extras_complete ? "" : `<br><span style="color:var(--warn)">This file has no level-type / resolution / lamp / scan-range entries, so those settings will be left as they are.</span>`) +
+      (ieCfg.laser_type !== "LR-1008" ? `<br><span style="color:var(--bad)">The file is not for an LR-1008.</span>` : "");
+    $("#btnShowFile").disabled = false; $("#btnImport").disabled = !(S.state.ready && !S.state.busy) || ieCfg.laser_type !== "LR-1008";
+  } catch (err) { $("#iePreview").textContent = "Can't read this file: " + err.message; }
+});
+$("#btnShowFile").addEventListener("click", () => {
+  if (S.preview) { S.preview = null; $("#btnShowFile").textContent = "Show file areas in viewer"; }
+  else if (ieCfg) { S.preview = ieCfg.areas; $("#btnShowFile").textContent = "Back to lidar areas"; }
+  renderLayers(); renderEditor(); draw();
+});
+$("#btnImport").addEventListener("click", async () => {
+  if (!ieRaw) return;
+  if (!confirm("Write every area and area parameter from this file into the lidar?\n\nThis overwrites all 48 areas. The lidar stops monitoring while it saves (up to ~150 s) and must be restarted afterwards. Do not power it off.")) return;
+  $("#btnImport").disabled = true; $("#ieProgress").textContent = "Importing…";
+  try {
+    const r = await fetch("/api/import", {method: "POST", body: ieRaw}); const j = await r.json();
+    $("#ieProgress").textContent = j.ok ? j.msg : "Import failed: " + j.error;
+  } catch (e) { $("#ieProgress").textContent = "Import failed: " + e.message; }
+  $("#btnImport").disabled = false;
+});
+
+// ------------------------------------------------------------- events
+function connectEvents() {
+  const es = new EventSource("/api/events");
+  es.addEventListener("state", e => {
+    const prev = S.state; S.state = JSON.parse(e.data);
+    if (!S.state.connected && prev.connected) { S.scan = null; }
+    if (S.state.function_model === 0 && S.mode === "edit") { S.mode = "monitor"; $$("#segMode button").forEach(x => x.classList.toggle("on", x.dataset.v === "monitor")); }
+    if (S.follow && S.state.work_area >= 0 && S.mode === "monitor" && S.state.work_area !== S.group) setGroup(S.state.work_area, false);
+    renderState(); draw();
+  });
+  es.addEventListener("status", e => {
+    const st = JSON.parse(e.data); Object.assign(S.state, st);
+    if (S.follow && st.work_area >= 0 && S.mode === "monitor" && st.work_area !== S.group) setGroup(st.work_area, false);
+    renderState();
+  });
+  es.addEventListener("scan", e => { S.scan = JSON.parse(e.data); draw(); });
+  es.addEventListener("areas", e => { JSON.parse(e.data).areas.forEach(a => S.areas[a.code] = a); renderLayers(); renderEditor(); draw(); });
+  es.addEventListener("log", e => logLine(JSON.parse(e.data)));
+  es.addEventListener("progress", e => { const p = JSON.parse(e.data); $("#ieProgress").textContent = p.msg; });
+  es.onerror = () => { $("#connPill").textContent = "app stopped?"; };
+}
+
+(async function boot() {
+  try {
+    const j = await api("/api/state");
+    S.state = j.state; S.meta = j.meta; (j.logs || []).forEach(logLine);
+    if (j.areas) j.areas.areas.forEach(a => S.areas[a.code] = a);
+  } catch (e) { toast("Can't reach the configurator: " + e.message, 10000); }
+  initDialogs(); await loadPorts(); renderLayers(); renderState();
+  new ResizeObserver(resize).observe($("#viewWrap")); resize();
+  connectEvents();
+})();
+</script>
+</body>
+</html>
