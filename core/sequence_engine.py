@@ -41,16 +41,6 @@ class SequencePLCFault(Exception):
     pass
 
 
-def _tag_match(trig: dict, tag_hex: str) -> bool:
-    """"rfid_tag" is one tag ("00AC") or a list of tags that all do the same
-    (["00AC", "00DC"]: a second tag at a fork in case the first is missed;
-    the cooldown makes the second read do nothing when the first was read)."""
-    t = trig.get("rfid_tag")
-    if isinstance(t, (list, tuple)):
-        return tag_hex in t
-    return t == tag_hex
-
-
 class SequenceEngine:
 
     def __init__(self, state, sequence_defs):
@@ -141,14 +131,14 @@ class SequenceEngine:
         for seq in self._sequences:
             trig = seq["trigger"]
 
-            if trig["type"] == "rfid" and _tag_match(trig, tag_hex):
+            if trig["type"] == "rfid" and trig["rfid_tag"] == tag_hex:
                 if not self._category_enabled(seq):
                     continue
                 if not self._check_preconditions(seq, now):
                     continue
                 self._active_task = asyncio.create_task(self._run_sequence(seq))
 
-            elif trig["type"] == "rfid_then_marker" and _tag_match(trig, tag_hex):
+            elif trig["type"] == "rfid_then_marker" and trig["rfid_tag"] == tag_hex:
                 if not self._category_enabled(seq):
                     continue
                 if not self._check_preconditions(seq, now):

@@ -29,13 +29,10 @@ def _build_target_map():
     tag_targets = {}
     for seq in config.SEQUENCES:
         trigger = seq.get("trigger", {})
-        tags = trigger.get("rfid_tag")
-        tags = tags if isinstance(tags, (list, tuple)) else [tags]
-        for tag in tags:
-            if trigger.get("type") == "rfid" and "requires_target" in trigger:
-                tag_targets[tag] = trigger["requires_target"]
-            elif trigger.get("type") == "rfid" and "unless_target" in trigger:
-                tag_targets.setdefault(tag, "not " + trigger["unless_target"])
+        if trigger.get("type") == "rfid" and "requires_target" in trigger:
+            tag_targets[trigger["rfid_tag"]] = trigger["requires_target"]
+        elif trigger.get("type") == "rfid" and "unless_target" in trigger:
+            tag_targets.setdefault(trigger["rfid_tag"], "not " + trigger["unless_target"])
     return tag_targets
 
 
