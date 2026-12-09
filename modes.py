@@ -132,7 +132,7 @@ async def auto_mode(state, engine=None):
     recent_out           = collections.deque(maxlen=100)   # last ~1 s of steering output
     resync_d             = False  # first frame after a hold: no derivative kick
     blend_from           = None   # gains of the previous speed mode while the speed changes
-    marker_hold          = {}     # marker pattern -> [first seen, last seen] (monotonic s)
+    marker_hold          = {}     # marker pattern -> [first seen, last seen, used] (monotonic s)
     start_pair           = None   # AUTO started ON the homepost marker pair (None = no frame yet)
     start_pair_last      = 0.0    # last time a marker was seen while leaving that pair
     blend_v0             = 0.0    # speed when the speed mode changed
@@ -374,10 +374,16 @@ async def auto_mode(state, engine=None):
                         _now = time.monotonic()
                         _h = marker_hold.get(_pat)
                         if _h is None or _now - _h[1] > MARKER_GAP_S:
-                            _h = [_now, _now]
+                            _h = [_now, _now, False]     # new strip: [first seen, last seen, used]
                         _h[1] = _now
                         marker_hold[_pat] = _h
-                        await engine.on_marker(_pat, held_s=_now - _h[0])
+                        # One strip = one action: once a marker sequence fired on
+                        # it, it is ignored until the AGV has driven off it, so
+                        # e.g. a long RIGHT strip (MEDIUM -> SLOW at 0.5 s) cannot
+                        # go on to SLOW -> HIGH at 1 s (marker_right_slow_to_high).
+                        if not _h[2]:
+                            if await engine.on_marker(_pat, held_s=_now - _h[0]):
+                                _h[2] = True
 
                 # ── Acceleration / deceleration ramp ──────────────────────────
                 # Real time between sensor frames (~10 Hz), so the rates are true
