@@ -126,6 +126,7 @@ def _build_state_snapshot():
         "track_noise":          dict(s.track_noise or {}),
         "sensor_hold_active":   s.sensor_hold_active,
         "lidar_enabled":        config.LIDAR_ENABLED,
+        "lidar_in_manual":      config.LIDAR_IN_MANUAL,
         "lidar_zone":           s.lidar_zone,
         "lidar_ignored":        s.lidar_ignored,
         "lidar_area":           list(s.lidar_area),
@@ -709,6 +710,7 @@ def api_params():
             "RFID Sequence":      config.SEQ_ENABLED,
             "SLMP Enabled":       config.SLMP_ENABLED,
             "Lidar":              config.LIDAR_ENABLED,
+            "Lidar in manual":    config.LIDAR_IN_MANUAL,
         },
         "Hardware": {
             "V Range":            config.V_RANGE,
@@ -728,7 +730,8 @@ def api_set_features():
         return jsonify({"error": "state not initialised"}), 503
 
     data    = request.get_json(silent=True) or {}
-    allowed = {"CAN_ENABLED", "NAV_ENABLED", "SEQ_ENABLED", "SLMP_ENABLED", "LIDAR_ENABLED"}
+    allowed = {"CAN_ENABLED", "NAV_ENABLED", "SEQ_ENABLED", "SLMP_ENABLED", "LIDAR_ENABLED",
+               "LIDAR_IN_MANUAL"}
     updates = {k: v for k, v in data.items() if k in allowed}
     if not updates:
         return jsonify({"error": "no valid feature flags provided"}), 400
@@ -739,24 +742,30 @@ def api_set_features():
     # The lidar switch works in every mode, also while AUTO is running / held by
     # the lidar: it is a plain flag read live by auto_mode (no driver to restart).
     mode = _state.current_mode
-    if mode in ("running", "emergency") and set(updates) - {"LIDAR_ENABLED"}:
+    if mode in ("running", "emergency") and set(updates) - {"LIDAR_ENABLED", "LIDAR_IN_MANUAL"}:
         return jsonify({"error": f"Cannot change settings while AGV is {mode}"}), 403
 
     # Saved to data/ (config.LIDAR_SWITCH_FILE) so it is kept after a restart.
-    if "LIDAR_ENABLED" in updates:
-        config.LIDAR_ENABLED = bool(updates.pop("LIDAR_ENABLED"))
-        _state.lidar_zone = None
+    if "LIDAR_ENABLED" in updates or "LIDAR_IN_MANUAL" in updates:
+        if "LIDAR_ENABLED" in updates:
+            config.LIDAR_ENABLED = bool(updates.pop("LIDAR_ENABLED"))
+            _state.lidar_zone = None
+            if config.LIDAR_ENABLED:
+                logger.info("[HMI] Lidar safety ENABLED from the web (mode %s)", mode)
+            else:
+                logger.warning("[HMI] Lidar safety DISABLED from the web (mode %s) — saved, kept after restart", mode)
+        if "LIDAR_IN_MANUAL" in updates:
+            config.LIDAR_IN_MANUAL = bool(updates.pop("LIDAR_IN_MANUAL"))
+            logger.info("[HMI] Lidar in MANUAL %s from the web — saved",
+                        "ENABLED" if config.LIDAR_IN_MANUAL else "DISABLED")
         try:
             os.makedirs(os.path.dirname(config.LIDAR_SWITCH_FILE), exist_ok=True)
             with open(config.LIDAR_SWITCH_FILE, "w") as f:
                 json.dump({"LIDAR_ENABLED": config.LIDAR_ENABLED,
+                           "LIDAR_IN_MANUAL": config.LIDAR_IN_MANUAL,
                            "changed": time.strftime("%Y-%m-%d %H:%M:%S")}, f)
         except OSError as e:
             logger.error("[HMI] could not save the lidar switch: %s", e)
-        if config.LIDAR_ENABLED:
-            logger.info("[HMI] Lidar safety ENABLED from the web (mode %s)", mode)
-        else:
-            logger.warning("[HMI] Lidar safety DISABLED from the web (mode %s) — saved, kept after restart", mode)
 
     if updates and _manager is None:
         return jsonify({"error": "driver manager unavailable"}), 503
@@ -779,6 +788,7 @@ def api_set_features():
         "SEQ_ENABLED":  config.SEQ_ENABLED,
         "SLMP_ENABLED": config.SLMP_ENABLED,
         "LIDAR_ENABLED": config.LIDAR_ENABLED,
+        "LIDAR_IN_MANUAL": config.LIDAR_IN_MANUAL,
     })
 
 

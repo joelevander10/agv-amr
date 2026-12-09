@@ -110,10 +110,18 @@ LIDAR_ENABLED         = bool(_lidar.get("ENABLED", False))
 LIDAR_ENABLED_PROFILE = LIDAR_ENABLED
 LIDAR_SWITCH_FILE = os.environ.get(
     "AGV_LIDAR_SWITCH_FILE", os.path.join(_dir, "data", f"lidar_switch_{AGV_ID}.json"))
+# IN_MANUAL: the fields also act in MANUAL (forward slows in OUTER / MIDDLE,
+# is blocked in INNER / not ready; reverse and turns stay free). PARAMS switch
+# LIDAR IN MANUAL, saved in the same file.
+LIDAR_IN_MANUAL       = bool(_lidar.get("IN_MANUAL", True))
 try:
     with open(LIDAR_SWITCH_FILE, "r") as _f:
-        LIDAR_ENABLED = bool(json.load(_f)["LIDAR_ENABLED"])
-except (OSError, ValueError, KeyError, TypeError):
+        _sw = json.load(_f)
+    if "LIDAR_ENABLED" in _sw:
+        LIDAR_ENABLED = bool(_sw["LIDAR_ENABLED"])
+    if "LIDAR_IN_MANUAL" in _sw:
+        LIDAR_IN_MANUAL = bool(_sw["LIDAR_IN_MANUAL"])
+except (OSError, ValueError, KeyError, TypeError, AttributeError):
     pass
 LIDAR_NORMALLY_CLOSED = bool(_lidar.get("NORMALLY_CLOSED", False))
 LIDAR_DI_READY        = _lidar.get("DI_READY",  -1)

@@ -62,7 +62,8 @@
 
   function update(agv) {
     var ls = agv.lidar_stop;
-    var running = agv.mode === 'running';
+    var running = agv.mode === 'running' || agv.mode === 'manual';
+    var manual = !!(ls && ls.manual);
     if (agv.lidar_enabled === false) {
       strip.className = 'off';
       strip.innerHTML = '&#9888; LIDAR SAFETY OFF &mdash; AGV WILL NOT STOP FOR OBSTACLES (PARAMS &rarr; LIDAR SAFETY)';
@@ -83,18 +84,23 @@
     if (ls.reason === 'inner') {
       card.className = 'stop';
       el('obst-title').innerHTML = 'AGV STOPPED &mdash; OBSTACLE';
-      el('obst-body').innerHTML = 'Something is in the <b>stop field</b> in front of the AGV.<br>' +
-        'Remove it or step away. The AGV drives on <b>by itself ' + delay + ' s</b> after the area is clear.';
+      el('obst-body').innerHTML = manual
+        ? 'Something is in the <b>stop field</b> in front of the AGV.<br>FORWARD is blocked &mdash; REVERSE and TURN still work. ' +
+          'Forward works again ' + delay + ' s after the area is clear.'
+        : 'Something is in the <b>stop field</b> in front of the AGV.<br>' +
+          'Remove it or step away. The AGV drives on <b>by itself ' + delay + ' s</b> after the area is clear.';
     } else if (ls.reason === 'fault') {
       card.className = 'stop';
       el('obst-title').innerHTML = 'AGV STOPPED &mdash; LIDAR NOT READY';
       el('obst-body').innerHTML = 'The lidar does not report ready.<br>' +
-        'Check its power, cable and window. The AGV drives on when the lidar is ready again.';
+        'Check its power, cable and window. ' + (manual ? 'FORWARD works again' : 'The AGV drives on') +
+        ' when the lidar is ready again.' + (manual ? ' REVERSE and TURN still work.' : '');
     } else {
       card.className = 'clear';
       el('obst-title').innerHTML = 'AREA CLEAR';
       var r = (ls.resume_in === null || ls.resume_in === undefined) ? 0 : ls.resume_in;
-      el('obst-body').innerHTML = 'Keep clear &mdash; the AGV drives on in<div class="big">' + Number(r).toFixed(1) + ' s</div>';
+      el('obst-body').innerHTML = (manual ? 'Keep clear &mdash; FORWARD works again in' : 'Keep clear &mdash; the AGV drives on in') +
+        '<div class="big">' + Number(r).toFixed(1) + ' s</div>';
     }
     var s = ls.since ? Math.max(0, Math.round(new Date().getTime() / 1000 - ls.since)) : null;
     el('obst-since').innerHTML = s === null ? '' : 'stopped for ' + s + ' s';

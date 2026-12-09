@@ -160,3 +160,58 @@ def test_lidar_switch_works_while_running_and_is_saved(tmp_path, monkeypatch):
         assert json.load(open(f))["LIDAR_ENABLED"] is True
     finally:
         loop.close()
+
+
+def test_manual_lidar_forward_only(monkeypatch):
+    import config
+    from modes import _ManualLidar
+    monkeypatch.setattr(config, "LIDAR_RESUME_DELAY_S", 2.0)
+    monkeypatch.setattr(config, "LIDAR_OUTER_PERCENT", 60.0)
+    monkeypatch.setattr(config, "LIDAR_MIDDLE_PERCENT", 30.0)
+    m = _ManualLidar()
+    # clear: everything passes at full speed
+    assert m.step(None, "forward", 0.0, 100.0) == ("forward", 1.0, None)
+    # outer / middle slow forward only
+    assert m.step("outer", "forward", 0.1, 100.1)[:2] == ("forward", 0.6)
+    assert m.step("middle", "fwd_left", 0.2, 100.2)[:2] == ("fwd_left", 0.3)
+    assert m.step("middle", "reverse", 0.3, 100.3)[:2] == ("reverse", 1.0)
+    # inner, nobody pressing forward: blocked silently (no pop-up)
+    assert m.step("inner", "idle", 0.4, 100.4) == ("idle", 1.0, None)
+    # forward asked -> braked, pop-up; reverse and turns still allowed
+    ms, sc, stop = m.step("inner", "forward", 0.5, 100.5)
+    assert ms == "idle" and stop["reason"] == "inner" and stop["manual"]
+    assert m.step("inner", "reverse", 0.6, 100.6)[0] == "reverse"
+    assert m.step("inner", "left", 0.7, 100.7)[0] == "left"
+    # clear: countdown, still blocked, then forward again
+    ms, sc, stop = m.step(None, "forward", 1.0, 101.0)
+    assert ms == "idle" and stop["reason"] == "clear" and stop["resume_in"] == 2.0
+    assert m.step(None, "forward", 2.9, 102.9)[0] == "idle"
+    assert m.step(None, "forward", 3.0, 103.0) == ("forward", 1.0, None)
+    # lidar not ready blocks forward too
+    assert m.step("fault", "fwd_right", 4.0, 104.0)[2]["reason"] == "fault"
+
+
+def test_lidar_in_manual_switch_saved(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    import config
+    import app.app as web
+    from state import AMRState
+
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    try:
+        f = tmp_path / "sw.json"
+        monkeypatch.setattr(config, "LIDAR_SWITCH_FILE", str(f))
+        monkeypatch.setattr(config, "LIDAR_IN_MANUAL", True)
+        st = AMRState()
+        st.current_mode = "manual"
+        monkeypatch.setattr(web, "_state", st)
+        web.app.testing = True
+        c = web.app.test_client()
+        d = c.post("/api/params/features", json={"LIDAR_IN_MANUAL": False}).get_json()
+        assert d["LIDAR_IN_MANUAL"] is False and config.LIDAR_IN_MANUAL is False
+        saved = json.load(open(f))
+        assert saved["LIDAR_IN_MANUAL"] is False and "LIDAR_ENABLED" in saved
+    finally:
+        loop.close()

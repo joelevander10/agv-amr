@@ -586,6 +586,58 @@ async def auto_mode(state, engine=None):
 #  MANUAL MODE
 # ══════════════════════════════════════════════════════════════════════════════
 
+class _ManualLidar:
+    """Lidar in MANUAL (lidar.IN_MANUAL / PARAMS LIDAR IN MANUAL). The lidar
+    looks forward, so only FORWARD jogs are limited: OUTER / MIDDLE -> the same
+    OUTER_PERCENT / MIDDLE_PERCENT as AUTO, INNER or lidar not ready -> forward
+    blocked (brake) until the area has been clear for RESUME_DELAY_S. Reverse
+    and turns on the spot always work, so the operator can back away.
+    step() returns (motion_state to drive, forward speed factor, pop-up info);
+    the pop-up info is only set once forward was asked while blocked, so a
+    person standing in front of a parked AGV does not raise the pop-up."""
+    FWD = ("forward", "fwd_left", "fwd_right")
+
+    def __init__(self):
+        self.blocked = False
+        self.reason = None
+        self.clear_since = None
+        self.since = None
+        self.shown = False
+
+    def step(self, zone, motion_state, now, now_wall):
+        fwd = motion_state in self.FWD
+        if zone in ("inner", "fault"):
+            if not self.blocked:
+                self.blocked, self.since = True, now_wall
+            self.reason, self.clear_since = zone, None
+        elif self.blocked:
+            if self.clear_since is None:
+                self.clear_since = now
+            if now - self.clear_since >= config.LIDAR_RESUME_DELAY_S:
+                self.blocked = self.shown = False
+                self.clear_since = self.since = self.reason = None
+        scale = 1.0
+        if fwd:
+            if self.blocked:
+                if not self.shown:
+                    logger.warning("[MANUAL] LIDAR %s — forward blocked (reverse / turn still work)",
+                                   "NOT READY" if self.reason == "fault" else "INNER field")
+                self.shown = True
+                motion_state = "idle"
+            elif zone == "middle":
+                scale = config.LIDAR_MIDDLE_PERCENT / 100.0
+            elif zone == "outer":
+                scale = config.LIDAR_OUTER_PERCENT / 100.0
+        stop = None
+        if self.blocked and self.shown:
+            if self.clear_since is None:
+                stop = {"reason": self.reason, "since": self.since, "resume_in": None, "manual": True}
+            else:
+                left = max(0.0, config.LIDAR_RESUME_DELAY_S - (now - self.clear_since))
+                stop = {"reason": "clear", "since": self.since, "resume_in": round(left, 1), "manual": True}
+        return motion_state, scale, stop
+
+
 async def manual_mode(state):
     """Handles web remote, USB keypad and (if io_mapping.PENDANT_ENABLED) the
     physical jog pendant.
@@ -593,7 +645,8 @@ async def manual_mode(state):
     While nothing is jogging the wheel brakes are ON (set_brake), not released.
     Emergency is fully owned by mode_manager — this task does not check it."""
     current_motion = None
-    last_rpms      = None   # (rpm_high, rpm_slow, trim) actually commanded
+    last_rpms      = None   # (rpm_high, rpm_slow, trim, lidar factor) actually commanded
+    mlidar         = _ManualLidar()
 
     while True:
         # Target motor RPM for each speed; motion helpers convert to per-wheel
@@ -641,6 +694,15 @@ async def manual_mode(state):
             await asyncio.sleep(0.01)
             continue
 
+        # ── Lidar (forward only) ───────────────────────────────────────────────
+        zone = _lidar_zone(state) if config.LIDAR_IN_MANUAL else None
+        asked_fwd = motion_state in _ManualLidar.FWD
+        motion_state, lscale, lstop = mlidar.step(zone, motion_state, time.perf_counter(), time.time())
+        # What the lidar does to the AGV right now (pop-up strip, IO page): only
+        # while driving forward, not for someone standing at a parked AGV.
+        state.lidar_zone = zone if (asked_fwd or mlidar.shown) else None
+        state.lidar_stop = lstop
+
         # Re-issue on a speed change too, otherwise an edit made while a jog
         # button is held would not take effect until it is released and pressed
         # again.
@@ -651,15 +713,16 @@ async def manual_mode(state):
         # balanced. tl / tr scale the left / right wheel.
         trim = config.WHEEL_BALANCE_PCT
         tl, tr = 1.0 - trim / 200.0, 1.0 + trim / 200.0
-        rpms = (rpm_high, rpm_slow, trim)
+        rpms = (rpm_high, rpm_slow, trim, lscale)
+        fh, fs = rpm_high * lscale, rpm_slow * lscale      # forward jogs only
         if motion_state != current_motion or rpms != last_rpms:
             if motion_state != current_motion:
                 logger.debug("Manual: %s", motion_state.upper())
-            if   motion_state == "fwd_left":  await motion.set_wheels(state,  rpm_slow * tl,  rpm_high * tr)
-            elif motion_state == "fwd_right": await motion.set_wheels(state,  rpm_high * tl,  rpm_slow * tr)
+            if   motion_state == "fwd_left":  await motion.set_wheels(state,  fs * tl,  fh * tr)
+            elif motion_state == "fwd_right": await motion.set_wheels(state,  fh * tl,  fs * tr)
             elif motion_state == "rvs_left":  await motion.set_wheels(state, -rpm_slow * tl, -rpm_high * tr)
             elif motion_state == "rvs_right": await motion.set_wheels(state, -rpm_high * tl, -rpm_slow * tr)
-            elif motion_state == "forward":   await motion.set_wheels(state,  rpm_high * tl,  rpm_high * tr)
+            elif motion_state == "forward":   await motion.set_wheels(state,  fh * tl,  fh * tr)
             elif motion_state == "reverse":   await motion.set_wheels(state, -rpm_high * tl, -rpm_high * tr)
             elif motion_state == "left":      await motion.set_left(state, rpm_slow)
             elif motion_state == "right":     await motion.set_right(state, rpm_slow)
@@ -757,7 +820,7 @@ async def mode_manager(state, engine=None, manager=None):
         for _k, _ch in enumerate(config.LIDAR_DO_AREA):
             if _ch >= 0:
                 state.set_do(_ch, state.lidar_area[_k])
-        if state.current_mode != "running":
+        if state.current_mode not in ("running", "manual"):   # manual_mode sets its own
             state.lidar_zone, state.lidar_ignored = None, False
             state.lidar_stop = None
 
