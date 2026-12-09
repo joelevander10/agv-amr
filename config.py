@@ -308,6 +308,13 @@ SEQUENCE_STOP_DELAY = _params["rfid"]["SEQUENCE_STOP_DELAY"]
 # ── Sequences (Phase 3 — sequence engine) ────────────────────────────────────
 SEQUENCES = _params.get("sequences", [])
 
+# Branch by counting LEFT + RIGHT marker pairs (core/branch_counter.py): a backup
+# for a missed fork RFID tag. COUNT_FOR: CABANG -> number of the pair before its
+# fork, counted from the homepost (first pair = HIGH -> MEDIUM = 1).
+_bm = _params.get("branch_markers", {}) or {}
+BRANCH_MARKER_ENABLED   = bool(_bm.get("ENABLED", False))
+BRANCH_MARKER_COUNT_FOR = {str(k): int(v) for k, v in (_bm.get("COUNT_FOR", {}) or {}).items()}
+
 # ── Feature flags ────────────────────────────────────────────────────────────
 # RFID is split into two categories with a dependency hierarchy:
 #   NAV  (navigation) — corner speed-zone tags (set_speed). Independent base.

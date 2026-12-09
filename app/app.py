@@ -127,6 +127,7 @@ def _build_state_snapshot():
         "sensor_hold_active":   s.sensor_hold_active,
         "lidar_enabled":        config.LIDAR_ENABLED,
         "do_forced":            sorted([k, v] for k, v in _state.do_force.items()),
+        "branch_count":         s.branch_status,
         "lidar_in_manual":      config.LIDAR_IN_MANUAL,
         "lidar_zone":           s.lidar_zone,
         "lidar_ignored":        s.lidar_ignored,
