@@ -301,6 +301,13 @@ STRAIGHT_ZONE_MAX_M = _params["can_sensor"].get("STRAIGHT_ZONE_MAX_M", 3.0)
 
 # ── RFID ──────────────────────────────────────────────────────────────────────
 RFID_INIT_CMD       = bytes.fromhex(_params["rfid"]["RFID_INIT_CMD_HEX"])
+# "continuous": after connecting, the AGV itself starts a continuous inventory
+# (cmd 0001, by time, 0 = no end) and starts it again whenever the reader ends it
+# or has been quiet for INVENTORY_REARM_S, so the reader reads all the time
+# whatever work mode (Answer / Active) is saved in it. "reader": only listen
+# (the reader must be in Active mode).
+RFID_INVENTORY      = str(_params["rfid"].get("INVENTORY", "continuous")).lower()
+RFID_INVENTORY_REARM_S = float(_params["rfid"].get("INVENTORY_REARM_S", 5.0))
 # RFID_COMMANDS kept for backwards-compat if old parameters.json is used
 RFID_COMMANDS       = _params.get("rfid_commands", {})
 SEQUENCE_STOP_DELAY = _params["rfid"]["SEQUENCE_STOP_DELAY"]
