@@ -12,8 +12,9 @@ from state import AMRState
 
 
 def tag_frame(tag="00AC", rssi=-62, ant=1, ch=5):
+    """rssi in dBm (sent as 0.1 dBm, like the reader)."""
     epc = bytes.fromhex("E200" + tag + "0000000000000001")             # 12-byte EPC, tag = bytes 2-3
-    data = bytes([0x00]) + rssi.to_bytes(2, "big", signed=True) + bytes([ant, ch, len(epc)]) + epc
+    data = bytes([0x00]) + int(round(rssi * 10)).to_bytes(2, "big", signed=True) + bytes([ant, ch, len(epc)]) + epc
     body = bytes([0xCF, 0xFF, 0x00, 0x01, len(data)]) + data
     c = _crc16(body)
     return body + bytes([c >> 8, c & 0xFF])
@@ -46,7 +47,7 @@ def test_passes_weak_and_stats():
     m.on_frame(10.1, tag_frame("00AC", -58), ctx, wall=1010.0)
     m.tick(12.0)
     rows = {r["tag"]: r for r in m.tag_table()}
-    assert rows["00AC"]["passes"] == 2 and rows["00AC"]["min_reads"] == 2 and rows["00AC"]["rssi_best"] == -56
+    assert rows["00AC"]["passes"] == 2 and rows["00AC"]["min_reads"] == 2 and rows["00AC"]["rssi_best"] == -56.0
     assert rows["00DC"]["weak"] == 1
     assert m.counts["weak_passes"] == 1 and m.counts["reads"] == 8
     p = m.recent_passes()[0]
@@ -113,3 +114,56 @@ def test_page_api_files(client):
     assert client.get("/api/rfid/file/..%2Fconfig.py").status_code in (400, 404)
     assert client.post("/api/rfid/clear").get_json()["ok"]
     assert client.get("/api/rfid").get_json()["counts"]["passes"] == 0
+
+
+def test_continuous_inventory_started_and_restarted(monkeypatch):
+    """The AGV starts a continuous inventory after connecting and starts it
+    again when the reader ends it (status 0x12) — the reader then reads all
+    the time even if it is saved in Answer mode."""
+    import config
+    from drivers.rfid_tcp import INVENTORY_START, RFIDReader, build_frame
+
+    assert INVENTORY_START.hex().upper() == "CFFF0001050000000000F5B5"
+    assert build_frame(0x0070).hex().upper() == "CFFF0070002415"            # same CRC as the init command
+
+    starts = []
+
+    async def fake_reader(reader, writer):
+        await reader.readexactly(7)                                       # device-info init
+        for round_ in range(2):
+            starts.append(await reader.readexactly(len(INVENTORY_START)))
+            for _ in range(3):                                            # reads only while inventorying
+                writer.write(tag_frame("0014"))
+                await writer.drain()
+                await asyncio.sleep(0.02)
+            done = bytes([0xCF, 0x00, 0x00, 0x01, 0x01, 0x12])          # inventory finished
+            c = _crc16(done)
+            writer.write(done + bytes([c >> 8, c & 0xFF]))
+            await writer.drain()
+        await asyncio.sleep(0.5)
+        writer.close()
+
+    async def go():
+        srv = await asyncio.start_server(fake_reader, "127.0.0.1", 0)
+        port = srv.sockets[0].getsockname()[1]
+        monkeypatch.setattr(config, "RFID_IP", "127.0.0.1")
+        monkeypatch.setattr(config, "RFID_PORT", port)
+        monkeypatch.setattr(config, "RFID_INVENTORY", "continuous")
+        st = AMRState()
+        st.rfid_monitor = RfidMonitor()
+        task = asyncio.create_task(RFIDReader().run(st))
+        await asyncio.sleep(0.8)
+        task.cancel()
+        srv.close()
+        return st
+
+    loop = asyncio.new_event_loop()
+    try:
+        st = loop.run_until_complete(go())
+    finally:
+        loop.close()
+    assert starts == [INVENTORY_START, INVENTORY_START]                 # started, then restarted
+    assert st.rfid_queue.qsize() == 6
+    texts = [e[1] for e in st.rfid_monitor.events]
+    assert "continuous inventory started (connected)" in texts
+    assert "continuous inventory started (ended by the reader)" in texts

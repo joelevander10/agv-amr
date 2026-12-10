@@ -180,7 +180,7 @@
     <div class="kv" id="link-kv"></div>
     <div class="help">A <b>pass</b> = the reads of one tag until it is gone for the pass gap. A <b>weak pass</b>
       (red) had so few reads that one more lost read would have missed the tag: slow down before it, raise the
-      reader power, or move the tag / reader closer. Every pass is logged to the day's CSV; a weak pass or a lost
+      reader power, or move the tag / reader closer. RSSI: about -55 dBm or stronger is good, below -70 dBm is weak. Every pass is logged to the day's CSV; a weak pass or a lost
       link also saves a snapshot.</div>
   </div>
   <div class="panel raised">
@@ -196,13 +196,13 @@
 
 <div class="panel raised" style="margin-bottom:15px">
   <div class="panel-title">TAG PASSES (newest first)</div>
-  <div class="scroll" style="max-height:440px"><table><thead><tr><th>TIME</th><th>TAG</th><th>READS</th><th>UNDER READER</th><th>RSSI BEST / AVG</th><th>ANT</th><th>MODE</th><th>SPEED</th><th>M/S</th><th>BRANCH</th></tr></thead>
+  <div class="scroll" style="max-height:440px"><table><thead><tr><th>TIME</th><th>TAG</th><th>READS</th><th>UNDER READER</th><th>RSSI dBm BEST / AVG</th><th>ANT</th><th>MODE</th><th>SPEED</th><th>M/S</th><th>BRANCH</th></tr></thead>
   <tbody id="passes"></tbody></table></div>
 </div>
 
 <div class="panel raised" style="margin-bottom:15px">
   <div class="panel-title">PER TAG (since start / clear)</div>
-  <div class="scroll" style="max-height:440px"><table><thead><tr><th>TAG</th><th>DEC</th><th>IN PROFILE</th><th>PASSES</th><th>READS</th><th>FEWEST / PASS</th><th>AVG / PASS</th><th>WEAK</th><th>BEST RSSI</th><th>LAST SEEN</th></tr></thead>
+  <div class="scroll" style="max-height:440px"><table><thead><tr><th>TAG</th><th>DEC</th><th>IN PROFILE</th><th>PASSES</th><th>READS</th><th>FEWEST / PASS</th><th>AVG / PASS</th><th>WEAK</th><th>BEST RSSI dBm</th><th>LAST SEEN</th></tr></thead>
   <tbody id="tags"></tbody></table></div>
 </div>
 
@@ -210,7 +210,7 @@
   <div class="panel raised">
     <div class="panel-title">LIVE READS (newest first)</div>
     <div class="btns"><button id="pause-btn" onclick="togglePause()">PAUSE</button></div>
-    <div class="scroll"><table><thead><tr><th>T (s)</th><th>TAG</th><th>RSSI</th><th>ANT</th><th>CH</th><th>EPC</th></tr></thead><tbody id="reads"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>T (s)</th><th>TAG</th><th>RSSI dBm</th><th>ANT</th><th>CH</th><th>EPC</th></tr></thead><tbody id="reads"></tbody></table></div>
   </div>
   <div class="panel raised">
     <div class="panel-title">LINK EVENTS</div>
