@@ -94,27 +94,6 @@ def parse_frames(buf: bytearray) -> list:
 
 
 _CMD_TAG = 0x0001        # inventory report: CF addr 00 01 LEN status RSSI(2) ant ch EPClen EPC CRC
-_ST_DONE = 0x12          # inventory finished ("no more tags") - the end of an inventory
-
-
-def build_frame(cmd: int, data: bytes = b"") -> bytes:
-    """Host -> reader frame: CF FF cmd(2) LEN data CRC (UHF Even Reader protocol)."""
-    body = bytes([_HEADER, 0xFF, (cmd >> 8) & 0xFF, cmd & 0xFF, len(data)]) + bytes(data)
-    c = _crc16(body)
-    return body + bytes([c >> 8, c & 0xFF])
-
-
-# Start a continuous inventory: type 0 = by time, time 0 = no end (stops only
-# on cmd 0002, a reboot or a lost connection).
-INVENTORY_START = build_frame(_CMD_TAG, bytes([0x00]) + (0).to_bytes(4, "big"))
-
-
-def inventory_status(frame: bytes):
-    """Status byte of a short inventory frame (no tag in it), else None:
-    0x12 = the inventory ended, other = the reader refused / failed."""
-    if len(frame) >= 8 and (frame[2] << 8 | frame[3]) == _CMD_TAG and frame[4] == 1:
-        return frame[5]
-    return None
 
 
 def tag_from_frame(frame: bytes):
@@ -138,8 +117,6 @@ class RFIDReader(SensorDriver):
         self._st = {"rx": 0, "framed": 0, "frames": 0, "tags": 0, "other": 0}
         self._st_t = 0.0
         self._other_log_t = 0.0
-        self._inv_t = -1e9          # last continuous-inventory start sent
-        self._inv_why, self._inv_ev_t = None, -1e9
 
     def _report(self, now, pending=0):
         s = self._st
@@ -176,21 +153,6 @@ class RFIDReader(SensorDriver):
         else:
             logger.info("RFID %s passed: %d reads in %.2f s", tag, reads, t1 - t0)
 
-    async def _start_inventory(self, loop, sock, mon, why):
-        """Continuous inventory (rfid.INVENTORY "continuous"): the reader reads
-        all the time, whatever work mode is saved in it."""
-        if config.RFID_INVENTORY != "continuous":
-            return
-        await loop.sock_sendall(sock, INVENTORY_START)
-        self._inv_t = time.monotonic()
-        if mon is not None:
-            mon.on_tx(self._inv_t, INVENTORY_START, f"start continuous inventory ({why})")
-            # Event list: not for the idle re-arm, and a reader that keeps
-            # ending the inventory is noted once per 10 s, not every 0.2 s.
-            if why != "idle" and (why != self._inv_why or self._inv_t - self._inv_ev_t > 10.0):
-                mon.event(self._inv_t, f"continuous inventory started ({why})")
-                self._inv_why, self._inv_ev_t = why, self._inv_t
-
     async def run(self, state):
         loop = asyncio.get_running_loop()
 
@@ -210,33 +172,17 @@ class RFIDReader(SensorDriver):
                     mon.link_up(t_c, f"{config.RFID_IP}:{config.RFID_PORT}")
                     mon.on_tx(t_c, config.RFID_INIT_CMD, "init")
                 self._record_rx()   # mark healthy on connect
-                await self._start_inventory(loop, sock, mon, "connected")
-                last_rx_t = time.monotonic()
-                st_logged = set()         # inventory status codes already logged on this connection
-                restart_at = None        # inventory ended: start it again at this time
 
                 while True:
                     try:
-                        wait = 2.0 if restart_at is None else min(2.0, max(0.0, restart_at - time.monotonic()) + 0.001)
                         data = await asyncio.wait_for(
                             loop.sock_recv(sock, 1024),
-                            timeout=wait)
+                            timeout=2.0)
                     except asyncio.TimeoutError:
-                        if restart_at is not None and time.monotonic() >= restart_at:
-                            restart_at = None
-                            await self._start_inventory(loop, sock, mon, "ended by the reader")
-                            continue
                         # No tag in range — connection still alive, keep watchdog happy
                         buf.clear()
                         self._record_rx()
                         self._flush_pass()
-                        # Quiet for a while: start the inventory again in case
-                        # the reader stopped it (reboot, settings changed).
-                        # Harmless if it is still running.
-                        now = time.monotonic()
-                        if (now - last_rx_t >= config.RFID_INVENTORY_REARM_S
-                                and now - self._inv_t >= config.RFID_INVENTORY_REARM_S):
-                            await self._start_inventory(loop, sock, mon, "idle")
                         continue
 
                     if not data:
@@ -247,7 +193,6 @@ class RFIDReader(SensorDriver):
                         break
 
                     buf.extend(data)
-                    last_rx_t = time.monotonic()
                     self._st["rx"] += len(data)
                     if mon is not None:
                         mon.on_bytes(len(data))
@@ -257,25 +202,6 @@ class RFIDReader(SensorDriver):
                         if mon is not None:
                             mon.on_frame(time.monotonic(), frame, _rfid_context(state))
                         tag = tag_from_frame(frame)
-                        st_inv = inventory_status(frame) if tag is None else None
-                        if st_inv is not None:
-                            # The reader ended the inventory (0x12): start it
-                            # again right away, but at most every 0.2 s (a reader
-                            # that ends it at once must not be flooded). Refused
-                            # (other status): log it; the idle re-arm retries.
-                            t_i = time.monotonic()
-                            if st_inv != _ST_DONE and st_inv not in st_logged:
-                                st_logged.add(st_inv)
-                                logger.warning("RFID reader inventory status 0x%02X (0x01 = not supported / "
-                                               "Active mode, 0x02 = check the antenna)", st_inv)
-                                if mon is not None:
-                                    mon.event(t_i, f"reader inventory status 0x{st_inv:02X}")
-                            if st_inv == _ST_DONE:
-                                if t_i - self._inv_t >= 0.2:
-                                    restart_at = None
-                                    await self._start_inventory(loop, sock, mon, "ended by the reader")
-                                else:
-                                    restart_at = self._inv_t + 0.2
                         if tag is None:
                             self._st["other"] += 1
                             t_o = time.monotonic()

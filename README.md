@@ -61,7 +61,7 @@ One code base runs both AGVs. Each AGV has its own **profile** (`profiles/<AGV_I
 |---|---|
 | Drive | 2 BLDC wheels Ø 0.18 m, gearbox 1:30, track width 0.46 m. Speed by AO0/AO1 (0–5 V), direction and brake by DO |
 | Tape sensor | Roboteq MGS1600, CAN 500 kbit/s, node 6, ~10 frames/s, via CANable2 USB (VID 16D0, PID 117E) |
-| RFID | UHF reader (Chafon CF821), TCP 192.168.5.10:2022 (CF frames with CRC), continuous inventory started by the controller |
+| RFID | UHF reader, TCP 192.168.5.10:2022 (CF frames with CRC) |
 | Digital I/O | Modbus TCP 192.168.1.31, 16 DI / 16 DO |
 | Analog out | Modbus TCP 192.168.1.30, 2 channels (register base 4096) |
 | PLC | Mitsubishi FX5U, SLMP 192.168.4.10:1280 (trolley conveyors and pushers) |
@@ -439,13 +439,6 @@ PER TAG shows, per tag, the passes, the fewest reads in one pass and whether a p
 `logs/rfid/passes_YYYYMMDD.csv` (one file per day, `KEEP_DAYS` kept); a weak pass or a lost reader link also saves the
 last `BUFFER_S` (60 s) to a snapshot `logs/rfid/rfid_*.txt`. Open the files from LOG FILES, or press
 **SAVE SNAPSHOT NOW**; **CLEAR STATS** resets the page counters (files are kept). Settings: profile block `rfid_monitor`.
-
-**Always reading:** with `rfid.INVENTORY` = `"continuous"` (default) the controller itself starts a continuous
-inventory on the reader right after connecting (`CF FF 00 01 05 00 00000000` = by time, no end), starts it again at
-once when the reader ends it (status `12`), and again after `INVENTORY_REARM_S` (5 s) without any data (reader rebooted
-or its settings were changed). So the reader reads all the time whatever work mode is saved in it (Answer or Active).
-`"reader"` = only listen, as before (the reader must then be saved in Active mode). The reader's RSSI is in 0.1 dBm;
-the RFID page shows dBm.
 
 ### TROLLEY
 

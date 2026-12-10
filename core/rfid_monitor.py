@@ -32,13 +32,12 @@ from collections import deque
 def parse_read(frame: bytes):
     """(tag, epc_hex, rssi, antenna, channel) of an inventory report, None for
     any other frame. Layout: CF addr 00 01 LEN status RSSI(2) ant ch EPClen EPC
-    CRC(2); RSSI is a signed int16 in 0.1 dBm; the AGV tag ID is EPC bytes 2-3
-    (frame[13:15])."""
+    CRC(2); the AGV tag ID is EPC bytes 2-3 (frame[13:15])."""
     if len(frame) < 17 or (frame[2] << 8 | frame[3]) != 0x0001 or frame[5] != 0x00:
         return None
     epc_len = frame[10]
     epc = frame[11:min(11 + epc_len, len(frame) - 2)]
-    rssi = int.from_bytes(frame[6:8], "big", signed=True) / 10.0   # 0.1 dBm units -> dBm
+    rssi = int.from_bytes(frame[6:8], "big", signed=True)
     return frame[13:15].hex().upper(), epc.hex().upper(), rssi, frame[8], frame[9]
 
 
@@ -140,9 +139,8 @@ class RfidMonitor:
     def _close(self, p: _Pass) -> None:
         weak = p.reads <= self.weak_reads
         rec = {"wall": p.wall, "t": p.first, "tag": p.tag, "reads": p.reads,
-               "dur_s": round(p.last - p.first, 3),
-               "rssi_best": round(p.rssi_best, 1), "rssi_avg": round(p.rssi_sum / p.reads, 1),
-               "ant": ",".join(str(a) for a in sorted(p.ants)),
+               "dur_s": round(p.last - p.first, 3), "rssi_best": p.rssi_best,
+               "rssi_avg": round(p.rssi_sum / p.reads, 1), "ant": ",".join(str(a) for a in sorted(p.ants)),
                "weak": weak, "known": (p.tag in self.known) if self.known else None, **p.ctx}
         self.passes.append(rec)
         self.new_passes.append(rec)
