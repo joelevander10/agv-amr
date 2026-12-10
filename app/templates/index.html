@@ -378,6 +378,7 @@
   }
 
   /* ── Sequence status panel ── */
+  #fork-target-panel { margin-bottom: 15px; }   /* above the PLC read / write panels */
   #seq-status-panel {
     background: #c0c0c0;
     padding: 0;
@@ -606,6 +607,21 @@
   </div>
 </div>
 
+<!-- Fork target selection panel -->
+<div id="fork-target-panel" class="raised">
+  <span class="ctrl-label">Pilih Cabang:</span>
+  <select id="fork-target-select">
+    <option value="null">— BELUM DIPILIH —</option>
+    {% for key, name in cabang_names.items() %}
+    <option value="{{ key }}">{{ name }}</option>
+    {% endfor %}
+  </select>
+  <button id="btn-fork-set">SET</button>
+  <span id="fork-target-status"></span>
+  <span class="drive-label" style="margin-left:20px;">CABANG AKTIF:</span>
+  <span class="drive-value" id="fork-target-display">—</span>
+</div>
+
 <div class="columns">
 
   <!-- LEFT: PLC → AGV reads -->
@@ -654,22 +670,6 @@
 <!-- Manual "Sequence Request" panel removed 2026-10-29: a manual SEQ made
      the PLC run the trolley wherever the AGV was. PLC sequences are only
      requested by the station sequences now (tag + prox + in-position). -->
-
-<!-- Fork target selection panel -->
-<div id="fork-target-panel" class="raised">
-  <span class="ctrl-label">Pilih Cabang:</span>
-  <select id="fork-target-select">
-    <option value="null">— BELUM DIPILIH —</option>
-    {% for key, name in cabang_names.items() %}
-    <option value="{{ key }}">{{ name }}</option>
-    {% endfor %}
-  </select>
-  <button id="btn-fork-set">SET</button>
-  <span id="fork-target-status"></span>
-  <span class="drive-label" style="margin-left:20px;">CABANG AKTIF:</span>
-  <span class="drive-value" id="fork-target-display">—</span>
-</div>
-
 
 <!-- Sequence engine status panel -->
 <div id="seq-status-panel" class="raised">
