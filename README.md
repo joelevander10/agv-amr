@@ -440,11 +440,12 @@ PER TAG shows, per tag, the passes, the fewest reads in one pass and whether a p
 last `BUFFER_S` (60 s) to a snapshot `logs/rfid/rfid_*.txt`. Open the files from LOG FILES, or press
 **SAVE SNAPSHOT NOW**; **CLEAR STATS** resets the page counters (files are kept). Settings: profile block `rfid_monitor`.
 
-**Always reading:** with `rfid.INVENTORY` = `"continuous"` (default) the controller itself starts a continuous
+**Always reading:** with `rfid.INVENTORY` = `"continuous"` the controller itself starts a continuous
 inventory on the reader right after connecting (`CF FF 00 01 05 00 00000000` = by time, no end), starts it again at
 once when the reader ends it (status `12`), and again after `INVENTORY_REARM_S` (5 s) without any data (reader rebooted
 or its settings were changed). So the reader reads all the time whatever work mode is saved in it (Answer or Active).
-`"reader"` = only listen, as before (the reader must then be saved in Active mode). The reader's RSSI is in 0.1 dBm;
+`"reader"` (default) = only listen (the reader must be saved in Active mode). On the CF821 in Active mode the
+continuous inventory stopped all reads (2026-12-10), so it is off; power-cycle the reader if it was sent. The reader's RSSI is in 0.1 dBm;
 the RFID page shows dBm.
 
 ### TROLLEY
