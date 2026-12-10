@@ -793,7 +793,8 @@
       "category": "navigation",
       "trigger": { "type": "marker", "marker_side": "right_only", "hold_s": 1.0 },
       "actions": [
-        { "type": "set_speed", "speed": "MEDIUM" }
+        { "type": "set_speed", "speed": "MEDIUM" },
+        { "type": "set_track", "side": "left" }
       ],
       "cooldown_s": 3.0,
       "requires_mode": "running",
