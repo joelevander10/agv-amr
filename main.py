@@ -21,8 +21,10 @@ import modes
 from rfid_processor import rfid_processor
 from app.app import run_server
 from core.can_monitor import CanMonitor
+from core.rfid_monitor import RfidMonitor, profile_tags
 from core.lidar_watch import LidarEventLog
 from drivers.can_watch import can_watch
+from drivers.rfid_watch import rfid_watch
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +181,10 @@ async def run():
     if config.CAN_MON_ENABLED:
         state.can_monitor = CanMonitor(buffer_s=config.CAN_MON_BUFFER_S, gap_s=config.CAN_MON_GAP_S,
                                        mgs_cob=config.SENSOR_COB_ID)
+    if config.RFID_MON_ENABLED:
+        state.rfid_monitor = RfidMonitor(buffer_s=config.RFID_MON_BUFFER_S, pass_gap_s=config.RFID_MON_PASS_GAP_S,
+                                         weak_reads=config.RFID_MON_WEAK_READS,
+                                         known_tags=profile_tags(config.SEQUENCES))
     if config.LIDAR_LOG_ENABLED and config.LIDAR_DI_READY >= 0:
         state.lidar_log = LidarEventLog(blip_ms=config.LIDAR_BLIP_MS, csv_path=config.LIDAR_LOG_FILE)
 
@@ -231,6 +237,7 @@ async def run():
     core_tasks.append(modes.mode_manager(state, engine, manager))
     core_tasks.append(keypad_reader(state))      # USB keypad on the AGV PC (returns at once if disabled)
     core_tasks.append(can_watch(state))          # CAN snapshot when the AGV stops (returns at once if disabled)
+    core_tasks.append(rfid_watch(state))         # RFID pass log + snapshots (returns at once if disabled)
 
     # NAV/SEQ/SLMP run under the manager so the HMI can toggle them live.
     # Boots from the profile JSON values (hierarchy already enforced in config);

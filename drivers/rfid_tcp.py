@@ -17,6 +17,7 @@ import socket
 import time
 
 import config
+from core.rfid_monitor import context as _rfid_context
 from drivers.base import SensorDriver
 
 logger = logging.getLogger(__name__)
@@ -160,10 +161,16 @@ class RFIDReader(SensorDriver):
             sock.setblocking(False)
             buf = bytearray()
             last_tag, last_log_t = None, 0.0
+            mon = state.rfid_monitor       # set to None once a loss is already reported
             try:
                 await loop.sock_connect(sock, (config.RFID_IP, config.RFID_PORT))
                 await loop.sock_sendall(sock, config.RFID_INIT_CMD)
                 logger.info("RFID Connected.")
+                mon = state.rfid_monitor
+                if mon is not None:
+                    t_c = time.monotonic()
+                    mon.link_up(t_c, f"{config.RFID_IP}:{config.RFID_PORT}")
+                    mon.on_tx(t_c, config.RFID_INIT_CMD, "init")
                 self._record_rx()   # mark healthy on connect
 
                 while True:
@@ -180,13 +187,20 @@ class RFIDReader(SensorDriver):
 
                     if not data:
                         logger.warning("RFID connection closed by peer.")
+                        if mon is not None:
+                            mon.link_down(time.monotonic(), "closed by the reader")
+                            mon = None          # already reported
                         break
 
                     buf.extend(data)
                     self._st["rx"] += len(data)
+                    if mon is not None:
+                        mon.on_bytes(len(data))
                     for frame in parse_frames(buf):
                         self._st["framed"] += len(frame)
                         self._st["frames"] += 1
+                        if mon is not None:
+                            mon.on_frame(time.monotonic(), frame, _rfid_context(state))
                         tag = tag_from_frame(frame)
                         if tag is None:
                             self._st["other"] += 1
@@ -209,6 +223,8 @@ class RFIDReader(SensorDriver):
 
             except Exception as e:
                 logger.warning("RFID connection failed/lost: %s. Retrying in 2s...", e)
+                if state.rfid_monitor is not None and mon is not None:
+                    state.rfid_monitor.link_down(time.monotonic(), str(e) or type(e).__name__)
             finally:
                 sock.close()
 

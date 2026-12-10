@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AGV — RFID Monitor</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #d4d0c8;
+    color: #000;
+    font-family: Consolas, 'Courier New', Courier, monospace;
+    font-size: 20px;
+    padding: 15px;
+    padding-bottom: 101px;
+  }
+
+  .raised {
+    border-top:    2px solid #fff;
+    border-left:   2px solid #fff;
+    border-right:  2px solid #808080;
+    border-bottom: 2px solid #808080;
+  }
+
+  #header {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    background: #000080;
+    color: #fff;
+    padding: 10px 19px;
+    margin-bottom: 15px;
+    font-weight: bold;
+    font-size: 22px;
+    letter-spacing: 2px;
+  }
+  #header .title { flex: 1; }
+  #ts { font-size: 18px; color: #c0c0c0; letter-spacing: 1px; }
+
+  .mode-badge {
+    padding: 2px 28px;
+    font-size: 20px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    border-top:    2px solid #808080;
+    border-left:   2px solid #808080;
+    border-right:  2px solid #fff;
+    border-bottom: 2px solid #fff;
+    background: #c0c0c0; color: #000;
+  }
+  .mode-manual    { background: #0000c0; color: #fff; }
+  .mode-armed     { background: #c0a000; color: #000; }
+  .mode-running   { background: #008000; color: #fff; }
+  .mode-emergency { background: #c00000; color: #fff; }
+
+  .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 15px; }
+
+  .panel { background: #c0c0c0; padding: 0; }
+  .panel-title {
+    background: #000080;
+    color: #fff;
+    font-weight: bold;
+    font-size: 18px;
+    letter-spacing: 2px;
+    padding: 6px 15px;
+    text-transform: uppercase;
+  }
+  .panel-body { padding: 0; }
+
+  .io-row {
+    display: flex;
+    align-items: center;
+    height: 48px;
+    border-bottom: 1px solid #b0b0b0;
+  }
+  .io-row:last-child { border-bottom: none; }
+
+  .io-idx {
+    width: 62px;
+    flex-shrink: 0;
+    font-size: 15px;
+    color: #505050;
+    padding: 0 8px;
+    border-right: 1px solid #a0a0a0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    background: #b8b4ac;
+  }
+  .io-name {
+    flex: 1;
+    padding: 0 15px;
+    font-size: 19px;
+    font-weight: bold;
+    color: #000;
+    letter-spacing: 0.10px;
+  }
+  .io-name.spare { color: #909090; font-weight: normal; font-style: italic; }
+
+  .lamp {
+    width: 31px; height: 31px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    margin-right: 12px;
+    background: #666;
+    border: 2px solid #444;
+    box-shadow: inset 0 1px 2px #00000044;
+  }
+  .lamp.on {
+    background: radial-gradient(circle at 35% 35%, #ffee80, #c8a000);
+    border-color: #806000;
+    box-shadow: 0 0 10px 2px #ffc00066, inset 0 1px 2px #ffffff44;
+  }
+
+  /* ── Nav bar ── */
+  #nav-bar {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    height: 86px;
+    background: #1a1a6e;
+    display: flex;
+    z-index: 200;
+    border-top: 2px solid #4040a0;
+  }
+  .nav-btn {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #a0a0e0;
+    font-family: Consolas, 'Courier New', Courier, monospace;
+    font-size: 26px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    text-decoration: none;
+    text-transform: uppercase;
+    border-right: 2px solid #3030a0;
+  }
+  .nav-btn:last-child { border-right: none; }
+  .nav-btn.active { background: #0000c0; color: #fff; border-top: 2px solid #8080ff; }
+  .nav-btn:hover:not(.active) { background: #0000a0; color: #e0e0ff; }
+  .nav-btn.errors-btn { color: #ff8080; }
+  .nav-btn.errors-btn.active { background: #800000; color: #fff; border-top: 2px solid #ff8080; }
+</style>
+<style>
+  .kv { display: grid; grid-template-columns: 190px 1fr; font-size: 18px; }
+  .kv div { padding: 6px 12px; border-bottom: 1px solid #b0b0b0; }
+  .kv div:nth-child(odd) { background: #b8b4ac; font-weight: bold; }
+  .ok { color: #006000; font-weight: bold; } .bad { color: #c00000; font-weight: bold; }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; }
+  th { background: #808080; color: #fff; text-align: left; padding: 5px 8px; }
+  td { padding: 4px 8px; border-bottom: 1px solid #b0b0b0; white-space: nowrap; }
+  tr.rx td:nth-child(2) { color: #000080; font-weight: bold; } tr.tx td:nth-child(2) { color: #806000; font-weight: bold; }
+  tr.err td, tr.bad td { background: #f3b3ab; }
+  .btns { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px; }
+  button { font-family: inherit; font-size: 19px; font-weight: bold; padding: 10px 18px; background: #c0c0c0;
+    border-top: 2px solid #fff; border-left: 2px solid #fff; border-right: 2px solid #404040; border-bottom: 2px solid #404040; cursor: pointer; }
+  button.sel { background: #000080; color: #fff; }
+  .scroll { max-height: 520px; overflow-y: auto; }
+  a { color: #000080; }
+  .help { font-size: 15px; padding: 8px 12px; color: #303030; line-height: 1.35; }
+  tr.weak td { background: #f3b3ab; }
+  tr.unknown td:nth-child(1) { color: #806000; }
+  .columns > .panel { min-width: 0; }
+  #files td:nth-child(2) { white-space: normal; word-break: break-all; }
+  .big-tag { font-size: 34px; font-weight: bold; letter-spacing: 3px; color: #000080; }
+</style>
+</head>
+<body>
+
+<div id="header" class="raised">
+  <span class="title">AGV RFID MONITOR</span>
+  <span id="mode-badge" class="mode-badge">MODE: —</span>
+  <span id="ts">—</span>
+</div>
+
+<div class="columns">
+  <div class="panel raised">
+    <div class="panel-title">RFID READER LINK</div>
+    <div class="kv" id="link-kv"></div>
+    <div class="help">A <b>pass</b> = the reads of one tag until it is gone for the pass gap. A <b>weak pass</b>
+      (red) had so few reads that one more lost read would have missed the tag: slow down before it, raise the
+      reader power, or move the tag / reader closer. Every pass is logged to the day's CSV; a weak pass or a lost
+      link also saves a snapshot.</div>
+  </div>
+  <div class="panel raised">
+    <div class="panel-title">LOG FILES (logs/rfid)</div>
+    <div class="btns">
+      <button onclick="post('/api/rfid/snapshot')">SAVE SNAPSHOT NOW</button>
+      <button onclick="if (confirm('Clear the pass statistics on this page? (CSV files are kept)')) post('/api/rfid/clear')">CLEAR STATS</button>
+      <span id="msg" style="align-self:center"></span>
+    </div>
+    <div class="scroll" style="max-height:300px"><table><thead><tr><th>SAVED</th><th>FILE</th><th>KB</th></tr></thead><tbody id="files"></tbody></table></div>
+  </div>
+</div>
+
+<div class="panel raised" style="margin-bottom:15px">
+  <div class="panel-title">TAG PASSES (newest first)</div>
+  <div class="scroll" style="max-height:440px"><table><thead><tr><th>TIME</th><th>TAG</th><th>READS</th><th>UNDER READER</th><th>RSSI BEST / AVG</th><th>ANT</th><th>MODE</th><th>SPEED</th><th>M/S</th><th>BRANCH</th></tr></thead>
+  <tbody id="passes"></tbody></table></div>
+</div>
+
+<div class="panel raised" style="margin-bottom:15px">
+  <div class="panel-title">PER TAG (since start / clear)</div>
+  <div class="scroll" style="max-height:440px"><table><thead><tr><th>TAG</th><th>DEC</th><th>IN PROFILE</th><th>PASSES</th><th>READS</th><th>FEWEST / PASS</th><th>AVG / PASS</th><th>WEAK</th><th>BEST RSSI</th><th>LAST SEEN</th></tr></thead>
+  <tbody id="tags"></tbody></table></div>
+</div>
+
+<div class="columns">
+  <div class="panel raised">
+    <div class="panel-title">LIVE READS (newest first)</div>
+    <div class="btns"><button id="pause-btn" onclick="togglePause()">PAUSE</button></div>
+    <div class="scroll"><table><thead><tr><th>T (s)</th><th>TAG</th><th>RSSI</th><th>ANT</th><th>CH</th><th>EPC</th></tr></thead><tbody id="reads"></tbody></table></div>
+  </div>
+  <div class="panel raised">
+    <div class="panel-title">LINK EVENTS</div>
+    <div class="scroll"><table><thead><tr><th>T (s)</th><th>EVENT</th></tr></thead><tbody id="events"></tbody></table></div>
+  </div>
+</div>
+
+<nav id="nav-bar">
+  <a class="nav-btn" href="/">HOME</a>
+  <a class="nav-btn" href="/manual">MANUAL</a>
+  <a class="nav-btn" href="/io">IO</a>
+  <a class="nav-btn" href="/can">CAN</a>
+  <a class="nav-btn active" href="/rfid">RFID</a>
+  <a class="nav-btn" href="/trolley">TROLLEY</a>
+  <a class="nav-btn" href="/params">PARAMS</a>
+  <a class="nav-btn errors-btn" href="/errors">ERRORS</a>
+</nav>
+
+<script>
+var paused = false;
+function el(id) { return document.getElementById(id); }
+function kv(id, rows) {
+  var h = '';
+  for (var i = 0; i < rows.length; i++) h += '<div>' + rows[i][0] + '</div><div>' + rows[i][1] + '</div>';
+  el(id).innerHTML = h;
+}
+function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+function get(url, cb) {
+  var x = new XMLHttpRequest();
+  x.open('GET', url + (url.indexOf('?') < 0 ? '?' : '&') + '_=' + new Date().getTime(), true);
+  x.onload = function () { if (x.status === 200) { try { cb(JSON.parse(x.responseText)); } catch (e) { } } };
+  x.onerror = function () { el('ts').innerHTML = 'NO CONN'; };
+  x.send();
+}
+function post(url) {
+  var x = new XMLHttpRequest();
+  x.open('POST', url, true);
+  x.onload = function () { try { var d = JSON.parse(x.responseText); el('msg').innerHTML = d.ok ? (d.name ? 'saved ' + esc(d.name) : 'done') : 'REFUSED: ' + esc(d.error); } catch (e) { } poll(); };
+  x.send();
+}
+function togglePause() { paused = !paused; el('pause-btn').innerHTML = paused ? 'RESUME' : 'PAUSE'; el('pause-btn').className = paused ? 'sel' : ''; }
+function errCell(n) { return n > 0 ? '<span class="bad">' + n + '</span>' : '<span class="ok">0</span>'; }
+function branch(b) { return b ? esc(String(b).replace('point_', 'CABANG ')) : '—'; }
+
+function poll() {
+  get('/api/rfid', function (d) {
+    if (!d.enabled) { kv('link-kv', [['STATUS', 'RFID monitor off (rfid_monitor.ENABLED in the profile)']]); return; }
+    var c = d.counts, under = '';
+    for (var u = 0; u < d.under_reader.length; u++) under += d.under_reader[u].tag + ' (' + d.under_reader[u].reads + ' reads) ';
+    var junk = Math.max(0, c.bytes_rx - c.bytes_framed);
+    kv('link-kv', [
+      ['LINK', d.connected ? '<span class="ok">CONNECTED</span> ' + esc(d.address) : '<span class="bad">NOT CONNECTED</span> ' + esc(d.reader_ip)],
+      ['LAST TAG', '<span class="big-tag">' + (d.last_tag || '—') + '</span>'],
+      ['UNDER READER', under ? '<b>' + esc(under) + '</b>' : '—'],
+      ['LAST FRAME', d.last_frame_s === null ? '—' : d.last_frame_s + ' s ago'],
+      ['READS / PASSES', c.reads + ' / ' + c.passes],
+      ['WEAK PASSES', errCell(c.weak_passes) + ' &nbsp;(&le; ' + d.weak_reads + ' read)'],
+      ['OTHER FRAMES', c.other_frames],
+      ['NOT UNDERSTOOD', (c.bytes_rx > 0 && junk > c.bytes_rx * 0.05 ? '<span class="bad">' + junk + '</span>' : junk) + ' of ' + c.bytes_rx + ' bytes'],
+      ['CONNECTS / LOST', c.connects + ' / ' + errCell(c.link_lost)],
+      ['PASS GAP', d.pass_gap_s + ' s']
+    ]);
+    var h = '', i;
+    for (i = d.passes.length - 1; i >= 0; i--) {
+      var p = d.passes[i];
+      h += '<tr class="' + (p.weak ? 'weak' : '') + '"><td>' + p.time + '</td><td><b>' + p.tag + '</b></td><td>' + p.reads + (p.weak ? ' <b>WEAK</b>' : '') +
+           '</td><td>' + p.dur_s + ' s</td><td>' + p.rssi_best + ' / ' + p.rssi_avg + '</td><td>' + esc(p.ant) + '</td><td>' + esc(p.mode) +
+           '</td><td>' + esc(p.speed) + '</td><td>' + (p.v === null || p.v === undefined ? '—' : p.v) + '</td><td>' + branch(p.branch) + '</td></tr>';
+    }
+    el('passes').innerHTML = h || '<tr><td colspan="10">no tag passed yet</td></tr>';
+    h = '';
+    for (i = 0; i < d.tags.length; i++) {
+      var t = d.tags[i];
+      var known = t.known === null ? '—' : (t.known ? 'yes' : '<span class="bad">NO</span>');
+      h += '<tr class="' + (t.weak > 0 ? 'weak' : '') + '"><td><b>' + t.tag + '</b></td><td>' + t.dec + '</td><td>' + known + '</td><td>' + t.passes +
+           '</td><td>' + t.reads + '</td><td>' + t.min_reads + '</td><td>' + t.avg_reads + '</td><td>' + errCell(t.weak) + '</td><td>' + t.rssi_best +
+           '</td><td>' + t.last + '</td></tr>';
+    }
+    el('tags').innerHTML = h || '<tr><td colspan="10">no tags yet</td></tr>';
+    if (!paused) {
+      h = '';
+      for (i = d.reads.length - 1; i >= 0; i--) {
+        var r = d.reads[i];
+        h += '<tr><td>' + r.t.toFixed(3) + '</td><td><b>' + r.tag + '</b></td><td>' + r.rssi + '</td><td>' + r.ant + '</td><td>' + r.ch + '</td><td>' + r.epc + '</td></tr>';
+      }
+      el('reads').innerHTML = h || '<tr><td colspan="6">no reads in the buffer</td></tr>';
+    }
+    h = '';
+    for (i = d.events.length - 1; i >= 0; i--) h += '<tr><td>' + d.events[i].t + '</td><td>' + esc(d.events[i].text) + '</td></tr>';
+    el('events').innerHTML = h;
+    h = '';
+    var files = d.days.concat(d.snapshots);
+    for (i = 0; i < files.length; i++) {
+      var s = files[i];
+      h += '<tr><td>' + s.time + '</td><td><a href="/api/rfid/file/' + s.name + '" target="_blank">' + esc(s.name) + '</a></td><td>' + s.kb + '</td></tr>';
+    }
+    el('files').innerHTML = h || '<tr><td colspan="3">none yet</td></tr>';
+    var badge = el('mode-badge'), m = d.agv_mode;
+    badge.innerHTML = 'MODE: ' + (m ? m.toUpperCase() : '—');
+    badge.className = 'mode-badge' + (m ? ' mode-' + m : '');
+    el('ts').innerHTML = new Date().toLocaleTimeString();
+  });
+}
+poll();
+setInterval(poll, 500);
+</script>
+<script src="/static/obstacle_popup.js?v=5"></script>
+</body>
+</html>

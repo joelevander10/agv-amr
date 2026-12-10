@@ -421,6 +421,24 @@ CAN_MON_KEEP = int(_canmon.get("KEEP_FILES", 50))
 CAN_MON_FOLDER = str(_canmon.get("FOLDER", "logs/can"))
 
 
+# ── RFID monitor ("black box", core/rfid_monitor.py, RFID page) ────────────
+# Every read is kept for BUFFER_S seconds; each tag pass (reads until the tag is
+# gone for PASS_GAP_S) is logged to FOLDER/passes_YYYYMMDD.csv. A pass with
+# WEAK_READS reads or fewer is "weak"; a weak pass (SNAPSHOT_ON_WEAK) or a lost
+# reader link saves a snapshot to FOLDER POST_S s later. KEEP_FILES snapshots,
+# KEEP_DAYS daily CSV files are kept.
+_rfidmon = _params.get("rfid_monitor", {})
+RFID_MON_ENABLED       = bool(_rfidmon.get("ENABLED", True))
+RFID_MON_BUFFER_S      = float(_rfidmon.get("BUFFER_S", 60.0))
+RFID_MON_PASS_GAP_S    = float(_rfidmon.get("PASS_GAP_S", 1.0))
+RFID_MON_WEAK_READS    = int(_rfidmon.get("WEAK_READS", 1))
+RFID_MON_SNAPSHOT_WEAK = bool(_rfidmon.get("SNAPSHOT_ON_WEAK", True))
+RFID_MON_POST_S        = float(_rfidmon.get("POST_S", 1.0))
+RFID_MON_KEEP          = int(_rfidmon.get("KEEP_FILES", 50))
+RFID_MON_KEEP_DAYS     = int(_rfidmon.get("KEEP_DAYS", 60))
+RFID_MON_FOLDER        = str(_rfidmon.get("FOLDER", "logs/rfid"))
+
+
 # ── Config validation (fail-fast at boot) ─────────────────────────────────────
 class ConfigError(ValueError):
     """Raised at import time when a profile parameter is out of safe range."""

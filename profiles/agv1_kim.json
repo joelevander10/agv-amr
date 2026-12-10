@@ -1020,6 +1020,18 @@
     "KEEP_FILES": 50,
     "FOLDER": "logs/can"
   },
+  "rfid_monitor": {
+    "_comment": "RFID black box (RFID page): every reader frame and tag read is kept for BUFFER_S seconds. A tag PASS = its reads until it is not read for PASS_GAP_S; every pass (tag, reads, seconds under the reader, RSSI, mode, speed, branch) is appended to FOLDER/passes_YYYYMMDD.csv (KEEP_DAYS files kept). A pass with WEAK_READS reads or fewer is WEAK (one more lost read = a missed tag); a weak pass (SNAPSHOT_ON_WEAK) or a lost reader link saves a snapshot of the buffer POST_S s later (KEEP_FILES kept).",
+    "ENABLED": true,
+    "BUFFER_S": 60,
+    "PASS_GAP_S": 1.0,
+    "WEAK_READS": 1,
+    "SNAPSHOT_ON_WEAK": true,
+    "POST_S": 1.0,
+    "KEEP_FILES": 50,
+    "KEEP_DAYS": 60,
+    "FOLDER": "logs/rfid"
+  },
   "keypad": {
     "_comment": "Keypad USB (dongle) di PC AGV, mapping sama dengan AGV Kayaba. WASD/panah = gerak (tahan, hanya MANUAL), 1-5 = speed AUTO APPROACH/SLOW/MEDIUM/HIGH/MAX, Q = ganti MANUAL/AUTO, K/L = track kiri/kanan, E = EMERGENCY STOP (lepas dengan RESET), ENTER = RESET, G = START AUTO (hanya dari ARMED, harus ada tape). PLC trolley (tahan, hanya MANUAL, SLMP harus aktif): Z = pusher EXTEND, X = pusher RETRACT, U/I/O = conveyor atas FWD/RVS/CLR ERR, B/N/M = conveyor bawah FWD/RVS/CLR ERR. R (reverse) tidak ada di AGV ini. T = putar 180° kiri, Y = putar 180° kanan. cabang (7/8/9/0) tidak dipakai di keypad, pilih di HMI. NAME_CONTAINS kosong = semua keyboard USB dipakai; isi dengan sebagian nama keypad (lihat: python3 debugging/list_keypads.py) supaya hanya keypad itu yang dipakai. GRAB true = tombol tidak masuk ke desktop/terminal PC AGV.",
     "ENABLED": true,

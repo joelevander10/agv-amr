@@ -532,6 +532,75 @@ def api_can_snapshot_file(name):
     return send_from_directory(folder, name, mimetype="text/plain", as_attachment=False)
 
 
+# ── RFID monitor (core/rfid_monitor.py) ──────────────────────────────────────
+_RFID_FILE_RE = re.compile(r"^(rfid_[0-9_]+[A-Za-z0-9_]*\.txt|passes_[0-9]{8}\.csv)$")
+
+
+@app.route("/rfid")
+def rfid_page():
+    return render_template("rfid_monitor.html")
+
+
+@app.route("/api/rfid")
+def api_rfid():
+    import config
+    mon = _state.rfid_monitor if _state is not None else None
+    if mon is None:
+        return jsonify({"enabled": False})
+    now = time.monotonic()
+    folder = config.RFID_MON_FOLDER
+    snaps, days = [], []
+    if os.path.isdir(folder):
+        for name in sorted(os.listdir(folder), reverse=True):
+            if not _RFID_FILE_RE.match(name):
+                continue
+            p = os.path.join(folder, name)
+            row = {"name": name, "kb": round(os.path.getsize(p) / 1024, 1),
+                   "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(p)))}
+            if name.startswith("rfid_") and len(snaps) < 50:
+                snaps.append(row)
+            elif name.startswith("passes_") and len(days) < 31:
+                days.append(row)
+    return jsonify({"enabled": True, **mon.summary(now), "reads": mon.recent_reads(now, 80),
+                    "passes": mon.recent_passes(100), "tags": mon.tag_table(),
+                    "weak_reads": mon.weak_reads, "pass_gap_s": mon.pass_gap_s, "buffer_s": mon.buffer_s,
+                    "snapshots": snaps, "days": days, "last_snapshot": _state.rfid_snapshots_last,
+                    "agv_mode": _state.current_mode, "reader_ip": f"{config.RFID_IP}:{config.RFID_PORT}"})
+
+
+@app.route("/api/rfid/snapshot", methods=["POST"])
+def api_rfid_snapshot():
+    import config
+    from core.rfid_monitor import save_snapshot
+    mon = _state.rfid_monitor if _state is not None else None
+    if mon is None:
+        return jsonify({"ok": False, "error": "RFID monitor is off (rfid_monitor.ENABLED)"}), 400
+    name = save_snapshot(mon, config.RFID_MON_FOLDER, "manual (RFID page)", "", config.RFID_MON_KEEP)
+    _state.rfid_snapshots_last = name
+    return jsonify({"ok": True, "name": name})
+
+
+@app.route("/api/rfid/clear", methods=["POST"])
+def api_rfid_clear():
+    mon = _state.rfid_monitor if _state is not None else None
+    if mon is not None:
+        mon.clear_stats(time.monotonic())
+    return jsonify({"ok": True})
+
+
+@app.route("/api/rfid/file/<name>")
+def api_rfid_file(name):
+    import config
+    if not _RFID_FILE_RE.match(name):
+        return jsonify({"error": "bad name"}), 400
+    folder = os.path.abspath(config.RFID_MON_FOLDER)
+    if not os.path.isfile(os.path.join(folder, name)):
+        return jsonify({"error": "not found"}), 404
+    csv_file = name.endswith(".csv")
+    return send_from_directory(folder, name, mimetype="text/csv" if csv_file else "text/plain",
+                               as_attachment=csv_file)
+
+
 # ── Lidar diagnostics (core/lidar_watch.py) ──────────────────────────────────
 @app.route("/api/lidar")
 def api_lidar():

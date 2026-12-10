@@ -425,6 +425,21 @@ lost or MGS1600 sensor failure while RUNNING, or the bus goes silent — the las
 `logs/can/` `POST_S` (2 s) later, so you can see whether CAN was healthy when it stopped. Open the files from the
 SNAPSHOTS list, or press **SAVE SNAPSHOT NOW**. Settings: profile block `can_monitor`.
 
+### RFID
+
+![RFID page](docs/images/hmi_rfid.png)
+
+The RFID "black box" (`core/rfid_monitor.py`). Live reads from the reader (tag, full EPC, RSSI, antenna, channel), and
+one line per **tag pass** — the reads of one tag until it has not been read for `rfid_monitor.PASS_GAP_S` (1 s): how
+many reads, how long it was under the reader, best / average RSSI, and the AGV mode, speed mode, target speed and
+selected branch at that moment. A pass with `WEAK_READS` (1) read or fewer is **WEAK** (red): one more lost read and
+the AGV would have missed the tag — slow down before it, raise the reader power, or bring tag and reader closer.
+PER TAG shows, per tag, the passes, the fewest reads in one pass and whether a profile sequence uses the tag
+(IN PROFILE NO = a tag nothing reacts to, e.g. a typo in the tag ID). Every pass is appended to
+`logs/rfid/passes_YYYYMMDD.csv` (one file per day, `KEEP_DAYS` kept); a weak pass or a lost reader link also saves the
+last `BUFFER_S` (60 s) to a snapshot `logs/rfid/rfid_*.txt`. Open the files from LOG FILES, or press
+**SAVE SNAPSHOT NOW**; **CLEAR STATS** resets the page counters (files are kept). Settings: profile block `rfid_monitor`.
+
 ### TROLLEY
 
 ![TROLLEY page](docs/images/hmi_trolley.png)
@@ -666,6 +681,7 @@ Trigger fields: `type` (`rfid`, `marker`, `rfid_then_marker`), `rfid_tag`, `mark
 | `/api/trolley/state`, `/api/trolley/write` | PLC trolley bits |
 | `GET /api/io`, `/api/errors`, `/api/runlogs` | I/O, error log, run logs |
 | `GET /api/can`, `POST /api/can/snapshot`, `GET /api/can/snapshot/<file>` | CAN monitor, save a snapshot, read one |
+| `GET /api/rfid`, `POST /api/rfid/snapshot`, `POST /api/rfid/clear`, `GET /api/rfid/file/<file>` | RFID monitor, save a snapshot, clear the stats, read a snapshot or pass CSV |
 | `POST /api/restart` | Restart the controller service |
 
 ### Glossary

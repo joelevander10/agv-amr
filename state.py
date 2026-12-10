@@ -161,6 +161,9 @@ class AMRState:
         # the name of the last snapshot file it saved.
         self.can_monitor   = None
         self.can_snapshots_last = None
+        # RFID "black box" (core/rfid_monitor.RfidMonitor, set up in main.py)
+        self.rfid_monitor  = None
+        self.rfid_snapshots_last = None
         self.do_setpoints = {}            # {channel_no: bool}
         self.ao_dirty     = asyncio.Event()
         self.do_dirty     = asyncio.Event()
