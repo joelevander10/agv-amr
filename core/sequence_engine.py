@@ -166,10 +166,8 @@ class SequenceEngine:
     async def on_marker(self, side: str, held_s: float = 0.0):
         """Called by auto_mode whenever a left/right marker is detected in the
         sensor frame.  Fires both armed rfid_then_marker sequences and pure
-        marker-triggered sequences. Returns True when a pure marker sequence
-        was started (auto_mode then ignores that strip until the AGV is off it)."""
+        marker-triggered sequences."""
         now = time.time()
-        fired = False
 
         # Check armed rfid_then_marker sequences first
         for name, seq in list(self._armed.items()):
@@ -188,7 +186,7 @@ class SequenceEngine:
         # their cooldown_s to fire once per marker. Not while a station
         # approach is armed (it must keep its APPROACH crawl).
         if self._state.pending_sequence:
-            return False
+            return
         for seq in self._sequences:
             trig = seq["trigger"]
             # "hold_s": the marker pattern must have been seen without a break
@@ -200,8 +198,6 @@ class SequenceEngine:
                 if not self._check_preconditions(seq, now):
                     continue
                 self._active_task = asyncio.create_task(self._run_sequence(seq))
-                fired = True
-        return fired
 
     async def cancel_active(self):
         """Cancel the currently running sequence task, if any.
