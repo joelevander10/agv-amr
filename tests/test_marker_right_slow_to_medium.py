@@ -22,8 +22,8 @@ def _speed_after(start_speed, pattern, held):
 
 
 def test_right_marker_1s_at_slow_goes_medium():
-    assert _speed_after("SLOW", "right_only", 0.5) == "SLOW"    # not long enough yet
-    assert _speed_after("SLOW", "right_only", 1.0) == "MEDIUM"
+    assert _speed_after("SLOW", "right_only", 0.3) == "SLOW"    # not long enough yet (hold 0.5 s)
+    assert _speed_after("SLOW", "right_only", 0.5) == "MEDIUM"
     assert _speed_after("SLOW", "left_only", 1.0) == "SLOW"     # left marker: nothing at SLOW
     assert _speed_after("MEDIUM", "right_only", 0.6) == "SLOW"  # existing MEDIUM -> SLOW unchanged
     assert _speed_after("HIGH", "right_only", 1.0) == "HIGH"

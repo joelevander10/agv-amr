@@ -61,7 +61,7 @@ One code base runs both AGVs. Each AGV has its own **profile** (`profiles/<AGV_I
 |---|---|
 | Drive | 2 BLDC wheels Ø 0.18 m, gearbox 1:30, track width 0.46 m. Speed by AO0/AO1 (0–5 V), direction and brake by DO |
 | Tape sensor | Roboteq MGS1600, CAN 500 kbit/s, node 6, ~10 frames/s, via CANable2 USB (VID 16D0, PID 117E) |
-| RFID | UHF reader (Chafon CF821), TCP 192.168.5.10:2022 (CF frames with CRC), continuous inventory started by the controller |
+| RFID | AGV1: **TZBOT TZS-RFID-T0030-B** (13.56 MHz, ISO15693 tags) on the CAN bus with the MGS1600, 500 kbit/s, node 4 (`rfid.TYPE` `"tzbot"`). Old reader / AGV2: Chafon CF821 UHF, TCP 192.168.5.10:2022 (`"chafon"`) |
 | Digital I/O | Modbus TCP 192.168.1.31, 16 DI / 16 DO |
 | Analog out | Modbus TCP 192.168.1.30, 2 channels (register base 4096) |
 | PLC | Mitsubishi FX5U, SLMP 192.168.4.10:1280 (trolley conveyors and pushers) |
@@ -424,6 +424,26 @@ losses, gaps longer than `can_monitor.GAP_S`). When the AGV **stops** — leaves
 lost or MGS1600 sensor failure while RUNNING, or the bus goes silent — the last `BUFFER_S` (10 s) of frames is saved to
 `logs/can/` `POST_S` (2 s) later, so you can see whether CAN was healthy when it stopped. Open the files from the
 SNAPSHOTS list, or press **SAVE SNAPSHOT NOW**. Settings: profile block `can_monitor`.
+
+### RFID reader: TZBOT on CAN (AGV1)
+
+`rfid.TYPE` = `"tzbot"`: the TZBOT TZS-RFID-T0030-B (`drivers/rfid_tzbot.py`) replaces the Chafon UHF reader.
+
+* **Wiring:** red = +24 V, blue = 0 V, **brown = CAN_H, pink = CAN_L** onto the same CAN bus as the MGS1600
+  (CANable). 120 ohm at both ends of the bus only.
+* **Reader settings** (TZBOT RFID Tool, RS232/RS485 to a PC): interface **CAN**, CAN **500k**, CAN node **4**
+  (= `rfid.TZBOT_NODE`), work mode **Broadcast**, cycle **10 ms**. Press *Save to reader*. Broadcast is required:
+  its frames are also the reader's heartbeat (no frame for `watchdog.RFID_TIMEOUT_S` = SYSTEM ERROR).
+* **Tags:** ISO15693 only (NXP ICODE SLIX). Write the AGV tag with the tool in *AGV tag (hex)* format, e.g. `00AC`;
+  the AGV uses the low 16 bits of the tag ID, so the profile tag strings stay the same as with the Chafon.
+* **CAN ID:** not in the manual. With `TZBOT_CAN_ID` `"auto"` the controller accepts the node ID or a
+  CANopen-style ID for that node (0x180/0x280/... + node) and logs *"TZBOT RFID found on CAN ID 0x..."*; put that
+  number into `rfid.TZBOT_CAN_ID`. The CAN page lists it as "TZBOT RFID".
+* A tag counts only while its strength is above 0; with no tag the reader keeps sending the last ID with strength 0,
+  which is ignored. While a tag stays under the reader it is queued at most every `TZBOT_EMIT_S` (50 ms).
+* RFID page: reads = TZBOT frames with the tag (10 ms each), signal = strength /28. Stand-alone check (controller
+  stopped): `python3 debugging/tzbot_rfid.py`.
+* Back to the Chafon: `rfid.TYPE` `"chafon"`.
 
 ### RFID
 

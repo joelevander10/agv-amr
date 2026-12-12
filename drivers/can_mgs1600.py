@@ -8,6 +8,7 @@ import serial.tools.list_ports as list_ports
 
 import config
 from drivers.base import SensorDriver
+from drivers.rfid_tzbot import candidate_ids, is_tzbot_payload
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +61,10 @@ class CANReader(SensorDriver):
 
                 logger.info("CAN connected on %s", channel)
                 state.can_last_rx = time.time()
+                # TZBOT RFID on the same bus (rfid.TYPE "tzbot"): its frames go
+                # to drivers/rfid_tzbot.py through state.tzbot_frames.
+                tz_ids = (candidate_ids(config.RFID_TZBOT_NODE, config.RFID_TZBOT_CAN_ID) - {config.SENSOR_COB_ID}
+                          if config.RFID_TYPE == "tzbot" else set())
 
                 async for msg in reader:
                     if mon is not None:
@@ -68,6 +73,12 @@ class CANReader(SensorDriver):
                         if msg.arbitration_id == config.SENSOR_COB_ID and len(msg.data) < 5:
                             mon.bad_frame(_t, msg.arbitration_id, bytes(msg.data),
                                           f"MGS1600 frame too short ({len(msg.data)} bytes)")
+                    if msg.arbitration_id in tz_ids and is_tzbot_payload(msg.data):
+                        try:
+                            state.tzbot_frames.put_nowait((time.monotonic(), msg.arbitration_id, bytes(msg.data)))
+                        except asyncio.QueueFull:
+                            pass                     # RFID driver stopped (NAV off): drop
+                        continue
                     if (msg.arbitration_id == config.SENSOR_COB_ID
                             and len(msg.data) >= 5):
                         left, right = struct.unpack_from("<hh", msg.data, 0)

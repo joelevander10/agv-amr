@@ -24,8 +24,14 @@ import os
 import time
 from collections import deque
 
-# Known identifiers on the KIM2A bus, for readable listings.
+# Known identifiers on the KIM2A bus, for readable listings. NAMES is filled at
+# run time (e.g. the TZBOT RFID reader once its CAN ID is found).
+NAMES: dict = {}
+
+
 def id_name(cob_id: int, mgs_cob: int = 0x186) -> str:
+    if cob_id in NAMES:
+        return NAMES[cob_id]
     if cob_id == 0x000:
         return "NMT"
     if cob_id == mgs_cob:

@@ -565,7 +565,9 @@ def api_rfid():
                     "passes": mon.recent_passes(100), "tags": mon.tag_table(),
                     "weak_reads": mon.weak_reads, "pass_gap_s": mon.pass_gap_s, "buffer_s": mon.buffer_s,
                     "snapshots": snaps, "days": days, "last_snapshot": _state.rfid_snapshots_last,
-                    "agv_mode": _state.current_mode, "reader_ip": f"{config.RFID_IP}:{config.RFID_PORT}"})
+                    "agv_mode": _state.current_mode,
+                    "reader_ip": (f"TZBOT on CAN, node {config.RFID_TZBOT_NODE}" if config.RFID_TYPE == "tzbot"
+                                  else f"{config.RFID_IP}:{config.RFID_PORT}")})
 
 
 @app.route("/api/rfid/snapshot", methods=["POST"])

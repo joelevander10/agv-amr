@@ -14,6 +14,7 @@ from drivers.modbus_do   import DOWriter
 from drivers.modbus_ao   import AOWriter
 from drivers.can_mgs1600 import CANReader
 from drivers.rfid_tcp    import RFIDReader
+from drivers.rfid_tzbot  import TzbotRFIDReader
 from drivers.slmp_plc    import SLMPDriver
 from drivers.keypad_evdev import keypad_reader
 from safety_watchdog import safety_watchdog
@@ -51,7 +52,8 @@ class DriverManager:
     _SPEC = {
         "CAN_ENABLED":  {"factory": CANReader,  "watch": True,  "requires": None,
                          "watch_timeout": config.WATCHDOG_CAN_TIMEOUT_S},
-        "NAV_ENABLED":  {"factory": RFIDReader, "watch": True,  "requires": None,
+        "NAV_ENABLED":  {"factory": TzbotRFIDReader if config.RFID_TYPE == "tzbot" else RFIDReader,
+                         "watch": True,  "requires": None,
                          "watch_timeout": config.WATCHDOG_RFID_TIMEOUT_S},
         "SEQ_ENABLED":  {"factory": None,       "watch": False, "requires": "NAV_ENABLED"},
         "SLMP_ENABLED": {"factory": SLMPDriver, "watch": False, "requires": "SEQ_ENABLED"},
@@ -180,11 +182,15 @@ async def run():
     engine = SequenceEngine(state, config.SEQUENCES)
     if config.CAN_MON_ENABLED:
         state.can_monitor = CanMonitor(buffer_s=config.CAN_MON_BUFFER_S, gap_s=config.CAN_MON_GAP_S,
-                                       mgs_cob=config.SENSOR_COB_ID)
+                                       mgs_cob=config.SENSOR_COB_ID,
+                                       # TZBOT RFID adds ~200 frames/s (2 per 10 ms cycle)
+                                       max_frames=12000 if config.RFID_TYPE == "tzbot" else 6000)
     if config.RFID_MON_ENABLED:
         state.rfid_monitor = RfidMonitor(buffer_s=config.RFID_MON_BUFFER_S, pass_gap_s=config.RFID_MON_PASS_GAP_S,
                                          weak_reads=config.RFID_MON_WEAK_READS,
                                          known_tags=profile_tags(config.SEQUENCES))
+        if config.RFID_TYPE == "tzbot":
+            state.rfid_monitor.rssi_unit = "/28"     # TZBOT field strength 0-28, not dBm
     if config.LIDAR_LOG_ENABLED and config.LIDAR_DI_READY >= 0:
         state.lidar_log = LidarEventLog(blip_ms=config.LIDAR_BLIP_MS, csv_path=config.LIDAR_LOG_FILE)
 

@@ -78,6 +78,8 @@ class RfidMonitor:
         self.last_frame = None
         self.last_tag = None
         self._last_fail, self._last_fail_t = None, -1e9
+        self._raw_t = -1e9
+        self.rssi_unit = "dBm"          # TZBOT: "/28" (strength 0-28)
         self.new_passes: list = []      # finished since the last take_finished() (for CSV / snapshots)
 
     # ── from the driver ─────────────────────────────────────────────────────
@@ -114,7 +116,28 @@ class RfidMonitor:
             self.frames.append((t, "RX", bytes(frame), "not a tag read"))
             return None
         tag, epc, rssi, ant, ch = r
-        self.frames.append((t, "RX", bytes(frame), f"tag {tag}"))
+        return self.on_read(t, tag, epc, rssi, ant, ch, ctx, wall, frame=frame, note=f"tag {tag}", counted=True)
+
+    def on_raw(self, t: float, data: bytes, note: str = "") -> None:
+        """A reader frame that is not a tag read (TZBOT heartbeat with no tag,
+        its second frame...). Counted; kept in the frame list at most once per
+        second so they do not push the tag reads out."""
+        self.last_frame = t
+        self.counts["bytes_framed"] += len(data)
+        self.counts["other_frames"] += 1
+        if t - self._raw_t >= 1.0:
+            self._raw_t = t
+            self.frames.append((t, "RX", bytes(data), note + " (1 per s shown)"))
+
+    def on_read(self, t: float, tag: str, epc: str, rssi, ant: int, ch: int, ctx: dict | None = None,
+                wall: float | None = None, frame: bytes | None = None, note: str = "", counted: bool = False):
+        """One tag read (any reader type). rssi: dBm (Chafon) or strength 0-28 (TZBOT)."""
+        self.last_frame = t
+        if frame is not None:
+            if not counted:
+                self.counts["bytes_framed"] += len(frame)
+            self.frames.append((t, "RX", bytes(frame), note or f"tag {tag}"))
+        r = (tag, epc, rssi, ant, ch)
         self.counts["reads"] += 1
         self.reads.append((t, tag, epc, rssi, ant, ch))
         self.last_tag = tag
@@ -196,7 +219,7 @@ class RfidMonitor:
     def summary(self, now: float) -> dict:
         return {"connected": self.connected, "address": self.address,
                 "last_frame_s": None if self.last_frame is None else round(now - self.last_frame, 1),
-                "last_tag": self.last_tag, "counts": dict(self.counts),
+                "last_tag": self.last_tag, "counts": dict(self.counts), "rssi_unit": self.rssi_unit,
                 "under_reader": [{"tag": p.tag, "reads": p.reads} for p in self.open.values()],
                 "events": [{"t": round(t - now, 1), "text": x} for t, x in list(self.events)[-20:]]}
 
