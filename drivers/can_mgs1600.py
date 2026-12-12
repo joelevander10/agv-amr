@@ -65,6 +65,25 @@ class CANReader(SensorDriver):
                 # to drivers/rfid_tzbot.py through state.tzbot_frames.
                 tz_ids = (candidate_ids(config.RFID_TZBOT_NODE, config.RFID_TZBOT_CAN_ID) - {config.SENSOR_COB_ID}
                           if config.RFID_TYPE == "tzbot" else set())
+                # The TZBOT is a CANopen node: it stays PRE-OPERATIONAL (no
+                # data, heartbeat 0x700+node = 7F) until it gets an NMT start.
+                tz_hb = 0x700 + config.RFID_TZBOT_NODE if config.RFID_TYPE == "tzbot" else None
+                tz_start_t = 0.0
+
+                def _tz_start(why):
+                    nonlocal tz_start_t
+                    tz_start_t = time.monotonic()
+                    m = can.Message(arbitration_id=0x000, data=[0x01, config.RFID_TZBOT_NODE], is_extended_id=False)
+                    try:
+                        bus.send(m)
+                        logger.info("[TZBOT] NMT start sent to node %d (%s)", config.RFID_TZBOT_NODE, why)
+                        if mon is not None:
+                            mon.on_tx(tz_start_t, 0x000, bytes(m.data), True, f"NMT start TZBOT ({why})")
+                    except Exception as e:
+                        logger.warning("[TZBOT] NMT start failed: %s", e)
+
+                if tz_hb is not None:
+                    _tz_start("after connecting")
 
                 async for msg in reader:
                     if mon is not None:
@@ -73,6 +92,10 @@ class CANReader(SensorDriver):
                         if msg.arbitration_id == config.SENSOR_COB_ID and len(msg.data) < 5:
                             mon.bad_frame(_t, msg.arbitration_id, bytes(msg.data),
                                           f"MGS1600 frame too short ({len(msg.data)} bytes)")
+                    if msg.arbitration_id == tz_hb and len(msg.data) >= 1:
+                        if (msg.data[0] & 0x7F) != 0x05 and time.monotonic() - tz_start_t > 1.0:
+                            _tz_start("heartbeat 0x%02X, not operational" % msg.data[0])
+                        continue
                     if msg.arbitration_id in tz_ids and is_tzbot_payload(msg.data):
                         try:
                             state.tzbot_frames.put_nowait((time.monotonic(), msg.arbitration_id, bytes(msg.data)))

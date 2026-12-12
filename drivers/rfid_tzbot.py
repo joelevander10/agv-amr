@@ -19,6 +19,11 @@ CAN payload (manual p. 9), standard ID, DLC 8, two frames per cycle:
 A tag is under the reader while STRENGTH > 0. With no tag the reader keeps
 sending the LAST ID with STRENGTH 0, so that ID is ignored.
 
+The reader is a CANopen node: after power-on its heartbeat 0x700+node says
+PRE-OPERATIONAL (7F) and it sends no data until it gets an NMT start
+(0x000: 01 node). drivers/can_mgs1600.py sends that after connecting and again
+whenever the heartbeat is not OPERATIONAL (05), e.g. after a reader power cut.
+
 The CAN ID is not in the manual. TZBOT_CAN_ID "auto" accepts the node ID
 itself or a CANopen-style ID for that node (0x180/0x200/0x280/0x300/0x380/
 0x400/0x480/0x500/0x580 + node), only for frames with the payload above, and
@@ -91,6 +96,9 @@ class TzbotRFIDReader(SensorDriver):
                 self._flush_pass()
                 continue
 
+            if self.can_id is None and data[0] != 1:
+                self._record_rx()                # frame 02 (may have its own ID): alive, no lock
+                continue
             if self.can_id is None:
                 self.can_id = cid
                 logger.info("[TZBOT] TZBOT RFID found on CAN ID 0x%03X - set rfid.TZBOT_CAN_ID to %d "
@@ -101,7 +109,9 @@ class TzbotRFIDReader(SensorDriver):
                 except Exception:
                     pass
             elif cid != self.can_id:
-                continue                         # another node with the same payload shape
+                if data[0] == 2:
+                    self._record_rx()            # frame 02 on its own ID (e.g. TPDO2)
+                continue                         # else: another node with the same payload shape
             if not linked:
                 linked = True
                 if mon is not None:

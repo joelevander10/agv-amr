@@ -3,7 +3,13 @@
 tzbot_can_test.py - read the TZBOT TZS-RFID-T0030-B RFID reader on CAN, on its own
 ====================================================================================
 Laptop (Mac / Windows / Linux) + CANable USB-CAN adapter (slcan firmware, the
-same one as on the AGV). Only LISTENS, never sends.
+same one as on the AGV).
+
+The reader is a CANopen node: after power-on it sends a heartbeat 0x700+node
+with state 7F (PRE-OPERATIONAL) and no data. The script therefore sends one
+CANopen NMT "start" (ID 0x000, data 01 <node>) at the start and again whenever
+the heartbeat shows the reader is not OPERATIONAL (05). That is the only thing
+it sends (--no-start = only listen).
 
 Wiring (reader cable -> CANable):
     red   +24 V      (from a 24 V supply)
@@ -75,6 +81,7 @@ def main():
     ap.add_argument("--can-id", type=lambda x: int(x, 0), help="reader CAN ID if known, e.g. 0x004 or 0x184")
     ap.add_argument("--raw", action="store_true", help="print every TZBOT frame")
     ap.add_argument("--all", action="store_true", help="print every CAN frame on the bus")
+    ap.add_argument("--no-start", action="store_true", help="do not send the NMT start (only listen)")
     ap.add_argument("--interface", default="slcan", help=argparse.SUPPRESS)   # "virtual" for testing
     a = ap.parse_args()
 
@@ -88,6 +95,19 @@ def main():
     print(f"Listening on {port} @ {a.bitrate // 1000} kbit/s for the TZBOT (node {a.node}). Ctrl+C to stop.")
     print("Put a tag under the reader (ISO15693 / ICODE SLIX), about 2-4 cm away.\n")
 
+    HB_STATES = {0x00: "BOOT-UP", 0x04: "STOPPED", 0x05: "OPERATIONAL", 0x7F: "PRE-OPERATIONAL"}
+    hb_id = 0x700 + a.node
+    hb_state, start_t = None, 0.0
+
+    def nmt_start(why):
+        nonlocal start_t
+        if a.no_start:
+            return
+        start_t = time.time()
+        bus.send(can.Message(arbitration_id=0x000, data=[0x01, a.node], is_extended_id=False))
+        print(f"-> sent NMT start to node {a.node} ({why})")
+
+    nmt_start("at start")
     found = None
     n_tz = n_all = 0
     t_info = time.time()
@@ -103,6 +123,9 @@ def main():
                 dt = now - t_info
                 if found is not None:
                     print(f"   ... {n_tz / dt:.0f} TZBOT frames/s, {n_all / dt:.0f} CAN frames/s on the bus")
+                elif hb_state == 0x05:
+                    print("   ... reader is OPERATIONAL but sends no tag frames yet - put a tag under it, "
+                          "run with --all and send me the lines")
                 elif n_all:
                     print(f"   ... {n_all / dt:.0f} CAN frames/s but none from the TZBOT yet "
                           f"(node {a.node}? run with --all to see the IDs)")
@@ -115,14 +138,26 @@ def main():
                 continue
             n_all += 1
             data = bytes(m.data)
+            if m.arbitration_id == hb_id and len(data) >= 1:          # reader heartbeat
+                st = data[0] & 0x7F
+                if st != hb_state:
+                    hb_state = st
+                    print(f"reader heartbeat 0x{hb_id:03X}: {HB_STATES.get(st, hex(st))}")
+                if st != 0x05 and now - start_t > 1.0:
+                    nmt_start(f"reader is {HB_STATES.get(st, hex(st))}")
+                if not a.all:
+                    continue
             if a.all:
                 print(f"   0x{m.arbitration_id:03X}  [{len(data)}]  {data.hex(' ').upper()}")
             if m.arbitration_id not in ids or not is_tzbot(data):
                 continue
+            if found is None and data[0] != 1:
+                continue                        # lock on the ID of frame 01 (tag ID), frame 02 may use another
             if found is None:
                 found = m.arbitration_id
                 print(f"TZBOT found on CAN ID 0x{found:03X} ({found})  -> AGV profile: \"TZBOT_CAN_ID\": {found}\n")
             if m.arbitration_id != found:
+                n_tz += data[0] == 2            # frame 02 on its own ID: count, nothing else in it
                 continue
             n_tz += 1
             no, strength = data[0], data[3]

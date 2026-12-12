@@ -439,6 +439,8 @@ SNAPSHOTS list, or press **SAVE SNAPSHOT NOW**. Settings: profile block `can_mon
 * **CAN ID:** not in the manual. With `TZBOT_CAN_ID` `"auto"` the controller accepts the node ID or a
   CANopen-style ID for that node (0x180/0x280/... + node) and logs *"TZBOT RFID found on CAN ID 0x..."*; put that
   number into `rfid.TZBOT_CAN_ID`. The CAN page lists it as "TZBOT RFID".
+* **CANopen start:** the reader boots PRE-OPERATIONAL (heartbeat `0x704` = `7F`, no data). The controller sends an NMT
+  start (`0x000: 01 04`) after connecting and again whenever that heartbeat is not `05` (OPERATIONAL).
 * A tag counts only while its strength is above 0; with no tag the reader keeps sending the last ID with strength 0,
   which is ignored. While a tag stays under the reader it is queued at most every `TZBOT_EMIT_S` (50 ms).
 * RFID page: reads = TZBOT frames with the tag (10 ms each), signal = strength /28. Stand-alone check (controller

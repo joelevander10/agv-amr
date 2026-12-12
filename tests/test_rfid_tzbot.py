@@ -34,6 +34,7 @@ def test_driver_tags_strength_and_lock(monkeypatch):
         drv = TzbotRFIDReader()
         task = asyncio.create_task(drv.run(st))
         put = lambda cid, d: st.tzbot_frames.put_nowait((time.monotonic(), cid, d))
+        put(0x284, f2(0))                          # frame 02 first, on its own ID: no lock on it
         for _ in range(5):                         # no tag: last ID 00AA with strength 0 -> ignored
             put(0x184, f1(0, 0xAA)); put(0x184, f2(0))
             await asyncio.sleep(0.01)
