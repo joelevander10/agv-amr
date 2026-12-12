@@ -9,6 +9,9 @@ import serial.tools.list_ports as list_ports
 import config
 from drivers.base import SensorDriver
 from drivers.rfid_tzbot import candidate_ids, is_tzbot_payload
+from drivers.slcan_tolerant import make_tolerant
+
+make_tolerant()          # one garbled slcan line must not stop the CAN reader
 
 logger = logging.getLogger(__name__)
 

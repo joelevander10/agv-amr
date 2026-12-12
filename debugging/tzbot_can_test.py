@@ -69,6 +69,28 @@ def find_canable():
     sys.exit("Give the port with --port")
 
 
+BAD_LINES = [0]
+
+
+def make_slcan_tolerant():
+    """python-can stops with ValueError on one garbled slcan line (e.g. a half
+    line already in the adapter when the port opens, or a line cut by USB).
+    Drop such a line and carry on."""
+    from can.interfaces import slcan
+    orig = slcan.slcanBus._recv_internal
+    if getattr(orig, "_tolerant", False):
+        return
+
+    def _recv_internal(self, timeout):
+        try:
+            return orig(self, timeout)
+        except (ValueError, IndexError):
+            BAD_LINES[0] += 1
+            return None, False
+    _recv_internal._tolerant = True
+    slcan.slcanBus._recv_internal = _recv_internal
+
+
 def is_tzbot(data):
     return len(data) == 8 and data[0] in (1, 2) and data[1] == 0 and data[2] == 0
 
@@ -86,6 +108,7 @@ def main():
     a = ap.parse_args()
 
     if a.interface == "slcan":
+        make_slcan_tolerant()
         port = a.port or find_canable()
         bus = can.interface.Bus(interface="slcan", channel=port, bitrate=a.bitrate, ttyBaudrate=3_000_000)
     else:
@@ -121,6 +144,9 @@ def main():
                 cur = None
             if now - t_info >= 5:
                 dt = now - t_info
+                if BAD_LINES[0]:
+                    print(f"   ... {BAD_LINES[0]} garbled line(s) from the CANable skipped")
+                    BAD_LINES[0] = 0
                 if found is not None:
                     print(f"   ... {n_tz / dt:.0f} TZBOT frames/s, {n_all / dt:.0f} CAN frames/s on the bus")
                 elif hb_state == 0x05:
