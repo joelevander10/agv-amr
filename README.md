@@ -445,6 +445,14 @@ SNAPSHOTS list, or press **SAVE SNAPSHOT NOW**. Settings: profile block `can_mon
   ignored. While a tag stays under the reader it is queued at most every `TZBOT_EMIT_S` (50 ms).
 * RFID page: reads = TZBOT frames with the tag (10 ms each), signal = strength /28. Stand-alone check (controller
   stopped, or from a laptop with a CANable): `python3 debugging/tzbot_can_test.py`.
+* **Writing tags from the AGV** (RFID page, panel WRITE TAG): CAN cannot write, so the AGV writes over the reader's
+  serial line with a USB-RS232 adapter on **white = reader TX → adapter RX, grey = reader RX ← adapter TX, blue = GND**
+  (or USB-RS485 on yellow A / green B). The reader keeps reading on CAN at the same time. `rfid.TZBOT_SERIAL_PORT`
+  `"auto"` = the first USB serial port that is not the CANable (or a fixed `/dev/serial/by-id/...` path),
+  `TZBOT_SERIAL_BAUD` = the reader's RS232/RS485 baud (115200). Park the AGV with the floor tag under the reader
+  (the panel shows its strength), type the AGV tag (hex, e.g. `00AC`, or decimal), press WRITE. Refused while the AGV
+  is RUNNING / EMERGENCY / AUTOTUNE / ROTATING, and with no tag under the reader (unless confirmed). The reader shows
+  the new ID only after the tag has left its field and come back: drive off and back over it in MANUAL to check.
 * Back to the Chafon: `rfid.TYPE` `"chafon"`.
 
 ### RFID
@@ -712,6 +720,7 @@ Trigger fields: `type` (`rfid`, `marker`, `rfid_then_marker`), `rfid_tag`, `mark
 | `GET /api/io`, `/api/errors`, `/api/runlogs` | I/O, error log, run logs |
 | `GET /api/can`, `POST /api/can/snapshot`, `GET /api/can/snapshot/<file>` | CAN monitor, save a snapshot, read one |
 | `GET /api/rfid`, `POST /api/rfid/snapshot`, `POST /api/rfid/clear`, `GET /api/rfid/file/<file>` | RFID monitor, save a snapshot, clear the stats, read a snapshot or pass CSV |
+| `GET /api/rfid/tzbot`, `POST /api/rfid/tzbot/write` `{"id": 172}` | TZBOT: tag under the reader, serial port; write a tag ID |
 | `POST /api/restart` | Restart the controller service |
 
 ### Glossary

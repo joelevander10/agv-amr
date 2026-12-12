@@ -590,6 +590,91 @@ def api_rfid_clear():
     return jsonify({"ok": True})
 
 
+# ── TZBOT tag writing (core/tzbot_writer.py) ─────────────────────────────────
+_tzbot_write_lock = threading.Lock()
+_tzbot_last_write = {}
+
+
+def _tzbot_live():
+    lv = _state.tzbot_live if _state is not None else None
+    if not lv:
+        return None
+    age = time.time() - lv["t"]
+    tid = lv.get("id")
+    return {"id": tid, "tag": None if tid is None else "%04X" % (tid & 0xFFFF),
+            "strength": lv.get("strength", 0), "present": lv.get("strength", 0) > 0 and age < 1.0,
+            "age_s": round(age, 1), "count": lv.get("count")}
+
+
+@app.route("/api/rfid/tzbot")
+def api_rfid_tzbot():
+    import config
+    from core.tzbot_writer import find_port, list_ports_info
+    if config.RFID_TYPE != "tzbot":
+        return jsonify({"enabled": False})
+    return jsonify({"enabled": True, "live": _tzbot_live(), "node": config.RFID_TZBOT_NODE,
+                    "port_setting": config.RFID_TZBOT_SERIAL_PORT, "port": find_port(config.RFID_TZBOT_SERIAL_PORT),
+                    "baud": config.RFID_TZBOT_SERIAL_BAUD, "ports": list_ports_info(),
+                    "mode": _state.current_mode if _state is not None else None, "last_write": _tzbot_last_write})
+
+
+@app.route("/api/rfid/tzbot/write", methods=["POST"])
+def api_rfid_tzbot_write():
+    """Write a tag ID through the reader's serial line. Only with the AGV stopped
+    (not RUNNING / EMERGENCY / AUTOTUNE / ROTATING) and a tag under the reader
+    (CAN strength > 0) unless "force" is set."""
+    import config
+    from core.tzbot_writer import WriteError, find_port, write_id
+    if config.RFID_TYPE != "tzbot":
+        return jsonify({"ok": False, "error": "rfid.TYPE is not tzbot"}), 400
+    mode = _state.current_mode if _state is not None else None
+    if mode in ("running", "emergency", "autotune", "rotating"):
+        return jsonify({"ok": False, "error": f"stop the AGV first (mode {mode})"}), 403
+    body = request.get_json(silent=True) or {}
+    try:
+        tag_id = int(body.get("id"))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "id must be a number"}), 400
+    if not 0 <= tag_id < 2 ** 64:
+        return jsonify({"ok": False, "error": "id out of range"}), 400
+    live = _tzbot_live()
+    if not body.get("force") and not (live and live["present"]):
+        return jsonify({"ok": False, "error": "no tag under the reader (strength 0) - nothing would be written",
+                        "no_tag": True}), 409
+    port = find_port(config.RFID_TZBOT_SERIAL_PORT)
+    if not port:
+        return jsonify({"ok": False, "error": "no USB serial adapter for the reader found "
+                                              "(rfid.TZBOT_SERIAL_PORT)"}), 400
+    if not _tzbot_write_lock.acquire(blocking=False):
+        return jsonify({"ok": False, "error": "a write is already running"}), 409
+    try:
+        old = live["id"] if live else None
+        try:
+            r = write_id(port, config.RFID_TZBOT_SERIAL_BAUD, tag_id)
+        except WriteError as e:
+            _tzbot_last_write.update({"time": time.strftime("%H:%M:%S"), "id": tag_id, "ok": False, "error": str(e)})
+            logger.warning("[TZBOT] write %d failed: %s", tag_id, e)
+            return jsonify({"ok": False, "error": str(e)}), 502
+        # The reader reports the new ID once it reads the tag again; give it 1.5 s.
+        want = tag_id & 0xFFFFFFFF
+        verified = False
+        t_end = time.time() + 1.5
+        while time.time() < t_end:
+            lv = _tzbot_live()
+            if lv and lv["present"] and lv["id"] == want:
+                verified = True
+                break
+            time.sleep(0.05)
+        _tzbot_last_write.update({"time": time.strftime("%H:%M:%S"), "id": tag_id, "tag": "%04X" % (tag_id & 0xFFFF),
+                                  "ok": True, "verified": verified, "port": port, "tries": r["tries"]})
+        logger.info("[TZBOT] tag ID %d (%04X) written via %s (old %s, verified %s)", tag_id, tag_id & 0xFFFF,
+                     port, old, verified)
+        return jsonify({"ok": True, "verified": verified, "port": port, "tries": r["tries"], "ms": r["ms"],
+                        "tag": "%04X" % (tag_id & 0xFFFF)})
+    finally:
+        _tzbot_write_lock.release()
+
+
 @app.route("/api/rfid/file/<name>")
 def api_rfid_file(name):
     import config

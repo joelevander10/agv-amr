@@ -137,6 +137,8 @@ class AMRState:
         # TZBOT RFID frames (t, can_id, data) handed over by the CAN reader
         # (drivers/can_mgs1600.py -> drivers/rfid_tzbot.py); bounded, oldest kept
         self.tzbot_frames  = asyncio.Queue(maxsize=2000)
+        # what the TZBOT reports right now (drivers/rfid_tzbot.py): id, strength, t (epoch)
+        self.tzbot_live    = None
         self.latest_rfid_tag: str | None = None  # last tag seen (hex string)
         self.sensor_queue = asyncio.Queue()  # CAN magnetic sensor readings
 

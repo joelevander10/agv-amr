@@ -194,6 +194,30 @@
   </div>
 </div>
 
+<div class="panel raised" id="tz-panel" style="margin-bottom:15px;display:none">
+  <div class="panel-title">WRITE TAG (TZBOT)</div>
+  <div class="columns" style="margin-bottom:0">
+    <div>
+      <div class="kv" id="tz-kv"></div>
+    </div>
+    <div>
+      <div class="btns">
+        <button id="tz-fmt-hex" class="sel" onclick="tzFmt('hex')">AGV TAG (HEX)</button>
+        <button id="tz-fmt-dec" onclick="tzFmt('dec')">DECIMAL</button>
+      </div>
+      <div class="btns">
+        <input id="tz-id" type="text" placeholder="e.g. 00AC" oninput="tzNote()"
+               style="font-size:28px;width:220px;font-family:monospace;padding:6px">
+        <button id="tz-write" onclick="tzWrite()">WRITE TO TAG</button>
+      </div>
+      <div class="help" id="tz-note">Park the AGV with the new floor tag under the reader (TAG UNDER READER shows a
+        strength), type the AGV tag, press WRITE. Only with the AGV stopped. The reader shows the new ID after the tag
+        has left its field and come back: drive off and back over it in MANUAL to check.</div>
+      <div class="help" id="tz-msg"></div>
+    </div>
+  </div>
+</div>
+
 <div class="panel raised" style="margin-bottom:15px">
   <div class="panel-title">TAG PASSES (newest first)</div>
   <div class="scroll" style="max-height:440px"><table><thead><tr><th>TIME</th><th>TAG</th><th>READS</th><th>UNDER READER</th><th>SIGNAL <span class="ru">dBm</span> BEST / AVG</th><th>ANT</th><th>MODE</th><th>SPEED</th><th>M/S</th><th>BRANCH</th></tr></thead>
@@ -316,8 +340,73 @@ function poll() {
     el('ts').innerHTML = new Date().toLocaleTimeString();
   });
 }
+var tzFormat = 'hex', tzData = null;
+function tzFmt(f) {
+  tzFormat = f;
+  el('tz-fmt-hex').className = f === 'hex' ? 'sel' : '';
+  el('tz-fmt-dec').className = f === 'dec' ? 'sel' : '';
+  el('tz-id').placeholder = f === 'hex' ? 'e.g. 00AC' : 'e.g. 172';
+  tzNote();
+}
+function tzValue() {
+  var v = el('tz-id').value.trim();
+  if (!v) return null;
+  if (tzFormat === 'hex') return /^[0-9a-fA-F]{1,8}$/.test(v) ? parseInt(v, 16) : NaN;
+  return /^[0-9]{1,10}$/.test(v) && +v <= 4294967295 ? +v : NaN;
+}
+function tzNote() {
+  var v = tzValue();
+  if (v === null) return;
+  el('tz-msg').innerHTML = isNaN(v) ? '<span class="bad">' + (tzFormat === 'hex' ? 'hex digits 0-9 A-F, up to 8' : 'digits only') + '</span>'
+    : 'writes ID ' + v + ' (0x' + v.toString(16).toUpperCase() + ') - the AGV will see tag <b>' + ('000' + (v & 0xFFFF).toString(16).toUpperCase()).slice(-4) + '</b>';
+}
+function tzWrite() {
+  var v = tzValue();
+  if (v === null || isNaN(v)) { el('tz-msg').innerHTML = '<span class="bad">enter a valid ID</span>'; return; }
+  var lv = tzData && tzData.live, present = lv && lv.present;
+  var tag = ('000' + (v & 0xFFFF).toString(16).toUpperCase()).slice(-4);
+  var q = present ? 'Write AGV tag ' + tag + ' (ID ' + v + ') to the tag under the reader?\n\nIt now reads ' + lv.tag + '.'
+    : 'The reader sees NO tag (strength 0) - nothing would be written.\nSend the write anyway?';
+  if (!confirm(q)) return;
+  el('tz-write').disabled = true;
+  el('tz-msg').innerHTML = 'writing...';
+  var x = new XMLHttpRequest();
+  x.open('POST', '/api/rfid/tzbot/write', true);
+  x.setRequestHeader('Content-Type', 'application/json');
+  x.onload = function () {
+    el('tz-write').disabled = false;
+    var d = {};
+    try { d = JSON.parse(x.responseText); } catch (e) { }
+    if (d.ok) el('tz-msg').innerHTML = d.verified ? '<span class="ok">Written and read back: tag ' + d.tag + '</span>'
+      : '<span class="ok">Written (reader acknowledged, ' + d.ms + ' ms).</span> The reader shows ' + d.tag + ' after the tag leaves its field and comes back - drive off and back over it.';
+    else el('tz-msg').innerHTML = '<span class="bad">NOT written: ' + esc(d.error || x.status) + '</span>';
+  };
+  x.onerror = function () { el('tz-write').disabled = false; el('tz-msg').innerHTML = '<span class="bad">no connection</span>'; };
+  x.send(JSON.stringify({id: v, force: !present}));
+}
+function tzPoll() {
+  get('/api/rfid/tzbot', function (d) {
+    tzData = d;
+    if (!d.enabled) { el('tz-panel').style.display = 'none'; return; }
+    el('tz-panel').style.display = '';
+    var lv = d.live, under = !lv ? '<span class="bad">no data from the reader</span>'
+      : lv.present ? '<span class="big-tag">' + lv.tag + '</span> &nbsp;strength ' + lv.strength
+      : 'no tag (last ID ' + (lv.tag || '-') + ')';
+    var locked = ['running', 'emergency', 'autotune', 'rotating'].indexOf(d.mode) >= 0;
+    el('tz-write').disabled = locked;
+    var lw = d.last_write && d.last_write.time ? d.last_write.time + ' ' + (d.last_write.ok ? 'tag ' + d.last_write.tag + (d.last_write.verified ? ' (read back)' : ' (acknowledged)') : '<span class="bad">failed</span>') : '—';
+    kv('tz-kv', [
+      ['TAG UNDER READER', under],
+      ['SERIAL PORT', d.port ? esc(d.port) + ' @ ' + d.baud + (d.port_setting === 'auto' ? ' (auto)' : '') : '<span class="bad">no USB serial adapter</span>'],
+      ['AGV MODE', esc(d.mode) + (locked ? ' &nbsp;<span class="bad">stop the AGV to write</span>' : '')],
+      ['LAST WRITE', lw]
+    ]);
+  });
+}
 poll();
 setInterval(poll, 500);
+tzPoll();
+setInterval(tzPoll, 300);
 </script>
 <script src="/static/obstacle_popup.js?v=5"></script>
 </body>

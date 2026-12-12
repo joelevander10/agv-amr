@@ -316,6 +316,11 @@ RFID_INVENTORY_REARM_S = float(_params["rfid"].get("INVENTORY_REARM_S", 5.0))
 RFID_TYPE           = str(_params["rfid"].get("TYPE", "chafon")).lower()
 RFID_TZBOT_NODE     = int(_params["rfid"].get("TZBOT_NODE", 4))
 RFID_TZBOT_EMIT_S   = float(_params["rfid"].get("TZBOT_EMIT_S", 0.05))
+# Writing tags from the RFID page (core/tzbot_writer.py) goes over the reader's
+# serial line through a USB-RS232/RS485 adapter: port "auto" = the first USB
+# serial port that is not the CANable.
+RFID_TZBOT_SERIAL_PORT = str(_params["rfid"].get("TZBOT_SERIAL_PORT", "auto"))
+RFID_TZBOT_SERIAL_BAUD = int(_params["rfid"].get("TZBOT_SERIAL_BAUD", 115200))
 if RFID_TYPE not in ("chafon", "tzbot"):
     raise ValueError(f"rfid.TYPE must be chafon or tzbot, not {RFID_TYPE!r}")
 # RFID_COMMANDS kept for backwards-compat if old parameters.json is used

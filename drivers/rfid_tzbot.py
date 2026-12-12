@@ -118,6 +118,8 @@ class TzbotRFIDReader(SensorDriver):
             if strength > 0 and self._strength == 0:
                 self._fresh = False              # tag (re)appeared: wait for the ID frame
             self._strength = strength
+            state.tzbot_live = {"id": self.last_id, "strength": strength, "fresh": self._fresh,
+                                "count": self.count, "t": time.time()}
             if strength > 0 and self.last_id is not None and not self._fresh:
                 continue                         # ID of this tag not seen yet (<= 1 cycle)
             if strength == 0 or self.last_id is None:   # no tag (the ID is the last one, stale)
