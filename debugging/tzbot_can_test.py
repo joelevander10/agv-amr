@@ -107,13 +107,16 @@ def main():
     ap.add_argument("--interface", default="slcan", help=argparse.SUPPRESS)   # "virtual" for testing
     a = ap.parse_args()
 
-    if a.interface == "slcan":
-        make_slcan_tolerant()
-        port = a.port or find_canable()
-        bus = can.interface.Bus(interface="slcan", channel=port, bitrate=a.bitrate, ttyBaudrate=3_000_000)
-    else:
-        port = a.port or "test"
-        bus = can.interface.Bus(interface=a.interface, channel=port)
+    def open_bus():
+        if a.interface == "slcan":
+            make_slcan_tolerant()
+            p = a.port or find_canable()
+            return p, can.interface.Bus(interface="slcan", channel=p, bitrate=a.bitrate, ttyBaudrate=3_000_000)
+        p = a.port or "test"
+        return p, can.interface.Bus(interface=a.interface, channel=p)
+
+    port, bus = open_bus()
+    reopens = 0
     ids = {a.can_id} if a.can_id is not None else {b + a.node for b in BASES if b + a.node <= 0x7FF}
     print(f"Listening on {port} @ {a.bitrate // 1000} kbit/s for the TZBOT (node {a.node}). Ctrl+C to stop.")
     print("Put a tag under the reader (ISO15693 / ICODE SLIX), about 2-4 cm away.\n")
@@ -137,7 +140,32 @@ def main():
     cur = None                                  # [tag, frames, first_t, last_t, best_strength, id]
     try:
         while True:
-            m = bus.recv(0.2)
+            try:
+                m = bus.recv(0.2)
+            except can.CanOperationError as e:
+                # The serial port to the CANable failed: USB reset / cable / power,
+                # or another program has the port open. Say why and open it again.
+                cause = e.__cause__ or e
+                reopens += 1
+                print(f"!! CANable read error: {cause}")
+                print("   (another program using the CANable? USB cable / hub? CANable reset when the reader "
+                      "powers up? - reopening in 1 s)")
+                try:
+                    bus.shutdown()
+                except Exception:
+                    pass
+                time.sleep(1.0)
+                while True:
+                    try:
+                        port, bus = open_bus()
+                        break
+                    except (can.CanError, OSError, SystemExit) as e2:
+                        print(f"   cannot open the CANable yet ({e2}) - retrying in 2 s")
+                        time.sleep(2.0)
+                print(f"   reopened {port} (reopen #{reopens})")
+                hb_state = None
+                nmt_start("after reopening")
+                continue
             now = time.time()
             if cur and now - cur[3] > 0.3:      # tag gone for 0.3 s -> pass summary
                 print(f"      {cur[0]} gone: {cur[1]} frames in {cur[3] - cur[2]:.2f} s, best strength {cur[4]}/28")
