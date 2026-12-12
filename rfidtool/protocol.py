@@ -19,7 +19,11 @@ Reader -> host
                       data[10] broadcast cycle index
     saved / written   AA 52 04 01 00 xx xx                              (7)
     tag (heartbeat)   AA 53 29 01 NODE | STATE STRENGTH D1..D8 | AE      (16)
-                      STATE 0 = tag detected, 1 = none; STRENGTH 0..28;
+                      STATE 1 = tag detected, 0 = none (the manual says the
+                      opposite, but RFIDToolCom treats a non-zero byte as
+                      "Detected" and the real reader sends 1 with a tag under it,
+                      0 with none); STRENGTH 0..28 (0 = no tag); D1..D8 keep the
+                      last ID read or written when no tag is there;
                       tag ID = D1<<24 | D2<<16 | D3<<8 | D4 (manual p. 9-10)
 The Windows tool resends a command every 100 ms until its answer arrives.
 """
@@ -70,7 +74,7 @@ def parse_params(fr: bytes) -> dict:
 def parse_tag(fr: bytes) -> dict:
     data = fr[7:15]
     tid = (data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3]
-    return {"node": fr[4], "detected": fr[5] == 0, "state": fr[5],
+    return {"node": fr[4], "detected": fr[5] != 0, "state": fr[5],
             "strength": fr[6], "strength_pct": round(min(fr[6], 28) * 100 / 28),
             "id": tid, "id_hex": "%08X" % tid, "data": data.hex(" ").upper()}
 

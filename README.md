@@ -63,7 +63,7 @@ GitHub Actions builds it on every push to this branch (`.github/workflows/build-
 | Read settings | `AA 55 04 00 00 01 AB` → `AA 55 11 01 00` + 14 bytes (`[2]` interface, `[3]` RS485 node, `[4..5]` CAN node, `[6]` 485 baud, `[7]` 232 baud, `[8]` CAN baud, `[9]` mode, `[10]` cycle) |
 | Save settings | `AA 54 11 00 00 01 02 IF N485 CANH CANL B485 B232 BCAN MODE CYC 0C 0D 0E AC` → `AA 52 04 01 00 xx xx` |
 | Write tag ID | `AA 51 0B 00 00 D1 D2 D3 D4 D5 D6 D7 D8 AC` (D1 = ID bits 31-24 … D4 = bits 7-0, D5-D8 = bits 63-32) → `AA 52 04 01 00 xx xx` |
-| Tag (sent by the reader) | `AA 53 29 01 NODE STATE STRENGTH D1 … D8 AE` (STATE 0 = tag, STRENGTH 0-28, ID = D1<<24 \| D2<<16 \| D3<<8 \| D4) |
+| Tag (sent by the reader) | `AA 53 29 01 NODE STATE STRENGTH D1 … D8 AE` (STATE 1 = tag, 0 = none - the manual says the opposite, the real reader does this; STRENGTH 0-28; D1-D8 keep the last ID when no tag; ID = D1<<24 \| D2<<16 \| D3<<8 \| D4) |
 
 Indexes: baud 0 9600 · 1 19200 · 2 38400 · 3 115200; CAN 0 125k · 1 250k · 2 500k · 3 1000k;
 interface 0 CAN · 1 RS485 · 2 RS232; mode 0 Broadcast · 1 Poll · 2 Trigger once; cycle 0 4 · 1 10 · 2 20 · 3 40 · 4 100 ms.

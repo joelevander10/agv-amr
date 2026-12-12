@@ -60,8 +60,8 @@ class FakeReader:
 
     def heartbeat(self) -> bytes:
         present = (time.time() - self.t0) % 6 < 4
-        d = self.data8 if present else [0] * 8
-        return bytes([0xAA, 0x53, 0x29, 0x01, 0x00, 0 if present else 1, 22 if present else 0] + d + [0xAE])
+        d = self.data8                      # the real reader keeps the last ID when no tag is there
+        return bytes([0xAA, 0x53, 0x29, 0x01, 0x00, 1 if present else 0, 22 if present else 0] + d + [0xAE])
 
 
 def run_pty():

@@ -109,7 +109,7 @@ hr { border:0; border-top:1px solid var(--line); margin:14px 0; }
       <div>AGV tag ID</div><div class="mono" id="agvId">—</div>
       <div>Hex (32 bit)</div><div class="mono" id="hexId">—</div>
       <div>Strength</div><div><span id="strText">—</span><div class="bar"><i id="strBar"></i></div></div>
-      <div>Data 1-8</div><div class="mono" id="data8">—</div>
+      <div>Data 1-8</div><div><span class="mono" id="data8">—</span><div class="note">raw; keeps the last ID read or written when no tag is there</div></div>
       <div>State byte</div><div class="mono" id="stateB">—</div>
       <div>Node</div><div class="mono" id="node">—</div>
     </div>
@@ -203,7 +203,7 @@ function render(s) {
     $("#hexId").textContent = "0x" + t.id_hex;
   } else { $("#actId").textContent = "—"; $("#agvId").textContent = "—"; $("#hexId").textContent = "—"; }
   $("#data8").textContent = live ? t.data : "—";                       // raw, also with no tag
-  $("#stateB").textContent = live ? `${t.state} (${t.state === 0 ? "tag detected" : "reader: no tag"})` : "—";
+  $("#stateB").textContent = live ? `${t.state} (${t.state !== 0 ? "tag detected" : "no tag"})` : "—";
   $("#strText").textContent = live ? `${t.strength} / 28 (${t.strength_pct}%)` : "—";
   $("#strBar").style.width = (live ? t.strength_pct : 0) + "%";
   $("#node").textContent = t ? t.node : "—";
