@@ -110,6 +110,7 @@ hr { border:0; border-top:1px solid var(--line); margin:14px 0; }
       <div>Hex (32 bit)</div><div class="mono" id="hexId">—</div>
       <div>Strength</div><div><span id="strText">—</span><div class="bar"><i id="strBar"></i></div></div>
       <div>Data 1-8</div><div class="mono" id="data8">—</div>
+      <div>State byte</div><div class="mono" id="stateB">—</div>
       <div>Node</div><div class="mono" id="node">—</div>
     </div>
     <hr>
@@ -119,7 +120,7 @@ hr { border:0; border-top:1px solid var(--line); margin:14px 0; }
       <input type="text" id="newId" placeholder="e.g. 00AC" style="width:140px" class="mono">
       <button id="btnSetId" class="primary" disabled>Write to tag</button>
     </div>
-    <p class="note" id="newIdNote">Hold the tag under the reader (DET light on). "00AC" is written as ID 172, which the AGV shows as tag 00AC.</p>
+    <p class="note" id="newIdNote">Hold the tag flat under the middle of the reader (DET light on). Only ISO15693 tags (e.g. NXP ICODE SLIX) work. "00AC" is written as ID 172, which the AGV shows as tag 00AC.</p>
   </section>
 
   <section class="full">
@@ -200,8 +201,9 @@ function render(s) {
     $("#actId").textContent = t.id;
     $("#agvId").textContent = (t.id & 0xFFFF).toString(16).toUpperCase().padStart(4, "0");
     $("#hexId").textContent = "0x" + t.id_hex;
-    $("#data8").textContent = t.data;
-  } else { $("#actId").textContent = "—"; $("#agvId").textContent = "—"; $("#hexId").textContent = "—"; $("#data8").textContent = "—"; }
+  } else { $("#actId").textContent = "—"; $("#agvId").textContent = "—"; $("#hexId").textContent = "—"; }
+  $("#data8").textContent = live ? t.data : "—";                       // raw, also with no tag
+  $("#stateB").textContent = live ? `${t.state} (${t.state === 0 ? "tag detected" : "reader: no tag"})` : "—";
   $("#strText").textContent = live ? `${t.strength} / 28 (${t.strength_pct}%)` : "—";
   $("#strBar").style.width = (live ? t.strength_pct : 0) + "%";
   $("#node").textContent = t ? t.node : "—";
@@ -241,8 +243,15 @@ $("#btnSave").onclick = async () => {
 $("#btnPreset").onclick = () => { radio("iface", 0); $("#canBaud").value = 2; radio("mode", 0); $("#cycle").value = 0; if (!$("#canId").value) $("#canId").value = 102; checkSettings(); toast("AGV preset filled in - press Save to reader"); };
 $("#btnSetId").onclick = async () => {
   const v = parseNewId(); if (v === null || Number.isNaN(v)) return toast("Enter a valid ID", true);
-  if (!confirm(`Write ID ${v.toString()} to the tag under the reader?`)) return;
-  try { await api("setid", { id: Number(v) <= Number.MAX_SAFE_INTEGER ? Number(v) : v.toString() }); toast("ID written"); } catch (e) { toast(e.message, true); }
+  const t = ST && ST.tag, det = t && t.live && t.detected;
+  const msg = det ? `Write ID ${v.toString()} to the tag under the reader?`
+    : `The reader reports NO TAG (DET light off).\n\nWrite ID ${v.toString()} anyway? (RFIDToolCom also allows it; the tool checks afterwards whether the reader reads the new ID.)`;
+  if (!confirm(msg)) return;
+  try {
+    const j = await api("setid", { id: Number(v) <= Number.MAX_SAFE_INTEGER ? Number(v) : v.toString() });
+    if (j.verified) toast("ID written and read back");
+    else toast(`Reader acknowledged, but it does not read the new ID (sees ${j.seen}) - see the log`, true);
+  } catch (e) { toast(e.message, true); }
 };
 $("#fmtAgv").onclick = () => { fmt = "agv"; $("#fmtAgv").classList.add("on"); $("#fmtDec").classList.remove("on"); $("#newId").placeholder = "e.g. 00AC"; updateNewIdNote(); };
 $("#fmtDec").onclick = () => { fmt = "dec"; $("#fmtDec").classList.add("on"); $("#fmtAgv").classList.remove("on"); $("#newId").placeholder = "e.g. 172"; updateNewIdNote(); };

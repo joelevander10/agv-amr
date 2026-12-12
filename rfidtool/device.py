@@ -20,6 +20,7 @@ except Exception:                                    # pragma: no cover
 
 RESEND_S = 0.1
 TIMEOUT_S = 3.0
+VERIFY_S = 1.5        # after Set ID: wait this long for the new ID in the live frames
 
 
 class ReaderError(RuntimeError):
@@ -181,18 +182,34 @@ class Reader:
         except ReaderError:
             pass
 
-    def set_id(self, tag_id: int) -> None:
+    def set_id(self, tag_id: int) -> dict:
+        """Write the ID like RFIDToolCom does: sent even if the reader reports
+        no tag (state 1). Then watch the live frames for up to VERIFY_S: the
+        write is verified when the reader shows a detected tag with the new ID."""
         if not 0 <= int(tag_id) < 2 ** 64:
             raise ReaderError("ID must be 0 ... 2^64-1")
         recent = self.tag is not None and time.time() - self.tag_time < 1.0
         if recent and not self.tag.get("detected"):
-            raise ReaderError("No tag under the reader - hold a tag under it first (DET light on)")
+            self.note("The reader reports no tag (state %d) - writing anyway, as RFIDToolCom does" % self.tag["state"], "warn")
         with self.lock:
             self.busy = "setid"
             try:
                 acks = self._acks
                 self._until(P.cmd_set_id(tag_id), lambda: self._acks != acks, "Set ID")
-                self.note("Tag ID %d (0x%X) written" % (tag_id, tag_id))
+                want = tag_id & 0xFFFFFFFF
+                t_end = time.time() + VERIFY_S
+                while time.time() < t_end:
+                    t = self.tag
+                    if t and t.get("detected") and t["id"] == want and time.time() - self.tag_time < 0.5:
+                        self.note("Tag ID %d (0x%X) written and read back" % (tag_id, tag_id))
+                        return {"verified": True}
+                    time.sleep(0.05)
+                t = self.tag
+                seen = ("tag %d" % t["id"]) if t and t.get("detected") else "no tag"
+                self.note("The reader acknowledged ID %d, but it does not read it back (it sees %s). "
+                          "Check that the tag is ISO15693 (ICODE SLIX) and lies flat under the reader, DET light on."
+                          % (tag_id, seen), "warn")
+                return {"verified": False, "seen": seen}
             finally:
                 self.busy = None
 

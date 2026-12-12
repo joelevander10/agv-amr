@@ -80,8 +80,7 @@ class Handler(BaseHTTPRequestHandler):
                 READER.save({k: int(v) for k, v in body.items()})
                 return self._send(200, {"ok": True, "params": READER.params})
             if path == "/api/setid":
-                READER.set_id(int(body["id"]))
-                return self._send(200, {"ok": True})
+                return self._send(200, {"ok": True, **READER.set_id(int(body["id"]))})
             if path == "/api/quit":
                 self._send(200, {"ok": True})
                 threading.Timer(0.2, shutdown).start()
