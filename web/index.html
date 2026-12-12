@@ -250,7 +250,8 @@ $("#btnSetId").onclick = async () => {
   try {
     const j = await api("setid", { id: Number(v) <= Number.MAX_SAFE_INTEGER ? Number(v) : v.toString() });
     if (j.verified) toast("ID written and read back");
-    else toast(`Reader acknowledged, but it does not read the new ID (sees ${j.seen}) - see the log`, true);
+    else if (j.pending) toast("ID written - lift the tag away and put it back to see the new ID");
+    else toast("No tag under the reader - nothing written", true);
   } catch (e) { toast(e.message, true); }
 };
 $("#fmtAgv").onclick = () => { fmt = "agv"; $("#fmtAgv").classList.add("on"); $("#fmtDec").classList.remove("on"); $("#newId").placeholder = "e.g. 00AC"; updateNewIdNote(); };

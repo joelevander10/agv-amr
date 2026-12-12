@@ -21,6 +21,8 @@ except Exception:                                    # pragma: no cover
 RESEND_S = 0.1
 TIMEOUT_S = 3.0
 VERIFY_S = 1.5        # after Set ID: wait this long for the new ID in the live frames
+CONFIRM_S = 60        # ... then keep watching this long (the reader re-reads a tag's ID
+                      # only when the tag comes into the field again)
 
 
 class ReaderError(RuntimeError):
@@ -43,6 +45,7 @@ class Reader:
         self._thread = None
         self._stop = threading.Event()
         self._acks = 0
+        self._verify = None     # (id, deadline): written ID not yet seen on a tag
         self._params_seq = 0
 
     # ---------------------------------------------------------------- utils
@@ -127,6 +130,16 @@ class Reader:
                 if kind == "tag":
                     self.tag = P.parse_tag(fr)
                     self.tag_time = time.time()
+                    v = self._verify
+                    if v is not None:
+                        if self.tag["detected"] and self.tag["id"] == v[0]:
+                            self.note("Write confirmed: the tag now reads ID %d (0x%X), AGV tag %04X"
+                                      % (v[0], v[0], v[0] & 0xFFFF))
+                            self._verify = None
+                        elif time.time() > v[1]:
+                            self.note("ID %d not seen on a tag within %d s - lift the tag away and put it back "
+                                      "to check it" % (v[0], CONFIRM_S), "warn")
+                            self._verify = None
                 elif kind == "params":
                     self.params = P.parse_params(fr)
                     self._params_seq += 1
@@ -190,7 +203,7 @@ class Reader:
             raise ReaderError("ID must be 0 ... 2^64-1")
         recent = self.tag is not None and time.time() - self.tag_time < 1.0
         if recent and not self.tag.get("detected"):
-            self.note("The reader reports no tag (state %d) - writing anyway, as RFIDToolCom does" % self.tag["state"], "warn")
+            self.note("The reader reports no tag (state %d, DET off) - sending anyway, as RFIDToolCom does" % self.tag["state"], "warn")
         with self.lock:
             self.busy = "setid"
             try:
@@ -205,11 +218,16 @@ class Reader:
                         return {"verified": True}
                     time.sleep(0.05)
                 t = self.tag
-                seen = ("tag %d" % t["id"]) if t and t.get("detected") else "no tag"
-                self.note("The reader acknowledged ID %d, but it does not read it back (it sees %s). "
-                          "Check that the tag is ISO15693 (ICODE SLIX) and lies flat under the reader, DET light on."
-                          % (tag_id, seen), "warn")
-                return {"verified": False, "seen": seen}
+                if t and t.get("detected"):
+                    # Normal: the reader keeps showing the ID it read when the
+                    # tag arrived; the new one appears once the tag is re-read.
+                    self.note("ID %d written (reader acknowledged). The reader still shows the old ID %d - lift the "
+                              "tag away and put it back to see the new one" % (tag_id, t["id"]))
+                    self._verify = (want, time.time() + CONFIRM_S)
+                    return {"verified": False, "pending": True, "seen": "tag %d" % t["id"]}
+                self.note("ID %d sent, but no tag is under the reader - nothing was written. Put the tag under "
+                          "the reader (DET light on) and write again" % tag_id, "warn")
+                return {"verified": False, "pending": False, "seen": "no tag"}
             finally:
                 self.busy = None
 

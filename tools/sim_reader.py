@@ -23,7 +23,9 @@ ACK = bytes([0xAA, 0x52, 0x04, 0x01, 0x00, 0x00, 0xAC])
 class FakeReader:
     def __init__(self):
         self.params = [1, 2, 0, 10, 0, 102, 0, 0, 1, 0, 0, 12, 13, 14]   # CAN 250k node 102, broadcast 4 ms
-        self.data8 = [0, 0, 0, 172, 0, 0, 0, 0]                           # tag 0x000000AC = AGV tag 00AC
+        self.data8 = [0, 0, 0, 172, 0, 0, 0, 0]                           # ID the reader reports (last read / written)
+        self.on_tag = list(self.data8)                                    # ID stored on the simulated tag
+        self.was_present = False
         self.buf = bytearray()
         self.t0 = time.time()
 
@@ -49,7 +51,10 @@ class FakeReader:
             elif len(self.buf) >= 14 and self.buf[1] == 0x51:
                 p = list(self.buf[5:14])
                 del self.buf[:14]
-                self.data8 = p[0:8]
+                if self._present():
+                    self.on_tag = p[0:8]          # written to the tag; reported after the next re-read
+                else:
+                    self.data8 = p[0:8]           # no tag: the reader only updates what it reports
                 print("  -> tag ID written:", (p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3], flush=True)
                 out += ACK
             elif len(self.buf) >= 2 and self.buf[1] not in (0x55, 0x54, 0x51):
@@ -58,8 +63,14 @@ class FakeReader:
                 break
         return bytes(out)
 
+    def _present(self) -> bool:
+        return (time.time() - self.t0) % 6 < 4
+
     def heartbeat(self) -> bytes:
-        present = (time.time() - self.t0) % 6 < 4
+        present = self._present()
+        if present and not self.was_present:
+            self.data8 = list(self.on_tag)  # tag came into the field: read its ID
+        self.was_present = present
         d = self.data8                      # the real reader keeps the last ID when no tag is there
         return bytes([0xAA, 0x53, 0x29, 0x01, 0x00, 1 if present else 0, 22 if present else 0] + d + [0xAE])
 
