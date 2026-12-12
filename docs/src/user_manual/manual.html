@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AGV KIM2A — User Manual</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<img class="wm" src="watermark.png" alt="">
+
+<div class="cover">
+  <div class="kicker">OPERATION · INSTALLATION · MAINTENANCE</div>
+  <div class="title">AGV KIM2A<br>User Manual</div>
+  <div class="sub">Magnetic-tape AGV with RFID route control, PLC trolley stations and lidar safety</div>
+</div>
+<figure><img src="fig/cover.png" style="width:490.5pt"></figure>
+<table class="coverkv">
+  <tr><td>Units</td><td>AGV1 KIM2A (profile <code>agv1_kim</code>) and AGV2 on Kayaba hardware (profile <code>agv2_kim</code>)</td></tr>
+  <tr><td>Controller software</td><td>repo agv-amr, branch agv-kim2a (12 Dec 2026)</td></tr>
+  <tr><td>Edition</td><td>1.2 — 12 December 2026</td></tr>
+  <tr><td>Prepared by</td><td>Jo'el Evander</td></tr>
+</table>
+
+<h1>Contents</h1>
+<div class="callout note">
+<h4>How to use this manual</h4>
+<p>Chapters 1, 5 and 6 are for operators. Chapters 4 and 7–13 are for the engineer who installs, sets up and maintains the AGV; chapter 12 is the test plan. Values in this manual are the profile values of <code>profiles/agv1_kim.json</code> (AGV1; AGV2 differences in 2.4); values saved on the AGV's PARAMS page override them (see 9.1).</p>
+</div>
+<div class="toc">
+<!--TOC-->
+</div>
+
+<!-- ===== page 3 ===== -->
+<h1>1. Safety</h1>
+<div class="callout warn">
+<h4>Read before operating</h4>
+<p>The AGV moves on its own in AUTO and can start, turn and stop without warning. Only trained people may operate, set up or service it. Keep this manual with the AGV.</p>
+</div>
+<h2>1.1 Safety rules</h2>
+<ul>
+  <li>Know where the <b>EMERGENCY</b> stop is before you start. Test it at the start of every shift.</li>
+  <li>Keep people, pallets and loose material off the tape route. Do not walk in front of a RUNNING AGV.</li>
+  <li>Do not ride on the AGV or on a trolley.</li>
+  <li>Run new routes, new tags and changed settings at SLOW speed first, with a person at the emergency stop.</li>
+  <li>Before working on wheels, motors, the conveyor deck or wiring: put the AGV in EMERGENCY, then switch the power off.</li>
+  <li>Do not change I/O wiring, the profile or the software while the AGV is RUNNING. Changes need a controller restart.</li>
+  <li>Keep the route floor dry and clean. Wet RFID tags and steel close to tags cause missed reads.</li>
+  <li>The lidar slow-down and stop is a control function of the software. It does not replace the emergency stop or the site's own risk assessment.</li>
+  <li><b>Only one AGV on the route at a time</b> until traffic control between AGV1 and AGV2 is in place. AGV2 has no lidar yet, the two AGVs do not know about each other, and they share the same PLC request bits.</li>
+</ul>
+<h2>1.2 Safety functions of the AGV</h2>
+<table class="keep"><colgroup><col style="width:23.8%"><col style="width:76.2%"></colgroup>
+  <tr><th><b>Function</b></th><th><b>What it does</b></th></tr>
+  <tr><td>Emergency stop (panel, keypad E, web EMG)</td><td>Stops the motors, brakes ON (to push the AGV, switch its power off). Latched until RESET, even after the button is released. Tells the PLC (M2001, M2002).</td></tr>
+  <tr><td>Lidar (AUTO)</td><td>Outer field: 60 % speed. Middle field: 30 % speed. Inner field: stop, drive on 2 s after it clears. Lidar not ready: stop.</td></tr>
+  <tr><td>Tape loss / sensor fault</td><td>AUTO brakes when the MGS1600 loses the tape or reports a sensor fault, and waits for the tape.</td></tr>
+  <tr><td>Driver watchdog</td><td>If the DI module (1 s), CAN sensor (1 s) or RFID reader (5 s) stops answering: SYSTEM ERROR, brakes, holds until the link is back.</td></tr>
+  <tr><td>Keypad / web jog watchdog</td><td>MANUAL driving stops within 0.4 s if the key is released, the keypad is unplugged or the web page stops sending.</td></tr>
+  <tr><td>Brakes at every stop</td><td>Both wheel brakes are ON whenever the AGV stands still (ARMED, MANUAL with no key held, RESET, EMERGENCY). Only driving releases them.</td></tr>
+  <tr><td>Station interlock</td><td>The trolley conveyor is only requested when the AGV is stopped on the tape within ±15 mm. Otherwise it holds and waits for RESET.</td></tr>
+  <tr><td>Horn and light</td><td>Horn (DO15) and light (DO14) are on while AUTO is RUNNING (AGV2: horn DO8, no light).</td></tr>
+</table>
+
+<h1>2. System overview</h1>
+<h2>2.1 What the AGV does</h2>
+<p>KIM2A is a differential-drive AGV that follows a 30 mm magnetic tape on the floor. It drives forward only in AUTO. RFID tags and magnetic markers along the route tell it when to change speed, which branch (CABANG) to take, where the trolley stations are and where the homepost is. At a station it stops on a proximity sensor, checks its position and asks the trolley PLC to run the conveyor sequence. An operator controls it from the panel, a USB keypad or the web HMI on a tablet.</p>
+<h2>2.2 Main parts</h2>
+<figure><img src="fig/p04_01.png" style="width:450pt"><figcaption>Figure 1. Main parts of the AGV (schematic top view).</figcaption></figure>
+<table class="keep"><colgroup><col style="width:13.6%"><col style="width:86.4%"></colgroup>
+  <tr><th><b>Part</b></th><th><b>Description</b></th></tr>
+  <tr><td>Drive</td><td>Two BLDC drive wheels (Ø 180 mm, gearbox 1:30) with motor drivers. Speed by analog voltage (0–5 V), direction and brake by digital outputs.</td></tr>
+  <tr><td>Guide sensor</td><td>Roboteq MGS1600 magnetic guide sensor at the front, on CAN. Reports the tape position (left and right track) and the left / right markers.</td></tr>
+  <tr><td>RFID reader</td><td>TZBOT TZS-RFID-T0030-B HF reader (13.56 MHz) under the AGV, on the same CAN bus as the MGS1600 (node 4). Reads the ISO 15693 route tags. AGV2 still has a Chafon UHF reader on Ethernet.</td></tr>
+  <tr><td>Lidar</td><td>Safety lidar at the front with outer, middle and inner fields and a ready output, wired to the DIO module.</td></tr>
+  <tr><td>Control box</td><td>AGV PC (Ubuntu, controller software and web HMI), DIO module (16 DI / 16 DO), AO module (2 analog outputs), CANable2 CAN adapter (MGS1600 + RFID reader), optional USB-RS232 adapter for writing tags (7.7).</td></tr>
+  <tr><td>Operator panel</td><td>START, RESET, MAN/AUTO selector, EMERGENCY stop.</td></tr>
+  <tr><td>Trolley unit</td><td>Conveyor deck and pushers controlled by the Mitsubishi trolley PLC; the AGV asks the PLC to run a sequence at each station.</td></tr>
+</table>
+<h2>2.3 How the parts connect</h2>
+<figure><img src="fig/p05_02.png" style="width:430pt"><figcaption>Figure 2. System architecture and addresses.</figcaption></figure>
+
+<h2>2.4 The two AGVs</h2>
+<p>One code base runs both AGVs. Each has its own profile and is started with its own <code>AGV_ID</code>. AGV2 is the AGV Kayaba hardware running the KIM2A controller (its old Kayaba software is no longer used). Route, tags, lines, markers, PLC stations, PID gains and speeds are the same; only the hardware values differ:</p>
+<table class="keep"><colgroup><col style="width:28.5%"><col style="width:31.1%"><col style="width:40.3%"></colgroup>
+  <tr><th><b>Setting</b></th><th><b>AGV1 (agv1_kim)</b></th><th><b>AGV2 (agv2_kim)</b></th></tr>
+  <tr><td>AGV PC address</td><td>192.168.2.100</td><td>192.168.2.20</td></tr>
+  <tr><td>RFID reader</td><td>TZBOT on CAN, node 4 (<code>rfid.TYPE "tzbot"</code>)</td><td>Chafon UHF, 192.168.3.200 (<code>"chafon"</code>)</td></tr>
+  <tr><td>DIO / AO modules</td><td>192.168.1.31 /.30</td><td>192.168.1.31 /.30 (its own modules)</td></tr>
+  <tr><td>Inputs</td><td>normal</td><td>inverted (<code>DI_FLIPPED 1</code>)</td></tr>
+  <tr><td>START button</td><td>DI0</td><td>none: start with keypad G or web START</td></tr>
+  <tr><td>Station prox</td><td>DI8</td><td>none yet (<code>DI_PROX -1</code>): stations do not stop</td></tr>
+  <tr><td>Right motor FWD / REV / BRAKE</td><td>DO3 / DO4 / DO5</td><td>DO4 / DO5 / DO6</td></tr>
+  <tr><td>Horn / light</td><td>DO15 / DO14</td><td>DO8 / none</td></tr>
+  <tr><td>Motor map</td><td>per wheel (647.5 / 644.9 rpm per V)</td><td>646.59 rpm per V, offset −101.2 (both wheels)</td></tr>
+  <tr><td>Steering sign</td><td>−1 (default)</td><td><code>ERROR_SIGN_FORWARD 1</code></td></tr>
+  <tr><td>Lidar</td><td>DI12–15, DO8/9</td><td>not used yet</td></tr>
+  <tr><td>Calibration encoder</td><td>on</td><td>off</td></tr>
+</table>
+
+<h1>3. Specifications</h1>
+<h2>3.1 Technical data</h2>
+<table><colgroup><col style="width:18.4%"><col style="width:81.6%"></colgroup>
+  <tr><th><b>Item</b></th><th><b>Value</b></th></tr>
+  <tr><td>Type</td><td>Differential-drive, magnetic-tape guided AGV (AUTO forward only; MANUAL forward, reverse, spin, curve)</td></tr>
+  <tr><td>Guidance</td><td>Roboteq MGS1600, CAN 500 kbit/s, node 6 (COB-ID 0x186), ~10 frames/s; 30 mm tape; left/right track and markers</td></tr>
+  <tr><td>RFID reader</td><td>TZBOT TZS-RFID-T0030-B, 13.56 MHz, ISO 15693 / ICODE SLIX tags; CANopen node 4 on the same bus, ID / strength / counter every 10 ms</td></tr>
+  <tr><td>Route control</td><td>ISO 15693 RFID tags (TZBOT HF reader on CAN, node 4) and MGS1600 markers</td></tr>
+  <tr><td>Drive wheels</td><td>Ø 0.18 m, gearbox 1:30, track width 0.46 m</td></tr>
+  <tr><td>Motor command</td><td>AO0 left / AO1 right, 0–5 V (module 0–10 V, 12-bit); motor map L: rpm = 647.5·V − 177.1, R: rpm = 644.9·V − 149.55</td></tr>
+  <tr><td>Top speed</td><td>≈ 0.96 m/s at the 5 V command limit (MAX mode is set to 1.0 m/s)</td></tr>
+  <tr><td>Positioning at stations</td><td>Lateral ±15 mm (in-position check before every PLC request)</td></tr>
+  <tr><td>Steering control</td><td>PID with derivative filter per speed mode, speed reduction when off-centre, curve feedforward in SLOW, steering limit 60 % of speed</td></tr>
+  <tr><td>Controller</td><td>Ubuntu PC, Python 3.10 or newer (asyncio), Flask web HMI on port 5000</td></tr>
+  <tr><td>Digital I/O</td><td>Modbus TCP module 192.168.1.31: 16 DI, 16 DO</td></tr>
+  <tr><td>Analog output</td><td>Modbus TCP module 192.168.1.30: 2 channels, register base 4096</td></tr>
+  <tr><td>PLC link</td><td>Mitsubishi FX5U, SLMP (MC protocol, binary) 192.168.4.10:1280, every 20 ms</td></tr>
+  <tr><td>Operator interfaces</td><td>Panel, USB keypad ("XING WEI"), web HMI on any browser</td></tr>
+  <tr><td>Safety</td><td>Latched emergency stop, lidar (3 fields + ready), tape-loss stop, driver watchdogs, jog watchdog</td></tr>
+  <tr><td>Signals</td><td>Horn DO15, light DO14 (on while RUNNING)</td></tr>
+</table>
+<h2>3.2 Speeds</h2>
+<table class="keep"><colgroup><col style="width:13.4%"><col style="width:42.0%"><col style="width:29.6%"><col style="width:15.0%"></colgroup>
+  <tr><th><b>Mode</b></th><th><b>Speed (m/s)</b></th><th><b>Used for</b></th><th><b>PID KP / TD / N</b></th></tr>
+  <tr><td>MAX</td><td>1.0 (≈ 0.96 real)</td><td>Keypad 5 / tag action</td><td>1.15 / 0.30 / 20</td></tr>
+  <tr><td>HIGH</td><td>0.8</td><td>Long straights; START from the homepost</td><td>1.15 / 0.30 / 20</td></tr>
+  <tr><td>MEDIUM</td><td>0.5</td><td>After curves, branch exits</td><td>1.15 / 0.30 / 20</td></tr>
+  <tr><td>SLOW</td><td>0.09 profile — 0.18 set on the AGV</td><td>Curves, forks, homepost</td><td>1.3 / 0.16 / 12</td></tr>
+  <tr><td>APPROACH</td><td>0.09</td><td>Trolley station approach</td><td>0.225 / 0.20 / 10</td></tr>
+  <tr><td>MANUAL</td><td>0.5 straight / 0.25 inner wheel in curves</td><td>Driving by keypad or web</td><td>—</td></tr>
+</table>
+
+<p>Acceleration 0.025 m/s² (set separately for MEDIUM, HIGH and MAX), deceleration 0.15 m/s², APPROACH deceleration 0.02 m/s², lidar slow-down 0.3 m/s². All of these can be changed on the PARAMS page.</p>
+<div class="callout note">
+<h4>3.3 Site data to complete</h4>
+<p>These values are not stored in the controller. Fill them in from the AGV nameplate and drawings: Dimensions L × W × H: ______________ Weight: ________ Max. payload: ________ Battery type / voltage / capacity: ______________________ Run time: ________ Charging: ______________</p>
+</div>
+
+<h1>4. Installation</h1>
+<p>This chapter is for the engineer who lays the route, mounts the sensors, wires the AGV and installs the software. Do the commissioning checklist (4.6) after any change.</p>
+<h2>4.1 Route: tape, markers and RFID tags</h2>
+<h3>Magnetic tape</h3>
+<ul>
+  <li>Flexible ferrite tape, <b>North pole up</b>, width 30–50 mm (KIM2A uses 30 mm). One polarity for the whole route. The MGS1600 must be set to match: <code>TPOL 1</code> = North on top (its default is South on top); markers are then South-up tape.</li>
+  <li>Minimum curve radius <b>1000 mm</b>. Branches and merges: <b>20°</b> from the straight recommended, <b>30°</b> maximum, radius <b>600 mm</b>.</li>
+  <li>Joints flush, gaps not over <b>10 mm</b>.</li>
+  <li>The line sensor must sit <b>20–40 mm</b> above the floor.</li>
+  <li>Lay the tape on a clean, dry, flat floor. Keep steel plates and magnetic objects away from it (they show up as a second track or shift the reading).</li>
+</ul>
+<figure><img src="fig/p09_03.png" style="width:500.4pt"><figcaption>Figure 3. Tape layout rules: tape, curve radius, joint, branch and merge.</figcaption></figure>
+<div class="callout note">
+<h4>Curve radius and the controller</h4>
+<p>Curve feedforward in SLOW is set for a 3.5 m radius (<code>feedforward.CURVE_RADIUS_M</code>). For a tighter curve give its SLOW tag its own <code>"radius_m"</code> and <code>"corner": "left"/"right"</code>, or use <code>"corner": false</code> and let the PID steer.</p>
+</div>
+<h3>Markers, tags, stations and homepost</h3>
+<ul>
+  <li><b>Curves:</b> put a SLOW tag (0014) before every curve and a MEDIUM tag (0015) on the straight after it.</li>
+</ul>
+
+<ul>
+  <li><b>Markers:</b> short strips of opposite-polarity tape beside the guide tape, 15–30 mm from its edge (Figure 4).</li>
+  <li><b>RFID tags:</b> ISO 15693 tags (ICODE SLIX) only; the TZBOT does not read UHF tags. Put them on the tag line under the reader (it hangs about 35 mm above the floor). On a steel floor use on-metal tags (ferrite layer); under heavy traffic cover them with a PVC plate or set them into the floor. Use two tags with the same ID 20–30 cm apart at important points (speed changes before curves, forks, homepost). At 0.8 m/s a tag is in range only briefly.</li>
+  <li><b>Stations:</b> a station tag (00CC / 0078 / 00CD) before the station and a proximity target where the AGV must stop (DI8).</li>
+  <li><b>Homepost:</b> tag 0000 and/or a left + right marker pair (≥ 0.15 m long) where the AGV parks. Put a SLOW tag before it.</li>
+</ul>
+<figure><img src="fig/p10_04.png" style="width:491.0pt"><figcaption>Figure 4. Guide tape, RFID tag and marker placement.</figcaption></figure>
+<div class="callout warn">
+<h4>Placeholder tags</h4>
+<p>Fork tags 00AA–00B5, line tags 00C1–00CB and 00CE, 00BB, the branch-exit tag 00BC and the straight-zone tags 00D1/00D2 are placeholder numbers in the profile. Either scan each real tag (RFID page → LAST TAG) and put its number in both profiles (<code>agv1_kim.json</code> and <code>agv2_kim.json</code>), or write the profile number into the tag with WRITE TAG on the RFID page (7.7) or the TZBOT RFID Tool.</p>
+</div>
+<h2>4.2 Sensor mounting</h2>
+<table class="keep"><colgroup><col style="width:10.9%"><col style="width:89.1%"></colgroup>
+  <tr><th><b>Sensor</b></th><th><b>Mounting and set-up</b></th></tr>
+  <tr><td>MGS1600</td><td>Centred over the tape at the front, 20–40 mm above the floor. Set tape width 25 mm for 30 mm tape (<code>^TWDT 0</code>), polarity North on top (<code>TPOL 1</code>), zero-calibrate away from steel (<code>%ZERO</code>), save (<code>%EESAV</code>). CAN node 6, 500 kbit/s. Measure the distance from the wheel axle to the sensor and enter it as <code>kinematics.SENSOR_LOOKAHEAD_M</code> (now 0.076 m).</td></tr>
+  <tr><td>RFID reader</td><td>TZBOT under the AGV over the tag line, face down, about 35 mm above the floor. Set it once with the TZBOT RFID Tool: interface <b>CAN</b>, 500 kbit/s, node <b>4</b>, mode <b>Broadcast</b>, period <b>10 ms</b>. Then drive over every tag at HIGH and check the RFID page: several reads per pass, no WEAK passes.</td></tr>
+  <tr><td>Lidar</td><td>At the front, facing the travel direction, fields set in the lidar's own software. Outputs NO (ON = object).</td></tr>
+  <tr><td>Station prox</td><td>Magnetic proximity sensor on DI8; switches ON over the station target.</td></tr>
+</table>
+<h2>4.3 Electrical I/O</h2>
+<table class="keep"><colgroup><col style="width:7%"><col style="width:27%"><col style="width:22%"><col style="width:10%"><col style="width:34%"></colgroup>
+  <tr><th><b>DI</b></th><th><b>Signal</b></th><th><b>Logic</b></th><th><b>DO / AO</b></th><th><b>Signal</b></th></tr>
+  <tr><td>0</td><td>START button</td><td>rising edge</td><td>DO0</td><td>Left motor FORWARD</td></tr>
+  <tr><td>1</td><td>RESET button</td><td>rising edge</td><td>DO1</td><td>Left motor REVERSE</td></tr>
+  <tr><td>2</td><td>MAN/AUTO selector</td><td>ON = MANUAL</td><td>DO2</td><td>Left motor BRAKE</td></tr>
+  <tr><td>3</td><td>EMERGENCY</td><td>ON = emergency</td><td>DO3</td><td>Right motor FORWARD</td></tr>
+  <tr><td>4–7</td><td>(pendant — not used)</td><td>—</td><td>DO4</td><td>Right motor REVERSE</td></tr>
+  <tr><td>8</td><td>Station prox</td><td>rising edge = stop</td><td>DO5</td><td>Right motor BRAKE</td></tr>
+  <tr><td>9–11</td><td>spare</td><td></td><td>DO6–7</td><td>spare</td></tr>
+  <tr><td>12</td><td>Lidar Out1 READY</td><td>ON = lidar OK</td><td>DO8</td><td>Lidar In1 (area select; ON in a branch)</td></tr>
+  <tr><td>13</td><td>Lidar Out4 OUTER</td><td>ON = object</td><td>DO9</td><td>Lidar In2 (area select)</td></tr>
+  <tr><td>14</td><td>Lidar Out3 MIDDLE</td><td>ON = object</td><td>DO10–13</td><td>spare</td></tr>
+  <tr><td>15</td><td>Lidar Out2 INNER</td><td>ON = object</td><td>DO14</td><td>LIGHT</td></tr>
+  <tr><td></td><td></td><td></td><td>DO15</td><td>HORN</td></tr>
+  <tr><td></td><td></td><td></td><td>AO0</td><td>Left wheel speed 0–5 V</td></tr>
+  <tr><td></td><td></td><td></td><td>AO1</td><td>Right wheel speed 0–5 V</td></tr>
+</table>
+<p>Channel numbers are set in the profile blocks <code>io_mapping</code>, <code>motor_channels</code> and <code>lidar</code>. The IO page of the HMI shows every channel live with its name, and can force a DO ON or OFF for wiring checks (7.3).</p>
+<h2>4.4 Network</h2>
+<table class="keep"><colgroup><col style="width:16.7%"><col style="width:60.8%"><col style="width:22.5%"></colgroup>
+  <tr><th><b>Device</b></th><th><b>Address</b></th><th><b>Protocol</b></th></tr>
+  <tr><td>AGV PC</td><td>192.168.2.100 (AGV network); Wi-Fi address by DHCP</td><td>web HMI port 5000, SSH</td></tr>
+  <tr><td>DIO module</td><td>192.168.1.31:502, unit 1</td><td>Modbus TCP</td></tr>
+  <tr><td>AO module</td><td>192.168.1.30:502, unit 1</td><td>Modbus TCP</td></tr>
+
+  <tr><td>Trolley PLC</td><td>192.168.4.10:1280</td><td>SLMP / MC binary</td></tr>
+  <tr><td>MGS1600</td><td>CAN node 6 via CANable2 USB (VID 16D0, PID 117E)</td><td>CAN 500 kbit/s (slcan)</td></tr>
+  <tr><td>RFID reader (TZBOT)</td><td>CAN node 4 on the same CANable2: 0x184 ID, 0x284 strength, 0x384 counter, 0x704 heartbeat</td><td>CANopen, 500 kbit/s</td></tr>
+  <tr><td>Tag writing (optional)</td><td>USB-RS232 adapter to the TZBOT serial wires (white / grey / blue)</td><td>RS232, 115200</td></tr>
+  <tr><td>RFID reader (AGV2)</td><td>Chafon 192.168.3.200:2022</td><td>TCP (CF frames, CRC)</td></tr>
+</table>
+<p>The AGV PC must reach every device: give it an address in each subnet (or route between them). Check all links with <code>python3 debugging/check_connections.py</code>. Give the PC a fixed Wi-Fi address so the tablet always finds the HMI.</p>
+<h2>4.5 AGV PC software</h2>
+<p>The code is on GitHub in the private repo <code>joelevander10/agv-amr</code>, branch <code>agv-kim2a</code>. The steps use the user <code>agv1-kim</code>; change it for another AGV.</p>
+<ol class="steps">
+  <li>Install <b>Ubuntu</b> 20.04 or newer and create the user <code>agv1-kim</code>.</li>
+  <li>Install the basics: <code>sudo apt update &amp;&amp; sudo apt install -y git python3 python3-pip python3-evdev</code>. <code>python3 --version</code> must show 3.10 or newer.</li>
+  <li>Make a GitHub token: github.com → Settings → Developer settings → <b>Fine-grained token</b>, repository <code>agv-amr</code> only, <b>Contents: Read-only</b>. Copy it (<code>github_pat_…</code>).</li>
+  <li>Clone the branch (user name <code>joelevander10</code>, password = the token): <code>git config --global credential.helper store</code> then <code>git clone -b agv-kim2a https://github.com/joelevander10/agv-amr.git ~/agv-kim2a-controller</code>. No internet on the AGV: copy the folder from the laptop, or push over SSH (11.3).</li>
+  <li>Install the Python packages: <code>cd ~/agv-kim2a-controller &amp;&amp; pip install -r requirements.txt</code> (newer Ubuntu: add <code>--break-system-packages</code> or use a virtual environment). Packages: pymodbus ≥ 3.6, pymcprotocol, python-can, pyserial, Flask, matplotlib, numpy, evdev.</li>
+  <li>Allow access to the keypad and the CAN adapter: <code>sudo usermod -aG input,dialout agv1-kim</code>, then reboot. The CANable2 adapter is found by its USB ID (slcan, 500 kbit/s); no <code>can0</code> set-up is needed.</li>
+  <li>Check the keypad: <code>python3 debugging/list_keypads.py</code> must list "XING WEI".</li>
+  <li>Check every device link: <code>python3 debugging/check_connections.py</code>.</li>
+  <li>Test run by hand: <code>AGV_ID=agv1_kim python3 main.py</code> and open <code>http://&lt;AGV address&gt;:5000</code>. Stop with Ctrl+C.</li>
+  <li>Install the service so the controller starts at boot (below), then <code>sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now agv-controller.service</code>.</li>
+  <li>Allow the HMI RESTART button: add the sudoers rule below with <code>sudo visudo -f /etc/sudoers.d/agv-restart</code>.</li>
+  <li>If you will push updates straight from the laptop (no internet): <code>git -C ~/agv-kim2a-controller config receive.denyCurrentBranch updateInstead</code>.</li>
+</ol>
+<pre class="code"># /etc/systemd/system/agv-controller.service
+[Unit]
+Description=AGV KIM2A controller
+After=network-online.target
+[Service]
+User=agv1-kim
+WorkingDirectory=/home/agv1-kim/agv-kim2a-controller
+Environment=AGV_ID=agv1_kim
+ExecStart=/usr/bin/python3 main.py
+Restart=on-failure
+RestartSec=3
+[Install]
+WantedBy=multi-user.target
+# live log:  journalctl -u agv-controller.service -f
+# /etc/sudoers.d/agv-restart
+agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service</pre>
+
+<h2>4.6 Commissioning checklist</h2>
+<ol class="steps">
+  <li><b>I/O:</b> on the IO page press each panel button and the emergency stop; check the lidar READY lamp (DI12) is ON and the fields switch when you hold an object in front.</li>
+  <li><b>Sensor:</b> put the AGV on the tape. HOME shows TAPE green and a position near 0 mm. Move the AGV sideways by hand: the position changes sign correctly.</li>
+  <li><b>MANUAL drive:</b> in MANUAL drive forward, reverse, spin and curve with the keypad. The AGV must stop when you release the key.</li>
+  <li><b>Wheel balance:</b> drive straight in MANUAL; if it pulls to one side set WHEEL BALANCE on PARAMS (9.2).</li>
+  <li><b>RFID:</b> open the RFID page: LINK must show CONNECTED (CAN node 4). Hold a tag under the reader: UNDER READER shows it with a strength.</li>
+  <li><b>Tags:</b> drive the route slowly and note every tag number on the RFID page (or write the profile numbers into the tags, 7.7). Replace placeholder tags in the profile and restart.</li>
+  <li><b>Tuning:</b> run the PID auto-tune for SLOW, MEDIUM and HIGH on a clean straight (9.3).</li>
+  <li><b>First AUTO run:</b> start with keypad 2 (SLOW) and a person at the emergency stop. Check every speed change, fork, station and the homepost stop.</li>
+  <li><b>Stations:</b> check each station stops in position (log line "In position (tape error … mm)") and the PLC sequence runs.</li>
+  <li><b>Safety:</b> test emergency stop, lidar inner field (stop) and outer field (slow) while RUNNING. Measure the stopping distance at HIGH with a load and set the lidar fields from it (8.6).</li>
+</ol>
+<h2>4.7 Installing AGV2</h2>
+<ol class="steps">
+  <li>Install exactly as 4.5 on the AGV2 PC, with <code>Environment=AGV_ID=agv2_kim</code> in the service (and its own user name).</li>
+  <li>Check the I/O page: the inputs are inverted, so only real buttons may change state. There is no START button: use G or the web page.</li>
+  <li>First AUTO at SLOW: the AGV must steer <b>towards</b> the tape. If it steers away, set <code>ERROR_SIGN_FORWARD</code> to −1 in <code>agv2_kim.json</code> and restart.</li>
+  <li>At the first fork check it takes the correct side; if the sensor is mounted the other way round, left and right tracks may be swapped.</li>
+  <li>Fit a station proximity sensor and set its DI as <code>DI_PROX</code> before using the trolley stations.</li>
+</ol>
+
+<h1>5. Operation</h1>
+<h2>5.1 Operating modes</h2>
+<figure><img src="fig/p14_05.png" style="width:492.3pt"><figcaption>Figure 5. Operating modes and how to change between them.</figcaption></figure>
+<table class="keep"><colgroup><col style="width:22.0%"><col style="width:78.0%"></colgroup>
+  <tr><th><b>Mode</b></th><th><b>Meaning</b></th></tr>
+  <tr><td><b>ARMED</b></td><td>AUTO selected, standing still, ready for START. The AGV is always ARMED after power-on and after every AUTO trip.</td></tr>
+  <tr><td><b>RUNNING</b></td><td>Driving AUTO along the tape. Horn and light on.</td></tr>
+  <tr><td><b>MANUAL</b></td><td>Driven by hand with the keypad or the MANUAL web page. Brakes on when no key is held. The lidar slows or blocks forward jogs (8.6).</td></tr>
+  <tr><td><b>EMERGENCY</b></td><td>Emergency stop active. Motors off, brakes ON. Needs RESET.</td></tr>
+  <tr><td>ROTATING</td><td>180° turn on the spot on the tape (T / Y), from MANUAL or ARMED.</td></tr>
+  <tr><td>AUTO-TUNE / CALIBRATION</td><td>Test runs started from PARAMS, from ARMED.</td></tr>
+  <tr><td>SYSTEM ERROR</td><td>A device stopped answering (DI module, CAN sensor, RFID). Brakes until the device is back.</td></tr>
+</table>
+<h2>5.2 Controls</h2>
+<table class="keep"><colgroup><col style="width:21.1%"><col style="width:78.9%"></colgroup>
+  <tr><th><b>Control</b></th><th><b>Use</b></th></tr>
+  <tr><td>MAN/AUTO selector</td><td>MANUAL or AUTO (ARMED). Keypad Q also switches; the selector takes over again when it is moved.</td></tr>
+  <tr><td>START button / keypad G</td><td>Starts AUTO from ARMED. Only when the sensor sees the tape.</td></tr>
+  <tr><td>RESET button / keypad ENTER</td><td>Ends an AUTO run (back to ARMED), clears EMERGENCY, stops a test run.</td></tr>
+  <tr><td>EMERGENCY / keypad E / web EMG</td><td>Emergency stop from any mode.</td></tr>
+  <tr><td>Web HMI</td><td>Status, CABANG selection, MANUAL driving, settings. WEB BUTTON MODE on the MANUAL page replaces the panel START / RESET / selector with on-screen buttons; the physical emergency stop always works.</td></tr>
+</table>
+<h2>5.3 Daily start-up</h2>
+<ol class="steps">
+  <li>Check the route is clear, tape and tags are undamaged and dry, the wheels are clean, and the battery is charged.</li>
+  <li>Release the emergency stop and switch the AGV on. The controller starts by itself; the AGV comes up ARMED.</li>
+  <li>Open the HMI on the tablet: <code>http://&lt;AGV address&gt;:5000</code>. Check: no EMERGENCY, no SYS ERROR, TAPE lamp green, LIDAR CLEAR.</li>
+  <li>If the AGV is not on the tape at the homepost, switch to MANUAL and drive it there (5.4).</li>
+  <li>Test the emergency stop, then RESET.</li>
+</ol>
+<h2>5.4 Driving in MANUAL</h2>
+<ol class="steps">
+  <li>Turn the selector to MAN (or press Q). Mode shows MANUAL.</li>
+  <li>Hold W / ↑ to drive forward, S / ↓ to reverse, A / D to spin, W+A or W+D to curve. Or hold the arrow buttons on the MANUAL web page.</li>
+  <li>Release the key to stop. The brakes come on. If the lidar sees something in front, forward is slowed (outer / middle field) or blocked (inner field); reverse and spins always work, so you can back away.</li>
+  <li>Turn the selector back to AUTO (or Q) when done. Mode shows ARMED.</li>
+</ol>
+<div class="callout tip">
+<h4>Tip</h4>
+<p>MANUAL speed is 0.5 m/s straight; in a curve the inner wheel runs at 0.25 m/s. Drive slowly near people and stations.</p>
+</div>
+<h2>5.5 Running AUTO</h2>
+<ol class="steps">
+  <li>AGV ARMED, on the tape at the homepost.</li>
+  <li>Choose the line: HOME → <b>Pilih Cabang</b> → line name → <b>SET</b>, or keypad F1 … F12 (5.6). CABANG AKTIF shows the line. No line selected = the AGV stays on the main line.</li>
+  <li>Press <b>START</b> (or G). The AGV starts at HIGH and follows the route; tags and markers change the speed and branch (chapter 8).</li>
+  <li>At trolley stations it stops, the PLC runs the conveyor, and it drives on by itself.</li>
+  <li>At the homepost (tag 0000 or the marker pair at SLOW) it brakes and goes back to ARMED. Press START for the next trip.</li>
+</ol>
+<div class="callout warn">
+<h4>Stopping a run</h4>
+<p>Press RESET (or ENTER) to stop AUTO and go back to ARMED. Use the emergency stop in any danger. After RESET or EMERGENCY the AGV starts again at SLOW (<code>speeds.DEFAULT_SPEED</code>) until the next tag or marker sets the speed; only a start from the homepost is at HIGH.</p>
+</div>
+<h2>5.6 Choosing a line (CABANG)</h2>
+<p>The route has 12 branch lines. Each line is shown by its name on the HOME page, in the keypad log and in the run log. The choice is kept through RESET and emergency; key <b>0</b> (or the empty choice + SET) clears it.</p>
+<figure><img src="fig/p16_06.png" style="width:510.0pt"><figcaption>Figure 6. Pilih Cabang with a line chosen: SET → Flange Yoke C, CABANG AKTIF shows the line name.</figcaption></figure>
+<table class="keep"><colgroup><col style="width:14.3%"><col style="width:45.1%"><col style="width:23.8%"><col style="width:16.9%"></colgroup>
+  <tr><th><b>Key</b></th><th><b>Line</b></th><th><b>Fork tag</b></th><th><b>Line tag (C-tag)</b></th></tr>
+  <tr><td>F1</td><td>SCB</td><td>00AA</td><td>00C1</td></tr>
+  <tr><td>F2</td><td>Companion Flange</td><td>00AB</td><td>00C2</td></tr>
+  <tr><td>F3</td><td>Hsg End</td><td>00AC</td><td>00C3</td></tr>
+  <tr><td>F4</td><td>Shaft Yoke/Spline</td><td>00AD</td><td>00C4</td></tr>
+  <tr><td>F5</td><td>Tube Yoke C</td><td>00AE</td><td>00C5</td></tr>
+  <tr><td>F6</td><td>Flange Yoke A</td><td>00AF</td><td>00C6</td></tr>
+  <tr><td>F7</td><td>Tube Yoke A</td><td>00B0</td><td>00C7</td></tr>
+  <tr><td>F8</td><td>Sleeve Yoke B</td><td>00B1</td><td>00C8</td></tr>
+  <tr><td>F9</td><td>Sleeve Yoke A</td><td>00B2</td><td>00C9</td></tr>
+  <tr><td>F10</td><td>Tube Yoke</td><td>00B3</td><td>00CA</td></tr>
+  <tr><td>F11</td><td>Flange Yoke B</td><td>00B4</td><td>00CB</td></tr>
+  <tr><td>F12</td><td>Flange Yoke C</td><td>00B5</td><td>00CE</td></tr>
+  <tr><td>0</td><td>clear (no line)</td><td>—</td><td>—</td></tr>
+</table>
+<p>Line 12 uses 00CE because 00CC is the station tag. The names are set in the profile block <code>cabang_names</code>.</p>
+<h2>5.7 Rotate 180°</h2>
+<p>From MANUAL or ARMED, with the tape under the sensor, press T (turn left) or Y (turn right), or the ROTATE buttons on the MANUAL page. The AGV spins on the spot at 0.05 m/s, finds the tape again after about 135°, creeps at 0.02 m/s and stops centred within 5 mm. Press T / Y again, STOP or RESET to cancel. It gives up after 260° or 40 s. Use it on straight tape, away from forks and tags.</p>
+<h2>5.8 Emergency stop and recovery</h2>
+<ol class="steps">
+  <li>Press the emergency stop (or E, or EMG on the web). The AGV stops; mode shows EMERGENCY.</li>
+  <li>Remove the cause. The brakes stay ON in EMERGENCY; to push the AGV by hand, switch its power off.</li>
+  <li>Release the emergency stop button.</li>
+  <li>Press RESET (or ENTER). The AGV goes to MANUAL or ARMED, depending on the selector.</li>
+  <li>In ARMED press START. The AGV drives at SLOW until the next tag or marker sets the speed.</li>
+</ol>
+<h2>5.9 End of shift</h2>
+<ol class="steps">
+  <li>Let the AGV finish its trip and stop at the homepost (ARMED).</li>
+  <li>Switch to MANUAL.</li>
+  <li>Press the emergency stop and switch the AGV off. Charge the battery.</li>
+  <li>Report any warning seen on the ERRORS page or unusual behaviour to maintenance.</li>
+</ol>
+
+<h1>6. USB keypad</h1>
+<p>The USB keypad works like the panel and the MANUAL page. <b>Hold</b> keys act only while held; <b>press</b> keys act once. Keys for functions the AGV does not have are ignored with a log message.</p>
+<figure><img src="fig/p18_07.png" style="width:400pt"><figcaption>Figure 7. Keypad map by function.</figcaption></figure>
+<table class="keep"><colgroup><col style="width:21.4%"><col style="width:53.9%"><col style="width:8.0%"><col style="width:16.7%"></colgroup>
+  <tr><th><b>Key</b></th><th><b>Action</b></th><th><b>Type</b></th><th><b>Works in</b></th></tr>
+  <tr><td>W / ↑, S / ↓</td><td>Forward / reverse</td><td>Hold</td><td>MANUAL</td></tr>
+  <tr><td>A / ←, D / →</td><td>Spin left / right</td><td>Hold</td><td>MANUAL</td></tr>
+  <tr><td>W+A, W+D, S+A, S+D</td><td>Curve forward / backward</td><td>Hold</td><td>MANUAL</td></tr>
+  <tr><td>G</td><td>START AUTO (tape must be seen)</td><td>Press</td><td>ARMED</td></tr>
+  <tr><td>1 · 2 · 3 · 4 · 5</td><td>Speed APPROACH · SLOW · MEDIUM · HIGH · MAX</td><td>Press</td><td>ARMED, RUNNING</td></tr>
+  <tr><td>Q</td><td>Switch MANUAL ↔ AUTO (until the selector is moved)</td><td>Press</td><td>any</td></tr>
+  <tr><td>K / L</td><td>Follow left / right tape track</td><td>Press</td><td>ARMED, RUNNING</td></tr>
+  <tr><td>E</td><td>EMERGENCY STOP (latched until RESET)</td><td>Press</td><td>any</td></tr>
+  <tr><td>ENTER</td><td>RESET</td><td>Press</td><td>any</td></tr>
+  <tr><td>T / Y</td><td>Rotate 180° left / right (again = stop)</td><td>Press</td><td>MANUAL, ARMED</td></tr>
+  <tr><td>F1 … F12</td><td>Select line 1 … 12 (5.6)</td><td>Press</td><td>any</td></tr>
+  <tr><td>0</td><td>Clear the line selection</td><td>Press</td><td>any</td></tr>
+  <tr><td>Z / X</td><td>Pusher extend / retract (M2212 / M2213)</td><td>Hold</td><td>MANUAL, SLMP on</td></tr>
+  <tr><td>U / I / O</td><td>Top conveyor FWD / RVS / clear error</td><td>Hold</td><td>MANUAL, SLMP on</td></tr>
+  <tr><td>B / N / M</td><td>Bottom conveyor FWD / RVS / clear error</td><td>Hold</td><td>MANUAL, SLMP on</td></tr>
+</table>
+<p>Driving stops within 0.4 s if the keypad is unplugged. PLC bits drop to 0 when the key is released, the keypad is unplugged, or the AGV leaves MANUAL; opposite keys held together (Z+X, U+I, B+N) cancel. Settings: profile block <code>keypad</code>.</p>
+
+<h1>7. Web HMI</h1>
+<p>Open <code>http://&lt;AGV address&gt;:5000</code> in any browser on the AGV network or Wi-Fi. The menu at the bottom of every page switches between HOME, MANUAL, IO, CAN, RFID, TROLLEY, PARAMS and ERRORS.</p>
+<div class="callout info">
+<h4>Pop-ups on every page</h4>
+<p>When the lidar holds the AGV a red card shows why ("AGV STOPPED - OBSTACLE" or "LIDAR NOT READY"), then a green countdown once the area is clear; a yellow strip shows while an outer or middle field slows it down. The card never blocks EMERGENCY or RESET; HIDE hides it until the next stop. A red "LIDAR SAFETY OFF" strip shows while the lidar is switched off, and a purple "DEBUG: OUTPUT FORCED" strip while a DO is forced on the IO page.</p>
+</div>
+<h2>7.1 HOME</h2>
+<figure><img src="fig/p19_08.png" style="width:430pt"><figcaption>Figure 8. HOME while RUNNING: mode, sensor position, speed, wheel rpm and speed, RFID, track, lidar, line selection, PLC bits.</figcaption></figure>
+<table class="keep"><colgroup><col style="width:29.9%"><col style="width:70.1%"></colgroup>
+  <tr><th><b>Field</b></th><th><b>Meaning</b></th></tr>
+  <tr><td>MODE</td><td>RUNNING (green), ARMED (yellow), MANUAL (blue), EMERGENCY; EMERGENCY and SYS ERROR lamps; Wi-Fi signal</td></tr>
+  <tr><td>POSITION / TAPE</td><td>Tape offset in mm (0 = centred); TAPE lamp, LEFT / RIGHT MARKER, SENSOR FAIL</td></tr>
+  <tr><td>SPEED</td><td>Speed mode and commanded speed</td></tr>
+  <tr><td>PID OUT, L-RPM, R-RPM, V-LEFT, V-RIGHT</td><td>Steering output and each wheel</td></tr>
+  <tr><td>RFID</td><td>Last tag read</td></tr>
+  <tr><td>SENSOR Hz</td><td>Sensor frames per second (≈ 10)</td></tr>
+  <tr><td>TRACK</td><td>LEFT / RIGHT track followed; FORK, SENSOR HOLD or SPOT IGNORED in special zones</td></tr>
+  <tr><td>LIDAR</td><td>OFF · CLEAR · OUTER · SLOW · MIDDLE · SLOW · INNER · STOP · NOT READY · STATION (IGNORED)</td></tr>
+  <tr><td>Pilih Cabang / CABANG AKTIF</td><td>Line selection by name and the active line (above the PLC panels)</td></tr>
+  <tr><td>PLC → AGV / AGV → PLC</td><td>Bits read from and written to the PLC (chapter 10)</td></tr>
+  <tr><td>SEQUENCE ENGINE STATUS</td><td>Active / armed sequence, cooldowns, last event</td></tr>
+</table>
+<figure><img src="fig/p20_09.png" style="width:430pt"><figcaption>Figure 9. HOME in ARMED at the homepost: both markers lit, RFID 0000, CABANG AKTIF shows the line (Flange Yoke C).</figcaption></figure>
+
+<h2>7.2 MANUAL</h2>
+<figure><img src="fig/p21_10.png" style="width:369.0pt"><figcaption>Figure 10. MANUAL page: jog buttons (hold), ROTATE 180°, tape status and WEB BUTTON MODE.</figcaption></figure>
+<p>Hold a button to drive; release to stop. The page works only in MANUAL. WEB BUTTON MODE shows virtual START, RESET, MAN/AUTO and EMG buttons that replace the panel (useful when the panel is out of reach); END WEB BUTTON MODE gives control back to the panel.</p>
+<h2>7.3 IO</h2>
+<figure><img src="fig/p21_11.png" style="width:300pt"><figcaption>Figure 11. IO page: every input and output live with its name, DO force buttons and the LIDAR EVENTS log.</figcaption></figure>
+<p>For wiring checks each DO row has ON / OFF / AUTO buttons (AUTO = back to the controller; RELEASE ALL frees every forced output). Forcing is locked while AUTO is RUNNING and in EMERGENCY, and the controller releases every forced DO when RUNNING or EMERGENCY starts, or when the IO page has been closed for 10 s. The <b>LIDAR EVENTS</b> panel lists every field trigger (worst field, duration, mode, speed, last tag); a trigger shorter than the blip time is marked BLIP = noise, not an object. The list is also saved to <code>logs/lidar_events.csv</code>.</p>
+
+<h2>7.4 TROLLEY</h2>
+<figure><img src="fig/p22_12.png" style="width:399.0pt"><figcaption>Figure 12. TROLLEY page: conveyor and pusher buttons (MANUAL only) and PLC X / Y lamps.</figcaption></figure>
+
+<h2>7.5 PARAMS</h2>
+<figure><img src="fig/p23_13.png" style="width:379.5pt"><figcaption>Figure 13. PARAMS: feature switches (CAN, RFID navigation, RFID sequence, SLMP, LIDAR) and LIVE TUNING.</figcaption></figure>
+<p>The switches at the top turn functions off until the next restart (turning RFID navigation off also turns off sequences and the PLC link). <b>LIDAR SAFETY</b> and <b>LIDAR IN MANUAL</b> are the exceptions: they can be switched in every mode, ask before turning off, and are kept after a restart. PARAMS → LIDAR also has the blip filter (ms a field must hold before the AGV reacts; 0 = at once). Below them: live tuning (9.1), the profile values, wheel-speed calibration and the PID auto-tune (9.3).</p>
+<h2>7.6 ERRORS and run logs</h2>
+<figure><img src="fig/p23_14.png" style="width:369.0pt"><figcaption>Figure 14. ERRORS: warning / error log, RESTART CONTROLLER, and RUN LOGS.</figcaption></figure>
+<p>Every AUTO trip is recorded (tape error, wheel rpm and voltage, PID terms, speed mode, both sensor tracks, RFID and mode events) and saved when AUTO ends. <b>SAVE CURRENT RUN</b> saves it at once; <b>DOWNLOAD LATEST 5 (ZIP)</b> gets the CSV files and plots. Send these files when reporting a driving problem. RESTART CONTROLLER is allowed only when not RUNNING.</p>
+<h2>7.7 RFID and writing tags</h2>
+<figure><img src="fig/rfid_page.png" style="width:370pt"><figcaption>Figure 15. RFID page (AGV1, TZBOT reader): reader link, WRITE TAG, tag passes and per-tag statistics.</figcaption></figure>
+<p>The RFID page shows what the reader sends, live. <b>RFID READER LINK</b>: CONNECTED (CAN node 4 on AGV1), the last tag, the tag under the reader now, reads and passes. A <b>pass</b> is all the reads of one tag until it has been gone for the pass gap (1 s). A <b>weak pass</b> (red) had so few reads (≤ 1) that one more lost read would have missed the tag: slow down before it, move tag and reader closer, or replace the tag. Signal: TZBOT strength out of 28 (higher is better; AGV2's Chafon shows RSSI in dBm). <b>TAG PASSES</b> lists each pass with mode, speed and line; <b>PER TAG</b> sums them per tag and shows whether the tag is in the profile. Every pass goes to <code>logs/rfid/passes_YYYYMMDD.csv</code>; a weak pass or a lost link also saves a snapshot (SAVE SNAPSHOT NOW saves one at once).</p>
+<h3>Writing a tag number from the AGV</h3>
+<p>The TZBOT can write a new ID into an ISO 15693 tag over its serial line. Connect a USB-RS232 adapter to the reader's serial wires (white / grey / blue) and the AGV PC; the port is found by itself (<code>rfid.TZBOT_SERIAL_PORT "auto"</code>, 115200 baud). The reader keeps sending on CAN while it writes.</p>
+<ol class="steps">
+  <li>Stop the AGV (MANUAL or ARMED; WRITE is locked while RUNNING, in EMERGENCY, auto-tune and rotate) with the new tag under the reader. TAG UNDER READER must show a tag and a strength.</li>
+  <li>Type the AGV tag in hex as used in the profile (e.g. <code>00AC</code>), or switch to DECIMAL. The page shows the ID that will be written.</li>
+  <li>Press <b>WRITE TO TAG</b> and confirm. "Written and read back" = done. "Written (reader acknowledged)" = the reader shows the new number only after the tag has left its field: drive off and back over it in MANUAL and check LAST TAG.</li>
+</ol>
+<div class="callout note">
+<h4>Desk use and the TZBOT RFID Tool</h4>
+<p>For writing many tags at a desk use the TZBOT RFID Tool (Mac / Windows) with the reader on RS232. Set the reader's interface back to <b>CAN</b> before it goes on the AGV: in CAN or RS485 mode its RS232 output is slow (about 0.5 frames/s), and in RS232 mode it sends nothing on CAN.</p>
+</div>
+<h2>7.8 CAN monitor</h2>
+<p>The CAN page keeps the last seconds of every CAN frame in and out (MGS1600 0x186, TZBOT 0x184 / 0x284 / 0x384 / 0x704, NMT): link status, error counters (error frames, send failures, short frames, link losses, gaps), a per-ID table with rate and longest gap, and live frames with PAUSE. When the AGV stops unexpectedly (EMERGENCY, SYSTEM ERROR, tape lost, sensor fault, CAN silent) the buffer is saved to <code>logs/can/</code>; SAVE SNAPSHOT NOW saves it at once. Send these files with a run log when reporting a stop.</p>
+
+<h1>8. Route logic</h1>
+<p>Everything the AGV does along the route is defined in the <code>sequences</code> list of the profile. A sequence has a trigger (RFID tag or marker pattern), optional conditions (speed, line) and actions (A.2).</p>
+<h2>8.1 Speed modes</h2>
+<figure><img src="fig/p24_15.png" style="width:505.6pt"><figcaption>Figure 16. What sets each speed.</figcaption></figure>
+<p>After boot, RESET, EMERGENCY, a mode change or a station / approach timeout AUTO drives at <code>speeds.DEFAULT_SPEED</code> (SLOW) until a tag or marker sets another speed.</p>
+<h2>8.2 RFID tags</h2>
+<table class="keep"><colgroup><col style="width:17.6%"><col style="width:82.4%"></colgroup>
+  <tr><th><b>Tag</b></th><th><b>Action</b></th></tr>
+  <tr><td>0014, 001C</td><td>SLOW (no curve feedforward)</td></tr>
+  <tr><td>0015</td><td>MEDIUM</td></tr>
+  <tr><td>0016</td><td>HIGH</td></tr>
+  <tr><td>00AA … 00B5</td><td>Fork to line 1 … 12: SLOW + right track + DO8 ON (lidar field set In1) — only when that line is selected</td></tr>
+  <tr><td>00C1 … 00CB, 00CE</td><td>Line tag of line 1 … 12: selected line → MEDIUM + left track; any other line or none → HIGH (track unchanged)</td></tr>
+  <tr><td>00BA</td><td>SLOW + right track (always)</td></tr>
+  <tr><td>00BB</td><td>Left track again after a merge</td></tr>
+  <tr><td>00BC</td><td>Branch exit: DO8 OFF (lidar back to the default field set) — placeholder number</td></tr>
+  <tr><td>00D1 / 00D2</td><td>Straight zone start / end: drive straight without the sensor (floor disturbance), max 3 m</td></tr>
+  <tr><td>000C</td><td>Checkpoint: brake, hold 4 s, continue</td></tr>
+  <tr><td>00CC / 0078 / 00CD</td><td>Trolley station 0 / 1 / 2 (8.5)</td></tr>
+  <tr><td>0000</td><td>Homepost: brake, AUTO ends (ignored in the first 5 s after START)</td></tr>
+</table>
+<p>Each tag pass is logged as "RFID 0015 passed: N reads in T s" and shown on the RFID page (7.7). "Only 1 read" (a weak pass) warns that the tag was nearly missed.</p>
+
+<h2>8.3 Markers</h2>
+<table class="keep"><colgroup><col style="width:57.3%"><col style="width:19.3%"><col style="width:23.4%"></colgroup>
+  <tr><th><b>Marker pattern</b></th><th><b>Only at</b></th><th><b>Result</b></th></tr>
+  <tr><td>Left + right together</td><td>HIGH</td><td>MEDIUM</td></tr>
+  <tr><td>Left only, held 0.5 s</td><td>MEDIUM</td><td>HIGH</td></tr>
+  <tr><td>Right only, held 0.5 s</td><td>MEDIUM</td><td>SLOW</td></tr>
+  <tr><td>Right only, held 0.5 s</td><td>SLOW</td><td>MEDIUM + left track</td></tr>
+  <tr><td>Left + right together, held 0.5 s</td><td>SLOW</td><td>Homepost: AUTO ends</td></tr>
+</table>
+<p><b>One marker strip = one action:</b> after a marker rule has acted, the same strip is ignored until the sensor has left it, so a right marker that turns SLOW into MEDIUM cannot then turn MEDIUM back into SLOW. At SLOW (0.09 m/s) 0.5 s is only 4.5 cm, so lay right markers that must act at SLOW longer than about 10 cm. Marker rules do not act while a trolley-station approach is armed. When AUTO starts on the homepost marker pair, the pair is ignored until the AGV has driven off it, so the trip starts at HIGH.</p>
+<h2>8.4 Branch lines (CABANG)</h2>
+<figure><img src="fig/p25_16.png" style="width:490.1pt"><figcaption>Figure 17. How the selected line decides which fork and line tags are used (example: SCB).</figcaption></figure>
+<h2>8.5 Trolley stations</h2>
+<figure><img src="fig/p25_17.png" style="width:500.4pt"><figcaption>Figure 18. Station sequence.</figcaption></figure>
+<table class="keep"><colgroup><col style="width:20.1%"><col style="width:9.7%"><col style="width:47.5%"><col style="width:22.7%"></colgroup>
+  <tr><th><b>Station</b></th><th><b>Tag</b></th><th><b>Approach</b></th><th><b>PLC sequence</b></th></tr>
+  <tr><td>Trolley load 0</td><td>00CC</td><td>APPROACH, prox within 45 s, wait 1 s</td><td>SEQ 0 (M2010 / M2040)</td></tr>
+  <tr><td>Trolley load 1</td><td>0078</td><td>APPROACH, prox within 30 s, wait 1 s</td><td>SEQ 1 (M2011 / M2041), 60 s</td></tr>
+  <tr><td>Trolley load 2</td><td>00CD</td><td>SLOW, prox within 30 s</td><td>SEQ 2 (M2012 / M2042), 30 s</td></tr>
+</table>
+<h2>8.6 Lidar safety</h2>
+<figure><img src="fig/p26_18.png" style="width:485.0pt"><figcaption>Figure 19. Lidar fields and wiring.</figcaption></figure>
+<div class="callout note">
+<h4>Lidar settings (profile block <code>lidar</code>)</h4>
+<p>ENABLED, NORMALLY_CLOSED (false = NO), DI_READY 12, DI_OUTER 13, DI_MIDDLE 14, DI_INNER 15, OUTER_PERCENT 60, MIDDLE_PERCENT 30, DECEL_RATE 0.3, RESUME_DELAY_S 2, DO_AREA [8, 9], DEFAULT_AREA [false, false], IGNORE_AT_STATIONS true, IN_MANUAL true, FILTER_MS 0. To change the field set on a tag add the action <code>{"type": "set_lidar_area", "area": [true, false]}</code>; AGV1 does this on the fork tags (DO8 ON in a branch) and turns it off at 00BC, RESET and the end of a run. The LIDAR SAFETY switch on PARAMS is saved in <code>data/lidar_switch_agv1_kim.json</code> and wins over ENABLED after a restart.</p>
+</div>
+<h3>Speed in each field</h3>
+<table class="keep"><colgroup><col style="width:19.6%"><col style="width:25.2%"><col style="width:11.8%"><col style="width:14.6%"><col style="width:14.2%"><col style="width:14.7%"></colgroup>
+  <tr><th><b>Field</b></th><th><b>Action</b></th><th><b>HIGH 0.8</b></th><th><b>MEDIUM 0.5</b></th><th><b>SLOW 0.18*</b></th><th><b>APPROACH 0.09</b></th></tr>
+  <tr><td>Outer (DI13)</td><td>60 % of speed</td><td>0.48</td><td>0.30</td><td>0.11</td><td>0.054</td></tr>
+  <tr><td>Middle (DI14)</td><td>30 % of speed</td><td>0.24</td><td>0.15</td><td>0.054</td><td>0.027</td></tr>
+  <tr><td>Inner (DI15)</td><td>stop, on 2 s after clear</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+  <tr><td>Ready OFF (DI12)</td><td>stop (fault)</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+</table>
+<p>m/s. *SLOW as set on AGV1's PARAMS page (profile 0.09). The field <b>distances</b> are drawn in the lidar's own software; the controller only reads the outputs. In MANUAL (IN_MANUAL true) the outer and middle fields slow forward jogs to the same percentages and the inner field or lidar not ready blocks forward until clear for 2 s; reverse and spins stay free.</p>
+<h3>Suggested field sets (to confirm by a stopping-distance test)</h3>
+<table class="keep"><colgroup><col style="width:22.6%"><col style="width:47.6%"><col style="width:10.3%"><col style="width:10.3%"><col style="width:9.3%"></colgroup>
+  <tr><th><b>Area (In1 / In2)</b></th><th><b>Use</b></th><th><b>Outer</b></th><th><b>Middle</b></th><th><b>Inner</b></th></tr>
+  <tr><td>0 (OFF / OFF) — default</td><td>Straights at HIGH / MEDIUM</td><td>2.0–2.5 m</td><td>1.2–1.5 m</td><td>0.6–0.8 m</td></tr>
+  <tr><td>1 (ON / OFF)</td><td>Curves at SLOW: shorter, wider</td><td>≈ 1.2 m</td><td>≈ 0.8 m</td><td>0.4–0.5 m</td></tr>
+  <tr><td>2 (OFF / ON)</td><td>Station docking: inner only, not reaching the trolley</td><td>—</td><td>—</td><td>short</td></tr>
+  <tr><td>3 (ON / ON)</td><td>Spare</td><td></td><td></td><td></td></tr>
+</table>
+
+<p>Basis: from 0.8 to 0.48 m/s at 0.3 m/s² takes ≈ 0.7 m, then to 0.24 m/s ≈ 0.3 m more. The inner field must be longer than the measured braking distance at HIGH with a load. Once a station area is set on the station tags, set <code>IGNORE_AT_STATIONS</code> to false.</p>
+<h2>8.7 Other zones</h2>
+<table class="keep"><colgroup><col style="width:21.5%"><col style="width:78.5%"></colgroup>
+  <tr><th><b>Function</b></th><th><b>How it works</b></th></tr>
+  <tr><td>Straight zone (00D1 → 00D2)</td><td>Over a magnetic floor disturbance the AGV drives straight without the sensor, up to 3 m (STRAIGHT_ZONE_MAX_M).</td></tr>
+  <tr><td>Sensor hold</td><td>Action <code>sensor_hold</code>: hold the last steering over a short disturbance, up to 1 m (SENSOR_HOLD_MAX_M).</td></tr>
+  <tr><td>Track lock</td><td>Ignoring a second 'track' outside forks (TRACK_LOCK_ENABLED) — currently off.</td></tr>
+  <tr><td>Checkpoint (000C)</td><td>Brake, hold 4 s, continue.</td></tr>
+  <tr><td>Homepost start</td><td>A trip started on the homepost marker pair ignores that pair until the AGV has left it; start speed HOMEPOST_START_SPEED (HIGH).</td></tr>
+</table>
+
+<h1>9. Tuning</h1>
+<h2>9.1 Live tuning</h2>
+<p>PARAMS → LIVE TUNING changes speeds, ramps, PID gains, clamps, wheel balance and feedforward. Press <b>APPLY</b>: the values work at once and are saved on the AGV in <code>data/tuning_agv1_kim.json</code>, which overrides the profile after a restart. <b>RESET TO PROFILE</b> deletes the saved file. Tuning is locked while RUNNING, in EMERGENCY and during the auto-tune.</p>
+<div class="callout warn">
+<h4>Keep the profile up to date</h4>
+<p>Values changed on PARAMS live only on that AGV. Copy them into the profile (and the second AGV's profile) so a new installation or a RESET TO PROFILE does not bring back old values.</p>
+</div>
+<h2>9.2 Wheel balance</h2>
+<p>If the AGV pulls to one side when driving straight, set WHEEL BALANCE: positive for a pull to the RIGHT, negative for a pull to the LEFT. Try +2, +3 and drive straight again. It works in MANUAL and AUTO. Values above 5 % point to a wheel, tyre or brake problem.</p>
+<h2>9.3 PID auto-tune</h2>
+<figure><img src="fig/p28_19.png" style="width:510.0pt"><figcaption>Figure 20. PID AUTO-TUNE on PARAMS.</figcaption></figure>
+<ol class="steps">
+  <li>AGV ARMED on a long, clean, straight tape with clear space ahead (about speed × time limit).</li>
+  <li>Choose the speed mode (MAX, HIGH, MEDIUM, SLOW or APPROACH); keep Relay 20 rpm, Max error 50 mm, Time limit 30 s, Cycles 4. Press START.</li>
+  <li>The AGV speeds up, weaves gently for up to 10 s, brakes and calculates.</li>
+  <li>Three gain sets appear: Calm, Recommended, Responsive. Press APPLY on one, then check with a normal AUTO run.</li>
+  <li>If it shows a Wheel balance row, apply it first and run the auto-tune again.</li>
+</ol>
+<p>RFID tags are ignored during the test. RESET, STOP, E, emergency, MANUAL, tape loss or sensor timeout end it. Run APPROACH without the station guide bar and start with Calm.</p>
+
+<h1>10. PLC interface</h1>
+<p>The AGV talks to the trolley PLC (Mitsubishi FX5U, 192.168.4.10:1280) every 20 ms over SLMP. R = AGV reads, R/W = AGV writes. The AGV asks for a trolley sequence only from a station sequence (tag + prox + in-position check). Every conveyor start (Y0 / Y1 / Y4 / Y5) is logged with who asked for it.</p>
+<h2>10.1 Status and requests</h2>
+<table class="keep"><colgroup><col style="width:19.8%"><col style="width:75.2%"><col style="width:5.0%"></colgroup>
+  <tr><th><b>Device</b></th><th><b>Meaning</b></th><th><b>Dir</b></th></tr>
+  <tr><td>M0 … M4</td><td>PB START AUTO · MODE MAN · MODE AUTO · EMERGENCY · MASTER ON</td><td>R</td></tr>
+  <tr><td>M2000</td><td>AGV READY (not starting up, not emergency)</td><td>R/W</td></tr>
+  <tr><td>M2001</td><td>AGV EMERGENCY</td><td>R/W</td></tr>
+  <tr><td>M2002</td><td>Request trolley emergency (follows AGV emergency)</td><td>R/W</td></tr>
+  <tr><td>M2003</td><td>AGV MANUAL</td><td>R/W</td></tr>
+  <tr><td>M2004</td><td>AGV AUTO (ARMED or RUNNING)</td><td>R/W</td></tr>
+  <tr><td>M2005</td><td>AGV RUNNING</td><td>R/W</td></tr>
+  <tr><td>M2010 … M2018</td><td>Request sequence 0 … 8 (1 s pulse)</td><td>R/W</td></tr>
+  <tr><td>M2040 … M2048</td><td>Sequence 0 … 8 complete</td><td>R</td></tr>
+</table>
+<h2>10.2 Trolley manual bits (MANUAL only)</h2>
+<table class="keep"><colgroup><col style="width:25.7%"><col style="width:65.0%"><col style="width:9.3%"></colgroup>
+  <tr><th><b>Device</b></th><th><b>Meaning</b></th><th><b>Key</b></th></tr>
+  <tr><td>M2212 / M2213</td><td>Pusher extend / retract</td><td>Z / X</td></tr>
+  <tr><td>M2104 / M2105 / M2106</td><td>Top conveyor FWD / RVS / clear error</td><td>U / I / O</td></tr>
+  <tr><td>M2107 / M2109</td><td>Top conveyor brake / brake release</td><td>—</td></tr>
+  <tr><td>M2124 / M2125 / M2126</td><td>Bottom conveyor FWD / RVS / clear error</td><td>B / N / M</td></tr>
+  <tr><td>M2127 / M2129</td><td>Bottom conveyor brake / brake release</td><td>—</td></tr>
+  <tr><td>Y0–Y7</td><td>Top / bottom conveyor FWD, RVS, clear error, brake (read)</td><td>—</td></tr>
+  <tr><td>X0–X13</td><td>PB start, selector, trolley e-stop, proximity top / bottom (read)</td><td>—</td></tr>
+</table>
+
+<h1>11. Maintenance</h1>
+<h2>11.1 Inspection plan</h2>
+<table class="keep"><colgroup><col style="width:13.8%"><col style="width:86.2%"></colgroup>
+  <tr><th><b>When</b></th><th><b>Check</b></th></tr>
+  <tr><td>Every shift</td><td>Emergency stop works · lidar READY and field test · wheels free of debris · tape and tags undamaged and dry · no warnings on ERRORS</td></tr>
+  <tr><td>Weekly</td><td>Wheel and tyre wear · brakes hold when stopped · cable glands and connectors · sensor height 20–40 mm · RFID page: several reads per pass, no WEAK passes · LIDAR EVENTS: no unexplained triggers</td></tr>
+  <tr><td>Monthly</td><td>Wheel balance (drive straight in MANUAL) · tape edges and joints re-fixed · lidar window clean · battery and charger condition</td></tr>
+  <tr><td>After any change</td><td>Commissioning checklist 4.6 for the part changed</td></tr>
+</table>
+<h2>11.2 Backups and logs</h2>
+<ul>
+  <li>The code and profile are in Git (GitHub). The PARAMS tuning file <code>data/tuning_agv1_kim.json</code> and run logs are only on the AGV: copy them off regularly.</li>
+  <li>Run logs: ERRORS → RUN LOGS → DOWNLOAD LATEST 5 (ZIP). CAN snapshots are in <code>logs/can/</code>, RFID passes and snapshots in <code>logs/rfid/</code>, lidar events in <code>logs/lidar_events.csv</code>.</li>
+  <li>Controller log: <code>journalctl -u agv-controller.service</code> or the ERRORS page.</li>
+</ul>
+<h2>11.3 Updating the software</h2>
+<figure><img src="fig/p30_20.png" style="width:390pt"><figcaption>Figure 21. From the laptop to the AGV.</figcaption></figure>
+<ol class="steps">
+  <li>On the laptop: in GitHub Desktop <b>Commit to agv-kim2a</b>, then <b>Push origin</b> (repo agv-amr, branch agv-kim2a). The local branch must track <code>origin/agv-kim2a</code>: check once with <code>git status -sb</code>; if it shows origin/main run <code>git branch -u origin/agv-kim2a</code>.</li>
+  <li>On the AGV (SSH or keyboard): <code>cd ~/agv-kim2a-controller &amp;&amp; git pull</code>.</li>
+  <li>Without internet on the AGV: from the laptop <code>git push agv agv-kim2a</code> (once: <code>git remote add agv agv1-kim@&lt;AGV address&gt;:/home/agv1-kim/agv-kim2a-controller</code>; the AGV needs the <code>receive.denyCurrentBranch updateInstead</code> setting from 4.5).</li>
+  <li>Restart: RESTART CONTROLLER on ERRORS, or <code>sudo systemctl restart agv-controller.service</code>. Reload the web page.</li>
+  <li>Do a short AUTO test at SLOW before normal use. Do not change code or the profile while the AGV is RUNNING.</li>
+</ol>
+<h2>11.4 Diagnostic tools</h2>
+<p>Stop the controller first (<code>sudo systemctl stop agv-controller.service</code>) so the tool can use the device.</p>
+<table class="keep"><colgroup><col style="width:46.7%"><col style="width:53.3%"></colgroup>
+  <tr><th><b>Tool (in debugging/)</b></th><th><b>Use</b></th></tr>
+  <tr><td>check_connections.py</td><td>Check every device link: CAN, Modbus DI/DO/AO, RFID, PLC</td></tr>
+  <tr><td>debug.py</td><td>Live terminal monitor of all hardware</td></tr>
+  <tr><td>list_keypads.py</td><td>Show the keyboards / keypads Linux sees</td></tr>
+  <tr><td>read_dio.py, write_do.py</td><td>Read the inputs / set an output</td></tr>
+  <tr><td>motor_test.py, analog_output.py</td><td>Drive a motor / set an AO voltage for wiring checks</td></tr>
+  <tr><td>can_reader.py</td><td>Raw MGS1600 CAN frames</td></tr>
+  <tr><td>rfid_reader.py</td><td>Raw RFID reads (Chafon)</td></tr>
+  <tr><td>tzbot_can_test.py</td><td>TZBOT reader on CAN alone (also from a laptop with a CANable): sends NMT start, prints ID / strength / counter; <code>--changes</code>, <code>--all</code>, <code>--raw</code></td></tr>
+  <tr><td>find_can_node.py</td><td>Find the bitrate and CAN ID of a new CAN device</td></tr>
+  <tr><td>slmp_tester10.py</td><td>PLC link test</td></tr>
+  <tr><td>verify_wheel_speed.py</td><td>Real wheel speed against the command</td></tr>
+  <tr><td>read_can_encoder.py, read_encoder_info.py</td><td>Calibration encoder</td></tr>
+  <tr><td>plotter.py</td><td>Run recorder used by the controller (CSV + plot)</td></tr>
+</table>
+
+<h1>12. Test plan</h1>
+<p>Go from standing still to SLOW to full speed. Keep one person at the emergency stop and save a run log after every AUTO test (ERRORS → SAVE CURRENT RUN). Bring the laptop, a tape measure, a box as lidar target and a loaded trolley. Only one AGV on the route. Write pass / fail and notes in the last column.</p>
+<h2>12.1 Standing still</h2>
+<table class="keep"><colgroup><col style="width:3.4%"><col style="width:22.2%"><col style="width:60.9%"><col style="width:13.6%"></colgroup>
+  <tr><th><b>#</b></th><th><b>Test</b></th><th><b>Pass when</b></th><th><b>Result</b></th></tr>
+  <tr><td>1</td><td>Panel inputs on the IO page</td><td>START, RESET, selector and E-stop each light their DI</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>2</td><td>Lidar inputs</td><td>DI12 READY ON; a box at different distances switches DI13, DI14, DI15 in order</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>3</td><td>Horn and light</td><td>DO15 / DO14 switch</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>4</td><td>Tape sensor</td><td>TAPE green, position ≈ 0 mm, sign changes correctly when the AGV is moved sideways</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>5</td><td>Markers</td><td>A strip under the left / right of the sensor lights LEFT / RIGHT MARKER</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>6</td><td>RFID</td><td>RFID page CONNECTED (CAN node 4); each tag held under the reader shows its number and a strength; note it or write the profile number (7.7)</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>7</td><td>Keypad</td><td>F1–F12 choose the lines, 0 clears; E latches, ENTER resets</td><td>☐ pass ☐ fail</td></tr>
+</table>
+<h2>12.2 MANUAL</h2>
+<table class="keep"><colgroup><col style="width:4.2%"><col style="width:16.7%"><col style="width:65.6%"><col style="width:13.6%"></colgroup>
+  <tr><th><b>#</b></th><th><b>Test</b></th><th><b>Pass when</b></th><th><b>Result</b></th></tr>
+  <tr><td>8</td><td>Driving</td><td>Forward, reverse, spin, curve; release = stop with brakes; unplugging the keypad stops it</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>9</td><td>Straight line 5 m</td><td>No pull; else set WHEEL BALANCE</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>10</td><td>Rotate T / Y</td><td>Turns 180° and stops centred on the tape</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>11</td><td>Web jog watchdog</td><td>Closing the browser while jogging stops the AGV</td><td>☐ pass ☐ fail</td></tr>
+</table>
+<h2>12.3 AUTO at SLOW (press 2 before START)</h2>
+<table class="keep"><colgroup><col style="width:4.2%"><col style="width:21.0%"><col style="width:61.3%"><col style="width:13.6%"></colgroup>
+  <tr><th><b>#</b></th><th><b>Test</b></th><th><b>Pass when</b></th><th><b>Result</b></th></tr>
+  <tr><td>12</td><td>START</td><td>Starts only with tape; horn and light on</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>13</td><td>Speed tags 0014 / 0015 / 0016</td><td>SPEED on HOME changes; no 'only 1 read' warnings</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>14</td><td>Lines</td><td>No line: stays on main line. SCB: takes 00AA (DO8 ON), 00C1 gives MEDIUM + left, other line tags HIGH, 00BC DO8 OFF. Repeat for Companion Flange</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>15</td><td>Stations (each 3×)</td><td>Stops on prox, log 'In position', conveyor runs, drives on. Off by &gt; 15 mm: holds, no conveyor</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>16</td><td>Homepost</td><td>Tag 0000 and the marker pair at SLOW stop it; new START from the pair starts at HIGH</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>17</td><td>Checkpoint 000C</td><td>Holds 4 s, continues</td><td>☐ pass ☐ fail</td></tr>
+</table>
+<h2>12.4 Full speed</h2>
+<table class="keep"><colgroup><col style="width:4.4%"><col style="width:22.4%"><col style="width:59.7%"><col style="width:13.6%"></colgroup>
+  <tr><th><b>#</b></th><th><b>Test</b></th><th><b>Pass when</b></th><th><b>Result</b></th></tr>
+  <tr><td>18</td><td>Markers at speed</td><td>Pair at HIGH → MEDIUM; LEFT 0.5 s MEDIUM → HIGH; RIGHT 0.5 s MEDIUM → SLOW; RIGHT 0.5 s at SLOW → MEDIUM + left track, and the same strip does not switch again</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>19</td><td>3 laps empty, 3 laps loaded</td><td>No drift off the tape at HIGH; run logs saved</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>20</td><td>Tag reads</td><td>RFID page: no WEAK passes; double the tag or slow down where needed</td><td>☐ pass ☐ fail</td></tr>
+</table>
+<h2>12.5 Safety at speed (use a box, never a person)</h2>
+<table class="keep"><colgroup><col style="width:4.2%"><col style="width:13.5%"><col style="width:68.8%"><col style="width:13.6%"></colgroup>
+  <tr><th><b>#</b></th><th><b>Test</b></th><th><b>Pass when</b></th><th><b>Result</b></th></tr>
+  <tr><td>21</td><td>E-stop at HIGH</td><td>Stops; stopping distance measured empty and loaded: ____ m / ____ m</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>22</td><td>Lidar at HIGH</td><td>Outer → ≈ 0.48 m/s, middle → ≈ 0.24 m/s, inner → stop, on again 2 s after clear; distance ____ m</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>23</td><td>Lidar ready</td><td>Lidar off / unplugged: NOT READY and the AGV stops</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>24</td><td>Tape loss</td><td>Covered tape or gap: the AGV brakes</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>25</td><td>Device loss</td><td>RFID reader CAN cable, then CAN adapter unplugged: SYS ERROR and brakes</td><td>☐ pass ☐ fail</td></tr>
+</table>
+<h2>12.6 AGV2 (alone on the route)</h2>
+<table class="keep"><colgroup><col style="width:4.2%"><col style="width:23.0%"><col style="width:59.3%"><col style="width:13.6%"></colgroup>
+  <tr><th><b>#</b></th><th><b>Test</b></th><th><b>Pass when</b></th><th><b>Result</b></th></tr>
+  <tr><td>26</td><td>IO page</td><td>Only real buttons change (inverted inputs); G starts AUTO</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>27</td><td>Steering at SLOW</td><td>Steers towards the tape (else ERROR_SIGN_FORWARD −1)</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>28</td><td>First fork, motors, horn</td><td>Correct side; right motor on DO4–6; horn DO8</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>29</td><td>Stations</td><td>Crawls past (no prox yet) — expected until a prox sensor is fitted</td><td>☐ pass ☐ fail</td></tr>
+</table>
+
+<h1>13. Troubleshooting</h1>
+<table><colgroup><col style="width:27.5%"><col style="width:72.5%"></colgroup>
+  <tr><th><b>Symptom</b></th><th><b>Check / remedy</b></th></tr>
+  <tr><td>START does nothing</td><td>Mode must be ARMED (selector AUTO) and TAPE green. In EMERGENCY press RESET first.</td></tr>
+  <tr><td>LIDAR shows NOT READY, AGV won't drive</td><td>Lidar off or faulty, or DI12 wiring. Check DI12 on the IO page. PARAMS → LIDAR SAFETY OFF only for testing; it stays off after a restart until switched on again.</td></tr>
+  <tr><td>AGV stops and drives on by itself</td><td>Lidar inner field saw something; it drives on 2 s after the field clears. If IO → LIDAR EVENTS shows many BLIPs (very short triggers) set the blip filter on PARAMS → LIDAR (try 60–80 ms).</td></tr>
+  <tr><td>"LOST TAPE" / "CAN TIMEOUT"</td><td>Sensor off the tape, tape damaged, or CAN adapter / MGS1600 link down. Check SENSOR Hz on HOME.</td></tr>
+  <tr><td>SYS ERROR</td><td>A device stopped answering (DI module, CAN or RFID). Check cables, power and addresses (4.4).</td></tr>
+  <tr><td>Drifts to one side and leaves the tape at HIGH</td><td>Missed SLOW tag before a curve (check the RFID log), still on the right track (TRACK field), or wheel imbalance. Save the run log and check (7.6).</td></tr>
+  <tr><td>Tag missed</td><td>WEAK pass on the RFID page: slow down before it, double the tag, check the reader height (about 35 mm), use on-metal tags on steel, replace a damaged tag.</td></tr>
+  <tr><td>RFID page: LINK not connected, or no frames</td><td>TZBOT power and its CAN wires (same bus as the MGS1600). The reader must be set to interface CAN, 500 kbit/s, node 4, Broadcast. The controller sends NMT start by itself; check the CAN page for 0x704 (heartbeat 05 = running, 7F = waiting for start) and 0x184 / 0x284 / 0x384.</td></tr>
+  <tr><td>Tag under the reader shows its old number after writing</td><td>Normal: the reader reports the new ID after the tag leaves its field and comes back. Drive off and back over it.</td></tr>
+  <tr><td>WRITE TAG: "no USB serial adapter" / no answer</td><td>Plug in the USB-RS232 adapter (white / grey / blue to the reader). Check the TZBOT serial baud is 115200, or set <code>rfid.TZBOT_SERIAL_PORT</code> to the port.</td></tr>
+  <tr><td>Fork tag ignored</td><td>No line or another line selected; placeholder tag number not replaced.</td></tr>
+  <tr><td>Station: AGV does not stop</td><td>Prox target or DI8 sensor. After the timeout the AGV drives on.</td></tr>
+  <tr><td>"NOT IN POSITION", conveyor not started</td><td>AGV not within ±15 mm. Check the tape at the station and the APPROACH gains, then RESET.</td></tr>
+  <tr><td>MANUAL forward drifts</td><td>Set WHEEL BALANCE (9.2).</td></tr>
+  <tr><td>Keypad does nothing</td><td>MANUAL needed for driving. <code>python3 debugging/list_keypads.py</code> must list "XING WEI"; user must be in group input.</td></tr>
+  <tr><td>PLC keys / TROLLEY buttons do nothing</td><td>MANUAL only, SLMP ON on PARAMS, PLC reachable at 192.168.4.10.</td></tr>
+  <tr><td>RESTART button error "sudo not configured"</td><td>Add the sudoers rule (4.5).</td></tr>
+  <tr><td>git pull: "Could not resolve host"</td><td>No internet on the AGV. Use <code>git push agv agv-kim2a</code> from the laptop (11.3).</td></tr>
+  <tr><td>git push from the AGV: "Password authentication is not supported"</td><td>GitHub needs a token (fine-grained, Contents: Read and write) or an SSH deploy key with write access, not the account password.</td></tr>
+  <tr><td>GitHub Desktop pushed to main, not agv-kim2a</td><td>The local branch tracks origin/main: <code>git branch -u origin/agv-kim2a</code>, then Push origin again.</td></tr>
+  <tr><td>AGV2 steers away from the tape</td><td>Set <code>ERROR_SIGN_FORWARD</code> to −1 in agv2_kim.json and restart (4.7).</td></tr>
+  <tr><td>AGV2 stations: no stop</td><td>No station prox fitted yet (DI_PROX −1).</td></tr>
+  <tr><td>SSH "host identification has changed"</td><td><code>ssh-keygen -R &lt;address&gt;</code> and check the fingerprint.</td></tr>
+</table>
+
+<h1>Appendix</h1>
+<h2>A.1 Profile file</h2>
+<p>All settings are in <code>profiles/agv1_kim.json</code> (the second AGV uses <code>agv2_kim.json</code>). Start with <code>AGV_ID=agv1_kim python3 main.py</code>. Restart after every change.</p>
+<table class="keep"><colgroup><col style="width:49.8%"><col style="width:50.2%"></colgroup>
+  <tr><th><b>Block</b></th><th><b>Contains</b></th></tr>
+  <tr><td>networking</td><td>IP addresses and ports</td></tr>
+  <tr><td>io_mapping</td><td>DI / DO channels, horn and light</td></tr>
+  <tr><td>lidar</td><td>Lidar inputs, area outputs, slow-down</td></tr>
+  <tr><td>motor_channels, hardware, kinematics</td><td>Motor outputs, motor map, wheel size, gearbox, sensor lookahead</td></tr>
+  <tr><td>speeds, pid_tuning, feedforward</td><td>Speeds, ramps, gains, curve feedforward</td></tr>
+  <tr><td>can_sensor, rfid</td><td>Sensor and reader settings (rfid.TYPE tzbot / chafon, TZBOT_NODE 4, serial port for writing), floor-disturbance limits</td></tr>
+  <tr><td>cabang_names</td><td>Name of each of the 12 lines (5.6)</td></tr>
+  <tr><td>sequences</td><td>Route logic (chapter 8)</td></tr>
+  <tr><td>features, watchdog, keypad, rotate, encoder, calibration, slmp_plc</td><td>Feature switches, timeouts, keypad, 180° turn, calibration, PLC map</td></tr>
+  <tr><td>can_monitor, rfid_monitor</td><td>CAN page and RFID page buffers, snapshot folders, weak-pass limit</td></tr>
+</table>
+<h2>A.2 Sequence triggers and actions</h2>
+<table class="keep"><colgroup><col style="width:44.6%"><col style="width:55.4%"></colgroup>
+  <tr><th><b>Field</b></th><th><b>Values</b></th></tr>
+  <tr><td>trigger.type</td><td>rfid · marker · rfid_then_marker</td></tr>
+  <tr><td>trigger.rfid_tag</td><td>tag number, e.g. 0015</td></tr>
+  <tr><td>trigger.marker_side</td><td>left · right · both · left_only · right_only · prox</td></tr>
+  <tr><td>trigger.hold_s</td><td>marker must be held this long (s)</td></tr>
+  <tr><td>trigger.requires_target / unless_target</td><td>only when this line is / is not selected (point_1 … point_12)</td></tr>
+  <tr><td>requires_speed, requires_mode</td><td>only at these speed modes / in this mode (running)</td></tr>
+  <tr><td>cooldown_s</td><td>ignore the trigger again for this long</td></tr>
+</table>
+<table class="keep"><colgroup><col style="width:50.0%"><col style="width:50.0%"></colgroup>
+  <tr><th><b>Action</b></th><th><b>Effect</b></th></tr>
+  <tr><td>set_speed</td><td>Speed mode; optional corner left/right and radius_m</td></tr>
+  <tr><td>set_track</td><td>Follow left or right track</td></tr>
+  <tr><td>sequence_stop</td><td>Brake and hold</td></tr>
+  <tr><td>wait_marker</td><td>Wait for a marker or prox (timeout)</td></tr>
+  <tr><td>stop_agv</td><td>Brake</td></tr>
+  <tr><td>wait_seconds</td><td>Wait</td></tr>
+  <tr><td>wait_in_position</td><td>Check lateral position before a PLC request</td></tr>
+  <tr><td>plc_request / wait_plc_complete</td><td>Pulse a sequence request, wait for complete</td></tr>
+  <tr><td>resume</td><td>Drive on at a speed</td></tr>
+  <tr><td>sensor_hold / straight_start / straight_end</td><td>Ignore the sensor over a floor disturbance</td></tr>
+  <tr><td>end_run</td><td>Homepost: end AUTO</td></tr>
+  <tr><td>set_lidar_area</td><td>Select the lidar field set (In1, In2)</td></tr>
+</table>
+<h2>A.3 Web API</h2>
+<table class="keep"><colgroup><col style="width:62.5%"><col style="width:37.5%"></colgroup>
+  <tr><th><b>Endpoint</b></th><th><b>Purpose</b></th></tr>
+  <tr><td>GET /api/state</td><td>Full AGV state</td></tr>
+  <tr><td>POST /api/manual/command</td><td>Jog command (MANUAL, 400 ms watchdog)</td></tr>
+  <tr><td>POST /api/keyboard, /api/rotate</td><td>Keypad actions, 180° turn</td></tr>
+  <tr><td>POST /api/fork_target</td><td>Set or clear the line</td></tr>
+  <tr><td>GET/POST /api/params, /api/params/features, /api/params/tuning</td><td>Settings, feature switches, live tuning</td></tr>
+  <tr><td>/api/autotune, /api/calibration</td><td>Auto-tune and wheel calibration</td></tr>
+  <tr><td>/api/trolley/state, /api/trolley/write</td><td>PLC trolley bits</td></tr>
+  <tr><td>GET /api/io, /api/errors, /api/runlogs</td><td>I/O, error log, run logs</td></tr>
+  <tr><td>POST /api/io/do · GET /api/lidar</td><td>Force a DO (IO page) · lidar event log</td></tr>
+  <tr><td>GET /api/can</td><td>CAN monitor (CAN page)</td></tr>
+  <tr><td>GET /api/rfid, POST /api/rfid/snapshot, /api/rfid/clear</td><td>RFID monitor, save snapshot, clear statistics</td></tr>
+  <tr><td>GET /api/rfid/tzbot, POST /api/rfid/tzbot/write</td><td>TZBOT live reading; write a tag ID (AGV stopped)</td></tr>
+  <tr><td>POST /api/restart</td><td>Restart the controller service</td></tr>
+</table>
+<h2>A.4 Repository layout</h2>
+<table><colgroup><col style="width:33.7%"><col style="width:66.3%"></colgroup>
+  <tr><th><b>File / folder</b></th><th><b>Purpose</b></th></tr>
+  <tr><td>main.py</td><td>Start-up: loads the profile, starts the drivers, the mode manager and the web server</td></tr>
+  <tr><td>config.py</td><td>Reads the profile and the saved PARAMS tuning, validates them</td></tr>
+  <tr><td>state.py</td><td>Shared AGV state</td></tr>
+  <tr><td>modes.py</td><td>Mode manager and AUTO loop, horn, light, lidar</td></tr>
+  <tr><td>motion.py</td><td>rpm → AO voltage, direction and brake outputs</td></tr>
+  <tr><td>rotate.py, autotune.py, calibration.py</td><td>180° turn, PID auto-tune, wheel calibration</td></tr>
+  <tr><td>rfid_processor.py, keyboard_control.py</td><td>RFID tags to the sequence engine; keypad and web keyboard actions</td></tr>
+  <tr><td>safety_watchdog.py</td><td>Driver link watchdog → SYSTEM ERROR</td></tr>
+  <tr><td>core/</td><td>pid.py, sequence_engine.py, track_select.py, can_monitor.py, rfid_monitor.py, lidar_watch.py, tzbot_writer.py</td></tr>
+  <tr><td>drivers/</td><td>CAN MGS1600 (+ TZBOT frames), rfid_tzbot.py, RFID TCP (Chafon), CAN encoder, Modbus DI/DO/AO, SLMP PLC, keypad, can_watch / rfid_watch (snapshots)</td></tr>
+  <tr><td>app/</td><td>Flask web HMI (app.py) and page templates</td></tr>
+  <tr><td>profiles/</td><td>agv1_kim.json, agv2_kim.json</td></tr>
+  <tr><td>debugging/</td><td>Stand-alone tools (11.4)</td></tr>
+  <tr><td>docs/</td><td>Manuals (PDF) and README images</td></tr>
+  <tr><td>README.md</td><td>Install and operation summary on GitHub</td></tr>
+  <tr><td>data/, logs/</td><td>Saved PARAMS tuning, logs and run logs — on the AGV only, not in git</td></tr>
+</table>
+<h2>A.5 Glossary</h2>
+<table class="keep"><colgroup><col style="width:21.2%"><col style="width:78.8%"></colgroup>
+  <tr><th><b>Term</b></th><th><b>Meaning</b></th></tr>
+  <tr><td>CABANG</td><td>Branch line of the route (Indonesian), shown by name: SCB, Companion Flange, … Flange Yoke C.</td></tr>
+  <tr><td>Homepost</td><td>Parking point where each AUTO trip ends.</td></tr>
+  <tr><td>Track (left / right)</td><td>At a fork the sensor sees two tapes; the AGV follows the chosen one.</td></tr>
+  <tr><td>Marker</td><td>Short opposite-polarity tape strip beside the guide tape.</td></tr>
+  <tr><td>C-tag / line tag</td><td>Tag 00C1 … 00CB, 00CE: MEDIUM for the selected line, HIGH for the others.</td></tr>
+  <tr><td>Profile</td><td>JSON settings file of one AGV.</td></tr>
+  <tr><td>SLMP</td><td>Mitsubishi MC protocol over Ethernet.</td></tr>
+  <tr><td>Pass / weak pass</td><td>All reads of one tag as the AGV drives over it / a pass with so few reads that the tag was nearly missed.</td></tr>
+  <tr><td>NMT start</td><td>CANopen command that puts the TZBOT reader into operation; it sends nothing on CAN before it.</td></tr>
+</table>
+
+</body>
+</html>
