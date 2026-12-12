@@ -310,13 +310,11 @@ RFID_INVENTORY      = str(_params["rfid"].get("INVENTORY", "reader")).lower()
 RFID_INVENTORY_REARM_S = float(_params["rfid"].get("INVENTORY_REARM_S", 5.0))
 # Which RFID reader: "chafon" = Chafon CF821 UHF over TCP (RFID_IP:RFID_PORT,
 # drivers/rfid_tcp.py); "tzbot" = TZBOT TZS-RFID-T0030-B on the CAN bus shared
-# with the MGS1600 (drivers/rfid_tzbot.py). TZBOT_CAN_ID "auto" finds the
-# reader's CAN ID from TZBOT_NODE (logged); EMIT_S = at most one queue entry
-# per tag per EMIT_S while it stays under the reader.
+# with the MGS1600 (drivers/rfid_tzbot.py), CANopen node TZBOT_NODE: tag ID on
+# 0x180+node, strength on 0x280+node, detection counter on 0x380+node; EMIT_S =
+# at most one queue entry per tag per EMIT_S while it stays under the reader.
 RFID_TYPE           = str(_params["rfid"].get("TYPE", "chafon")).lower()
 RFID_TZBOT_NODE     = int(_params["rfid"].get("TZBOT_NODE", 4))
-_tz_id              = _params["rfid"].get("TZBOT_CAN_ID", "auto")
-RFID_TZBOT_CAN_ID   = None if str(_tz_id).lower() == "auto" else int(_tz_id)
 RFID_TZBOT_EMIT_S   = float(_params["rfid"].get("TZBOT_EMIT_S", 0.05))
 if RFID_TYPE not in ("chafon", "tzbot"):
     raise ValueError(f"rfid.TYPE must be chafon or tzbot, not {RFID_TYPE!r}")

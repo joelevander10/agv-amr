@@ -8,7 +8,7 @@ import serial.tools.list_ports as list_ports
 
 import config
 from drivers.base import SensorDriver
-from drivers.rfid_tzbot import candidate_ids, is_tzbot_payload
+from drivers.rfid_tzbot import pdo_ids
 from drivers.slcan_tolerant import make_tolerant
 
 make_tolerant()          # one garbled slcan line must not stop the CAN reader
@@ -66,8 +66,12 @@ class CANReader(SensorDriver):
                 state.can_last_rx = time.time()
                 # TZBOT RFID on the same bus (rfid.TYPE "tzbot"): its frames go
                 # to drivers/rfid_tzbot.py through state.tzbot_frames.
-                tz_ids = (candidate_ids(config.RFID_TZBOT_NODE, config.RFID_TZBOT_CAN_ID) - {config.SENSOR_COB_ID}
-                          if config.RFID_TYPE == "tzbot" else set())
+                tz_ids = set(pdo_ids(config.RFID_TZBOT_NODE)) if config.RFID_TYPE == "tzbot" else set()
+                if tz_ids:
+                    from core import can_monitor as _cm
+                    for _cid, _what in pdo_ids(config.RFID_TZBOT_NODE).items():
+                        _cm.NAMES[_cid] = f"TZBOT RFID {_what}"
+                    _cm.NAMES[0x700 + config.RFID_TZBOT_NODE] = "TZBOT RFID heartbeat"
                 # The TZBOT is a CANopen node: it stays PRE-OPERATIONAL (no
                 # data, heartbeat 0x700+node = 7F) until it gets an NMT start.
                 tz_hb = 0x700 + config.RFID_TZBOT_NODE if config.RFID_TYPE == "tzbot" else None
@@ -99,7 +103,7 @@ class CANReader(SensorDriver):
                         if (msg.data[0] & 0x7F) != 0x05 and time.monotonic() - tz_start_t > 1.0:
                             _tz_start("heartbeat 0x%02X, not operational" % msg.data[0])
                         continue
-                    if msg.arbitration_id in tz_ids and is_tzbot_payload(msg.data):
+                    if msg.arbitration_id in tz_ids:
                         try:
                             state.tzbot_frames.put_nowait((time.monotonic(), msg.arbitration_id, bytes(msg.data)))
                         except asyncio.QueueFull:

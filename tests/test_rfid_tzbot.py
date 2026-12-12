@@ -3,47 +3,48 @@ import time
 
 import config
 from core.rfid_monitor import RfidMonitor
-from drivers.rfid_tzbot import TzbotRFIDReader, candidate_ids, is_tzbot_payload, parse_frame, tag_string
+from drivers.rfid_tzbot import TzbotRFIDReader, pdo_ids, tag_string
 from state import AMRState
 
 
-def f1(strength, tag_id):
-    return bytes([1, 0, 0, strength]) + tag_id.to_bytes(4, "big")
-
-
-def f2(strength):
-    return bytes([2, 0, 0, strength, 0, 0, 0, 0])
-
-
-def test_payload_and_ids():
-    assert is_tzbot_payload(f1(20, 0xAC)) and is_tzbot_payload(f2(0))
-    assert not is_tzbot_payload(bytes([0x10, 0, 0x20, 0, 0x01, 0, 0, 0]))      # MGS1600-like frame
-    assert parse_frame(f1(24, 0x000000AC)) == (1, 24, 0xAC)
+def test_ids_and_tag():
+    assert pdo_ids(4) == {0x184: "id", 0x284: "strength", 0x384: "count"}
     assert tag_string(0x123400AC) == "00AC"
-    ids = candidate_ids(4)
-    assert {0x004, 0x184, 0x284, 0x584} <= ids and 0x186 not in ids
-    assert candidate_ids(4, 0x184) == {0x184}
 
 
-def test_driver_tags_strength_and_lock(monkeypatch):
+def test_driver_bench_sequence(monkeypatch):
+    """Frames as measured on the bench: 0x184 ID, 0x284 strength, 0x384 counter."""
     monkeypatch.setattr(config, "RFID_TZBOT_EMIT_S", 0.05)
+    monkeypatch.setattr(config, "RFID_TZBOT_NODE", 4)
 
     async def go():
         st = AMRState()
         st.rfid_monitor = RfidMonitor(pass_gap_s=0.5)
         drv = TzbotRFIDReader()
         task = asyncio.create_task(drv.run(st))
-        put = lambda cid, d: st.tzbot_frames.put_nowait((time.monotonic(), cid, d))
-        put(0x284, f2(0))                          # frame 02 first, on its own ID: no lock on it
-        for _ in range(5):                         # no tag: last ID 00AA with strength 0 -> ignored
-            put(0x184, f1(0, 0xAA)); put(0x184, f2(0))
+
+        def cycle(tag_id, strength, count):
+            # order as on the bench (--all): strength, counter, ID - so the first
+            # strength of a new tag comes before its ID frame
+            for cid, d in ((0x284, bytes([strength])), (0x384, count.to_bytes(4, "big")),
+                           (0x184, tag_id.to_bytes(4, "big"))):
+                st.tzbot_frames.put_nowait((time.monotonic(), cid, d))
+
+        for _ in range(10):                        # no tag: last ID 00AC, strength 0 -> nothing
+            cycle(0xAC, 0, 7)
             await asyncio.sleep(0.01)
-        put(0x004, f1(20, 0xBB))                   # other ID after the lock -> ignored
-        for _ in range(12):                        # tag 00AC under the reader for ~0.12 s
-            put(0x184, f1(22, 0xAC)); put(0x184, f2(22))
-            await asyncio.sleep(0.01)
-        for _ in range(40):                        # gone
-            put(0x184, f1(0, 0xAC)); put(0x184, f2(0))
+        first = True
+        for s in (4, 8, 12, 16, 20, 24, 20, 0, 4, 12, 8):   # new tag 00AB (with a short dip to 0)
+            if first:                              # its first strength still comes with the OLD ID frame order
+                st.tzbot_frames.put_nowait((time.monotonic(), 0x284, bytes([s])))
+                st.tzbot_frames.put_nowait((time.monotonic(), 0x384, (8).to_bytes(4, "big")))
+                st.tzbot_frames.put_nowait((time.monotonic(), 0x184, (0xAB).to_bytes(4, "big")))
+                first = False
+            else:
+                cycle(0xAB, s, 8)
+            await asyncio.sleep(0.02)
+        for _ in range(30):                        # gone
+            cycle(0xAB, 0, 8)
             await asyncio.sleep(0.01)
         task.cancel()
         tags = []
@@ -57,9 +58,9 @@ def test_driver_tags_strength_and_lock(monkeypatch):
         drv, tags, mon = loop.run_until_complete(go())
     finally:
         loop.close()
-    assert drv.can_id == 0x184
-    assert set(tags) == {"00AC"} and 2 <= len(tags) <= 4          # throttled to one per 50 ms
-    assert drv.get_health()["last_rx"] > time.time() - 5           # frames keep the watchdog happy
-    p = mon.recent_passes()[0]
-    assert p["tag"] == "00AC" and p["reads"] == 12 and p["rssi_best"] == 22
-    assert mon.connected and mon.rssi_unit == "dBm"                # main.py sets "/28"
+    assert set(tags) == {"00AB"} and 3 <= len(tags) <= 6        # never the stale 00AC; throttled
+    assert drv.count == 8
+    assert drv.get_health()["last_rx"] > time.time() - 5
+    passes = mon.recent_passes()
+    assert len(passes) == 1 and passes[0]["tag"] == "00AB" and passes[0]["reads"] == 8   # 1st frame + 1st after the dip wait for the ID
+    assert passes[0]["rssi_best"] == 24

@@ -436,15 +436,15 @@ SNAPSHOTS list, or press **SAVE SNAPSHOT NOW**. Settings: profile block `can_mon
   its frames are also the reader's heartbeat (no frame for `watchdog.RFID_TIMEOUT_S` = SYSTEM ERROR).
 * **Tags:** ISO15693 only (NXP ICODE SLIX). Write the AGV tag with the tool in *AGV tag (hex)* format, e.g. `00AC`;
   the AGV uses the low 16 bits of the tag ID, so the profile tag strings stay the same as with the Chafon.
-* **CAN ID:** not in the manual. With `TZBOT_CAN_ID` `"auto"` the controller accepts the node ID or a
-  CANopen-style ID for that node (0x180/0x280/... + node) and logs *"TZBOT RFID found on CAN ID 0x..."*; put that
-  number into `rfid.TZBOT_CAN_ID`. The CAN page lists it as "TZBOT RFID".
+* **CAN frames** (measured; the 8-byte layout in the manual is not what the reader sends), node 4:
+  `0x184` [4] tag ID (big endian, the last one read - it stays when the tag is gone), `0x284` [1] strength
+  (0 = no tag, about 0x18 with a tag), `0x384` [4] counter (+1 per new tag detection). The CAN page names them.
 * **CANopen start:** the reader boots PRE-OPERATIONAL (heartbeat `0x704` = `7F`, no data). The controller sends an NMT
   start (`0x000: 01 04`) after connecting and again whenever that heartbeat is not `05` (OPERATIONAL).
-* A tag counts only while its strength is above 0; with no tag the reader keeps sending the last ID with strength 0,
-  which is ignored. While a tag stays under the reader it is queued at most every `TZBOT_EMIT_S` (50 ms).
+* A tag counts only while its strength (`0x284`) is above 0; with no tag the reader keeps sending the last ID, which is
+  ignored. While a tag stays under the reader it is queued at most every `TZBOT_EMIT_S` (50 ms).
 * RFID page: reads = TZBOT frames with the tag (10 ms each), signal = strength /28. Stand-alone check (controller
-  stopped): `python3 debugging/tzbot_rfid.py`.
+  stopped, or from a laptop with a CANable): `python3 debugging/tzbot_can_test.py`.
 * Back to the Chafon: `rfid.TYPE` `"chafon"`.
 
 ### RFID

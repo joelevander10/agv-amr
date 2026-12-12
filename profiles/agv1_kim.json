@@ -183,10 +183,9 @@
   },
 
   "rfid": {
-    "_comment_type": "TYPE tzbot = TZBOT TZS-RFID-T0030-B on the CAN bus with the MGS1600 (set in the TZBOT RFID Tool: interface CAN, CAN 500k, node TZBOT_NODE, Broadcast, cycle 10 ms; ISO15693 tags, AGV tag = low 16 bits of the ID). TZBOT_CAN_ID auto = found from the node and logged (\"TZBOT RFID found on CAN ID 0x...\"), then put the number here. TYPE chafon = the old Chafon CF821 UHF reader over TCP (networking.RFID_IP / RFID_PORT and the settings below).",
+    "_comment_type": "TYPE tzbot = TZBOT TZS-RFID-T0030-B on the CAN bus with the MGS1600 (set in the TZBOT RFID Tool: interface CAN, CAN 500k, node TZBOT_NODE, Broadcast, cycle 10 ms; ISO15693 tags, AGV tag = low 16 bits of the ID). The reader is a CANopen node: the AGV sends it NMT start; it then sends the tag ID on 0x180+node, the strength on 0x280+node and a detection counter on 0x380+node. TYPE chafon = the old Chafon CF821 UHF reader over TCP (networking.RFID_IP / RFID_PORT and the settings below).",
     "TYPE": "tzbot",
     "TZBOT_NODE": 4,
-    "TZBOT_CAN_ID": "auto",
     "TZBOT_EMIT_S": 0.05,
     "RFID_INIT_CMD_HEX": "CFFF0070002415",
     "_comment_inventory": "INVENTORY continuous = the AGV starts a continuous inventory itself after connecting (cmd 0001, no end) and starts it again when the reader ends it or nothing came for INVENTORY_REARM_S, so the reader reads all the time whatever work mode is saved in it. reader = only listen (reader must be in Active mode).",
