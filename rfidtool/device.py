@@ -46,6 +46,8 @@ class Reader:
         self._stop = threading.Event()
         self._acks = 0
         self._verify = None     # (id, deadline): written ID not yet seen on a tag
+        self._tag_times = deque(maxlen=2000)   # arrival times of tag frames (frames/s)
+        self._rate_check_t = 0
         self._params_seq = 0
 
     # ---------------------------------------------------------------- utils
@@ -97,6 +99,7 @@ class Reader:
         self._thread = threading.Thread(target=self._rx_loop, daemon=True)
         self._thread.start()
         self.note("Connected to %s at %d baud" % (port, int(baud)))
+        self._rate_check_t = time.time() + 4.0
 
     def disconnect(self, quiet: bool = False) -> None:
         self._stop.set()
@@ -118,7 +121,7 @@ class Reader:
             if s is None:
                 return
             try:
-                data = s.read(256)
+                data = s.read(s.in_waiting or 1)       # whatever has arrived, no waiting for 256 bytes
             except Exception as e:
                 self.note("Serial error: %s" % e, "error")
                 self.ser = None
@@ -126,6 +129,8 @@ class Reader:
             if not data:
                 continue
             for kind, fr in self._parser.feed(data):
+                if kind == "tag":
+                    self._tag_times.append(time.time())
                 self.frames += 1
                 if kind == "tag":
                     self.tag = P.parse_tag(fr)
@@ -247,5 +252,19 @@ class Reader:
             tag = dict(self.tag)
             tag["age"] = round(time.time() - self.tag_time, 2)
             tag["live"] = tag["age"] < 1.0
+            now = time.time()
+            recent = [x for x in list(self._tag_times) if x >= now - 2.0]
+            tag["rate"] = round(len(recent) / 2.0, 1)          # tag frames per second (last 2 s)
+            if self._rate_check_t and now > self._rate_check_t:
+                self._rate_check_t = 0
+                p = self.params or {}
+                if tag["rate"] < 20:
+                    self.note("The reader sends only %.0f frames/s on this port, so the page lags behind the DET "
+                              "light. Broadcast every 4/10 ms gives 250/100 frames/s - check work mode and cycle "
+                              "(now: %s, %s ms) and interface (now: %s): with interface CAN the reader may send "
+                              "only slowly on RS232/RS485." % (
+                                  tag["rate"], P.WORK_MODES[p["work_mode"]] if "work_mode" in p else "?",
+                                  P.CYCLES_MS[p["cycle"]] if "cycle" in p else "?",
+                                  P.INTERFACES[p["interface"]] if "interface" in p else "?"), "warn")
         return {"connected": self.connected, "port": self.port, "baud": self.baud, "params": self.params,
                 "tag": tag, "frames": self.frames, "busy": self.busy, "log": list(self.log)[-60:]}

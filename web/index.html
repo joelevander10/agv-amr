@@ -196,7 +196,7 @@ function render(s) {
   const t = s.tag, live = t && t.live, det = live && t.detected;
   $("#lamp").classList.toggle("on", !!det);
   $("#detText").textContent = !c ? "—" : !t ? "No data from the reader yet" : !live ? "No data (check wiring / baud)" : det ? "Tag detected" : "No tag";
-  $("#age").textContent = t && c ? `${s.frames} frames` : "";
+  $("#age").textContent = t && c ? `${s.frames} frames · ${t.rate} frames/s` + (t.rate > 0 && t.rate < 20 ? " (slow - see the log)" : "") : "";
   if (det) {
     $("#actId").textContent = t.id;
     $("#agvId").textContent = (t.id & 0xFFFF).toString(16).toUpperCase().padStart(4, "0");
@@ -222,7 +222,7 @@ async function refreshPorts() {
 }
 async function poll() {
   try { render(await api("state")); } catch (e) { $("#status").textContent = "App stopped"; $("#status").classList.remove("on"); }
-  setTimeout(poll, 250);
+  setTimeout(poll, 100);
 }
 
 $("#btnRefresh").onclick = () => refreshPorts().then(() => toast("Ports refreshed"));
