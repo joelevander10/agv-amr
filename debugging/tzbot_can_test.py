@@ -103,6 +103,8 @@ def main():
     ap.add_argument("--can-id", type=lambda x: int(x, 0), help="reader CAN ID if known, e.g. 0x004 or 0x184")
     ap.add_argument("--raw", action="store_true", help="print every TZBOT frame")
     ap.add_argument("--all", action="store_true", help="print every CAN frame on the bus")
+    ap.add_argument("--changes", action="store_true",
+                    help="print a CAN frame only when its data differs from the last frame with the same ID")
     ap.add_argument("--no-start", action="store_true", help="do not send the NMT start (only listen)")
     ap.add_argument("--interface", default="slcan", help=argparse.SUPPRESS)   # "virtual" for testing
     a = ap.parse_args()
@@ -135,6 +137,7 @@ def main():
 
     nmt_start("at start")
     found = None
+    last_data = {}
     n_tz = n_all = 0
     t_info = time.time()
     cur = None                                  # [tag, frames, first_t, last_t, best_strength, id]
@@ -203,6 +206,11 @@ def main():
                     continue
             if a.all:
                 print(f"   0x{m.arbitration_id:03X}  [{len(data)}]  {data.hex(' ').upper()}")
+            elif a.changes and m.arbitration_id != hb_id and last_data.get(m.arbitration_id) != data:
+                old = last_data.get(m.arbitration_id)
+                last_data[m.arbitration_id] = data
+                print(f"   {time.strftime('%H:%M:%S')}  0x{m.arbitration_id:03X}  [{len(data)}]  "
+                      f"{data.hex(' ').upper():24s}" + ("" if old is None else f"  (was {old.hex(' ').upper()})"))
             if m.arbitration_id not in ids or not is_tzbot(data):
                 continue
             if found is None and data[0] != 1:
