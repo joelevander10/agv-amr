@@ -195,7 +195,9 @@ function render(s) {
   if (s.params && !loadedOnce) { fillParams(s.params); loadedOnce = true; }
   const t = s.tag, live = t && t.live, det = live && t.detected;
   $("#lamp").classList.toggle("on", !!det);
-  $("#detText").textContent = !c ? "—" : !t ? "No data from the reader yet" : !live ? "No data (check wiring / baud)" : det ? "Tag detected" : "No tag";
+  $("#detText").textContent = !c ? "—" : !t ? "No data from the reader yet"
+    : !live ? (t.age < 10 ? `Reader sends slowly - last frame ${t.age.toFixed(1)} s ago (see the log)` : "No data (check wiring / baud)")
+    : det ? "Tag detected" : "No tag";
   $("#age").textContent = t && c ? `${s.frames} frames · ${t.rate} frames/s` + (t.rate > 0 && t.rate < 20 ? " (slow - see the log)" : "") : "";
   if (det) {
     $("#actId").textContent = t.id;
