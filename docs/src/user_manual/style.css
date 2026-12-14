@@ -97,3 +97,6 @@ table.coverkv td:first-child { font-weight: 700; width: 104pt; }
 .small { font-size: 8.8pt; color: var(--muted); }
 .keep { break-inside: avoid; }
 .pb { break-before: page; }
+
+figure.wiring { margin: 8pt 0 10pt; break-inside: avoid; }
+figure.wiring svg { display: block; width: 100%; height: auto; }

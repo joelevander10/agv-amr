@@ -8,6 +8,7 @@ Build docs/AGV_KIM2A_User_Manual.pdf from manual.html + style.css (+ fig/, fonts
 Edit manual.html (plain HTML: h1 = chapter, h2/h3 = sections, table, ol.steps,
 div.callout warn|note|tip|info, pre.code, figure). EDITION below goes into the
 running header and the cover.
+Wiring diagrams: python3 docs/src/user_manual/wiring.py regenerates fig/wiring_*.svg.
 """
 import os
 import re
@@ -16,7 +17,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "..", "AGV_KIM2A_User_Manual.pdf")
 TITLE = "AGV KIM2A — User Manual"
-EDITION = "Edition 1.2 · 12 Dec 2026"
+EDITION = "Edition 1.3 · 14 Dec 2026"
 
 HEAD = f"""<div style="width:100%;font-family:'Fira Sans',sans-serif;font-size:7.5pt;color:#5b6476;
 padding:0 45.4pt 0 45.75pt;display:flex;justify-content:space-between;margin-top:6pt">
@@ -38,6 +39,9 @@ def main():
             continue
         toc.append(f'<div class="{"c" if lvl == "1" else "s"}">{text}</div>')
     html = html.replace("<!--TOC-->", "\n".join(toc))
+    # inline SVG figures (they then use the manual's fonts): <!--INCLUDE fig/x.svg-->
+    html = re.sub(r"<!--INCLUDE ([^>]+?)-->",
+                  lambda m: open(os.path.join(HERE, m.group(1).strip()), encoding="utf-8").read(), html)
     tmp = os.path.join(HERE, "_build.html")
     open(tmp, "w", encoding="utf-8").write(html)
     with sync_playwright() as p:

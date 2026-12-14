@@ -70,6 +70,8 @@ One code base runs both AGVs. Each AGV has its own **profile** (`profiles/<AGV_I
 
 ### I/O map (AGV1)
 
+Wiring diagrams (I/O and communication / CAN bus): User Manual 4.3 and 4.4, sources `docs/src/user_manual/fig/wiring_io.svg` and `wiring_comm.svg` (`python3 docs/src/user_manual/wiring.py`).
+
 | DI | Signal | | DO | Signal |
 |---|---|---|---|---|
 | 0 | START button (rising edge) | | 0 / 1 / 2 | Left motor FWD / REV / BRAKE |
@@ -78,9 +80,9 @@ One code base runs both AGVs. Each AGV has its own **profile** (`profiles/<AGV_I
 | 3 | EMERGENCY (ON = emergency) | | 14 | LIGHT (on while RUNNING) |
 | 8 | Station prox (rising edge = stop) | | 15 | HORN (on while RUNNING) |
 | 12 | Lidar Out1 READY (ON = OK) | | | |
-| 13 | Lidar Out4 OUTER (ON = object) | | **AO** | |
-| 14 | Lidar Out3 MIDDLE (ON = object) | | 0 | Left wheel speed 0–5 V |
-| 15 | Lidar Out2 INNER (ON = object) | | 1 | Right wheel speed 0–5 V |
+| 13 | Lidar Out4 OUTER (NC: OFF = object) | | **AO** | |
+| 14 | Lidar Out3 MIDDLE (NC: OFF = object) | | 0 | Left wheel speed 0–5 V |
+| 15 | Lidar Out2 INNER (NC: OFF = object) | | 1 | Right wheel speed 0–5 V |
 
 AGV2 (Kayaba hardware) differs: inputs inverted (`DI_FLIPPED`), no START button (start with G or the web page), right motor
 on DO4/5/6, horn on DO8, no light, no station prox yet, steering sign `ERROR_SIGN_FORWARD: 1`, network 192.168.2.20 / RFID
