@@ -17,7 +17,7 @@
 <table class="coverkv">
   <tr><td>Units</td><td>AGV1 KIM2A (profile <code>agv1_kim</code>) and AGV2 on Kayaba hardware (profile <code>agv2_kim</code>)</td></tr>
   <tr><td>Controller software</td><td>repo agv-amr, branch agv-kim2a (14 Dec 2026)</td></tr>
-  <tr><td>Edition</td><td>1.3 — 14 December 2026</td></tr>
+  <tr><td>Edition</td><td>1.4 — 14 December 2026</td></tr>
   <tr><td>Prepared by</td><td>Jo'el Evander</td></tr>
 </table>
 
@@ -442,22 +442,65 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
 <figure><img src="fig/p24_15.png" style="width:505.6pt"><figcaption>Figure 18. What sets each speed.</figcaption></figure>
 <p>After boot, RESET, EMERGENCY, a mode change or a station / approach timeout AUTO drives at <code>speeds.DEFAULT_SPEED</code> (SLOW) until a tag or marker sets another speed.</p>
 <h2>8.2 RFID tags</h2>
-<table class="keep"><colgroup><col style="width:17.6%"><col style="width:82.4%"></colgroup>
-  <tr><th><b>Tag</b></th><th><b>Action</b></th></tr>
-  <tr><td>0014, 001C</td><td>SLOW (no curve feedforward)</td></tr>
-  <tr><td>0015</td><td>MEDIUM</td></tr>
-  <tr><td>0016</td><td>HIGH</td></tr>
-  <tr><td>00AA … 00B5</td><td>Fork to line 1 … 12: SLOW + right track + DO8 ON (lidar field set In1) — only when that line is selected</td></tr>
-  <tr><td>00C1 … 00CB, 00CE</td><td>Line tag of line 1 … 12: selected line → MEDIUM + left track; any other line or none → HIGH (track unchanged)</td></tr>
-  <tr><td>00BA</td><td>SLOW + right track (always)</td></tr>
-  <tr><td>00BB</td><td>Left track again after a merge</td></tr>
-  <tr><td>00BC</td><td>Branch exit: DO8 OFF (lidar back to the default field set) — placeholder number</td></tr>
-  <tr><td>00D1 / 00D2</td><td>Straight zone start / end: drive straight without the sensor (floor disturbance), max 3 m</td></tr>
-  <tr><td>000C</td><td>Checkpoint: brake, hold 4 s, continue</td></tr>
-  <tr><td>00CC / 0078 / 00CD</td><td>Trolley station 0 / 1 / 2 (8.5)</td></tr>
-  <tr><td>0000</td><td>Homepost: brake, AUTO ends (ignored in the first 5 s after START)</td></tr>
+<p>A tag is a number written into the tag (block 0 = <code>00 00 00 xx</code>, the AGV uses the last two bytes, e.g. <code>00AC</code>). The tags below are those of AGV1 (<code>profiles/agv1_kim.json</code>, block <code>sequences</code>). <b>Every tag acts only while AUTO is RUNNING.</b> After a tag has acted, the same tag is ignored for its cooldown, so the several reads of one pass and a doubled tag act once.</p>
+<h3>Speed zones (main line)</h3>
+<table class="keep"><colgroup><col style="width:14%"><col style="width:16%"><col style="width:12%"><col style="width:58%"></colgroup>
+  <tr><th><b>Tag</b></th><th><b>Speed</b></th><th><b>Cooldown</b></th><th><b>Use</b></th></tr>
+  <tr><td><b>0014</b></td><td>SLOW</td><td>—</td><td>Before curves and stations (no curve feed-forward)</td></tr>
+  <tr><td><b>001C</b></td><td>SLOW</td><td>—</td><td>Second SLOW tag where a different number is needed</td></tr>
+  <tr><td><b>0015</b></td><td>MEDIUM</td><td>—</td><td>Medium-speed sections</td></tr>
+  <tr><td><b>0016</b></td><td>HIGH</td><td>—</td><td>Long straights</td></tr>
 </table>
-<p>Each tag pass is logged as "RFID 0015 passed: N reads in T s" and shown on the RFID page (7.7). "Only 1 read" (a weak pass) warns that the tag was nearly missed.</p>
+<h3>Branch lines (CABANG)</h3>
+<p>Each line has two tags. The <b>fork tag</b> sits on the main line just before the fork; it acts only when its line is the one selected on the HOME page (CABANG AKTIF): SLOW, follow the <b>right</b> track into the branch, and lidar field-set output DO8 ON. The <b>line tag</b> sits a little after the fork: for the selected line it sets MEDIUM and back to the <b>left</b> track (inside the branch); for every other line (or none selected) it only sets HIGH, so an AGV that stays on the main line speeds up again.</p>
+<table><colgroup><col style="width:7%"><col style="width:33%"><col style="width:20%"><col style="width:20%"><col style="width:20%"></colgroup>
+  <tr><th><b>Line</b></th><th><b>Name (HOME page)</b></th><th><b>Fork tag</b></th><th><b>Line tag</b></th><th><b>Placed at (fill in)</b></th></tr>
+  <tr><td>1</td><td>SCB</td><td><b>00AA</b></td><td><b>00C1</b></td><td></td></tr>
+  <tr><td>2</td><td>Companion Flange</td><td><b>00AB</b></td><td><b>00C2</b></td><td></td></tr>
+  <tr><td>3</td><td>Hsg End</td><td><b>00AC</b></td><td><b>00C3</b></td><td></td></tr>
+  <tr><td>4</td><td>Shaft Yoke/Spline</td><td><b>00AD</b></td><td><b>00C4</b></td><td></td></tr>
+  <tr><td>5</td><td>Tube Yoke C</td><td><b>00AE</b></td><td><b>00C5</b></td><td></td></tr>
+  <tr><td>6</td><td>Flange Yoke A</td><td><b>00AF</b></td><td><b>00C6</b></td><td></td></tr>
+  <tr><td>7</td><td>Tube Yoke A</td><td><b>00B0</b></td><td><b>00C7</b></td><td></td></tr>
+  <tr><td>8</td><td>Sleeve Yoke B</td><td><b>00B1</b></td><td><b>00C8</b></td><td></td></tr>
+  <tr><td>9</td><td>Sleeve Yoke A</td><td><b>00B2</b></td><td><b>00C9</b></td><td></td></tr>
+  <tr><td>10</td><td>Tube Yoke</td><td><b>00B3</b></td><td><b>00CA</b></td><td></td></tr>
+  <tr><td>11</td><td>Flange Yoke B</td><td><b>00B4</b></td><td><b>00CB</b></td><td></td></tr>
+  <tr><td>12</td><td>Flange Yoke C</td><td><b>00B5</b></td><td><b>00CE</b></td><td></td></tr>
+</table>
+<p>Example, line 3 (Hsg End) selected: at <b>00AC</b> the AGV slows to SLOW, takes the right track into the branch and switches the lidar to the branch fields; at <b>00C3</b> it goes MEDIUM on the left track. At 00AA, 00AB, … the other fork tags do nothing, and their line tags 00C1, 00C2 only set HIGH. Cooldown of fork and line tags: 5 s.</p>
+<h3>Track, lidar and zone tags</h3>
+<table class="keep"><colgroup><col style="width:14%"><col style="width:86%"></colgroup>
+  <tr><th><b>Tag</b></th><th><b>Action</b></th></tr>
+  <tr><td><b>00BA</b></td><td>SLOW + right track, on every pass (not tied to a line)</td></tr>
+  <tr><td><b>00BB</b></td><td>Left track again after a merge back onto the main line</td></tr>
+  <tr><td><b>00BC</b></td><td>Branch exit: DO8 OFF, lidar back to the main-line field set. Put it where the branch rejoins the main line.</td></tr>
+  <tr><td><b>00D1</b></td><td>Straight zone start: drive straight without the guide sensor over a floor disturbance (max 3 m)</td></tr>
+  <tr><td><b>00D2</b></td><td>Straight zone end: back to tape following</td></tr>
+</table>
+<p>Cooldown 5 s. RESET and the end of a run also put DO8 back OFF.</p>
+<h3>Stations and stops</h3>
+<table class="keep"><colgroup><col style="width:14%"><col style="width:22%"><col style="width:46%"><col style="width:18%"></colgroup>
+  <tr><th><b>Tag</b></th><th><b>Name</b></th><th><b>What the AGV does</b></th><th><b>PLC</b></th></tr>
+  <tr><td><b>00CC</b></td><td>Trolley load 0</td><td>APPROACH speed, stops on the station prox (DI8) within 45 s, conveyor sequence, drives on at SLOW</td><td>SEQ 0</td></tr>
+  <tr><td><b>0078</b></td><td>Trolley load 1</td><td>APPROACH speed, stops on the prox within 30 s, conveyor sequence, drives on at SLOW</td><td>SEQ 1</td></tr>
+  <tr><td><b>00CD</b></td><td>Trolley load 2</td><td>SLOW, stops on the prox within 15 s, conveyor sequence, drives on at SLOW</td><td>SEQ 2</td></tr>
+  <tr><td><b>000C</b></td><td>Checkpoint</td><td>Brakes, waits 4 s, drives on</td><td>—</td></tr>
+  <tr><td><b>0000</b></td><td>Homepost</td><td>Brakes, AUTO ends (ARMED). Ignored in the first 5 s after START so a start on the homepost tag works.</td><td>—</td></tr>
+</table>
+<p>Details of the station sequence: 8.5. Station and homepost cooldown: 10 s.</p>
+<div class="callout warn">
+<h4>Placeholder numbers</h4>
+<p>The fork tags 00AA–00B5, the line tags 00C1–00CB and 00CE, 00BB, 00BC and 00D1 / 00D2 are numbers chosen in the profile, not yet on the floor. Either write exactly these numbers into the tags, or scan the tags you lay and change the numbers in both profiles (<code>agv1_kim.json</code>, <code>agv2_kim.json</code>). A tag the profile does not know is logged but does nothing.</p>
+</div>
+<h3>Making the tags</h3>
+<table class="keep"><colgroup><col style="width:30%"><col style="width:70%"></colgroup>
+  <tr><th><b>Way</b></th><th><b>Result</b></th></tr>
+  <tr><td>TZBOT: WRITE TAG on the RFID page (7.7) or the TZBOT RFID Tool</td><td><b>Use this for every new number.</b> The reader writes the tag in its own format.</td></tr>
+  <tr><td>Flipper Zero: read a tag written by the TZBOT, save, write the file to a blank tag</td><td>Works for <b>copies</b> of a tag (e.g. a second 0014 or a doubled fork tag).</td></tr>
+  <tr><td>Phone NFC app (NFC Tools …) or editing only block 0</td><td><b>Do not use.</b> Tags written this way were not read by the TZBOT (DET stays off): the reader also stores data in block 2 when it writes a tag.</td></tr>
+</table>
+<p>Tags: ISO 15693, NXP ICODE SLIX (on-metal type on steel). Check every new tag on the RFID page: TAG UNDER READER must show its number. Each tag pass is logged as "RFID 0015 passed: N reads in T s" and shown on the RFID page; "Only 1 read" (a weak pass) warns that the tag was nearly missed.</p>
 
 <h2>8.3 Markers</h2>
 <table class="keep"><colgroup><col style="width:57.3%"><col style="width:19.3%"><col style="width:23.4%"></colgroup>
@@ -477,7 +520,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
   <tr><th><b>Station</b></th><th><b>Tag</b></th><th><b>Approach</b></th><th><b>PLC sequence</b></th></tr>
   <tr><td>Trolley load 0</td><td>00CC</td><td>APPROACH, prox within 45 s, wait 1 s</td><td>SEQ 0 (M2010 / M2040)</td></tr>
   <tr><td>Trolley load 1</td><td>0078</td><td>APPROACH, prox within 30 s, wait 1 s</td><td>SEQ 1 (M2011 / M2041), 60 s</td></tr>
-  <tr><td>Trolley load 2</td><td>00CD</td><td>SLOW, prox within 30 s</td><td>SEQ 2 (M2012 / M2042), 30 s</td></tr>
+  <tr><td>Trolley load 2</td><td>00CD</td><td>SLOW, prox within 15 s</td><td>SEQ 2 (M2012 / M2042), 30 s</td></tr>
 </table>
 <h2>8.6 Lidar safety</h2>
 <figure><img src="fig/p26_18.png" style="width:485.0pt"><figcaption>Figure 21. Lidar fields and wiring.</figcaption></figure>
