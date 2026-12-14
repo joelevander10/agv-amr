@@ -496,9 +496,9 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
 <h3>Making the tags</h3>
 <table class="keep"><colgroup><col style="width:30%"><col style="width:70%"></colgroup>
   <tr><th><b>Way</b></th><th><b>Result</b></th></tr>
-  <tr><td>TZBOT: WRITE TAG on the RFID page (7.7) or the TZBOT RFID Tool</td><td><b>Use this for every new number.</b> The reader writes the tag in its own format.</td></tr>
-  <tr><td>Flipper Zero: read a tag written by the TZBOT, save, write the file to a blank tag</td><td>Works for <b>copies</b> of a tag (e.g. a second 0014 or a doubled fork tag).</td></tr>
-  <tr><td>Phone NFC app (NFC Tools …) or editing only block 0</td><td><b>Do not use.</b> Tags written this way were not read by the TZBOT (DET stays off): the reader also stores data in block 2 when it writes a tag.</td></tr>
+  <tr><td>TZBOT: WRITE TAG on the RFID page (7.7) or the TZBOT RFID Tool</td><td>Works for any number.</td></tr>
+  <tr><td>Flipper Zero: read any tag, save, edit the first 4 bytes of <code>Data Content</code> in the file (qFlipper) to <code>00 00 00 xx</code>, write the file to the tag</td><td>Works for any number. Change only those 4 bytes; leave UID, lock and password lines as they are.</td></tr>
+  <tr><td>Phone NFC app (NFC Tools on iPhone)</td><td><b>Do not use for writing.</b> Tags written this way were not detected by the TZBOT (DET off), although the data read back correctly. Writing the tag again with the Flipper or the TZBOT makes it readable. Phones are fine for reading and checking a tag.</td></tr>
 </table>
 <p>Tags: ISO 15693, NXP ICODE SLIX (on-metal type on steel). Check every new tag on the RFID page: TAG UNDER READER must show its number. Each tag pass is logged as "RFID 0015 passed: N reads in T s" and shown on the RFID page; "Only 1 read" (a weak pass) warns that the tag was nearly missed.</p>
 
