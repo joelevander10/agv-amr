@@ -17,7 +17,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "..", "AGV_KIM2A_User_Manual.pdf")
 TITLE = "AGV KIM2A — User Manual"
-EDITION = "Edition 1.5 · 15 Dec 2026"
+EDITION = "Edition 1.6 · 15 Dec 2026"
 
 HEAD = f"""<div style="width:100%;font-family:'Fira Sans',sans-serif;font-size:7.5pt;color:#5b6476;
 padding:0 45.4pt 0 45.75pt;display:flex;justify-content:space-between;margin-top:6pt">

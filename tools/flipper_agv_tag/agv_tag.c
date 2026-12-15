@@ -85,6 +85,8 @@ typedef struct {
     // last read (filled in the NFC thread, used after AgvEventTagRead)
     uint8_t block0[4];
     bool block0_ok;
+    uint8_t block2[4];
+    bool block2_ok;
     uint8_t uid[8];
     size_t uid_len;
     SlixError write_error;
@@ -104,6 +106,37 @@ static uint16_t agv_block0_id(const uint8_t* b) {
     return (uint16_t)((b[2] << 8) | b[3]);
 }
 
+/* The TZBOT only accepts a tag when block 2 = CRC-16/MODBUS of the 4 bytes of
+ * block 0, high byte first, then 00 00 (block 0 00 00 00 AC -> block 2 59 00 00 00). */
+static uint16_t agv_crc16_modbus(const uint8_t* d, size_t n) {
+    uint16_t crc = 0xFFFF;
+    for(size_t i = 0; i < n; i++) {
+        crc ^= d[i];
+        for(int b = 0; b < 8; b++) crc = (crc & 1) ? (uint16_t)((crc >> 1) ^ 0xA001) : (uint16_t)(crc >> 1);
+    }
+    return crc;
+}
+
+static void agv_make_blocks(uint16_t id, uint8_t* b0, uint8_t* b2) {
+    b0[0] = 0x00;
+    b0[1] = 0x00;
+    b0[2] = (uint8_t)(id >> 8);
+    b0[3] = (uint8_t)id;
+    const uint16_t crc = agv_crc16_modbus(b0, 4);
+    b2[0] = (uint8_t)(crc >> 8);
+    b2[1] = (uint8_t)crc;
+    b2[2] = 0x00;
+    b2[3] = 0x00;
+}
+
+// true when block 2 holds the check value the TZBOT expects for block 0
+static bool agv_check_ok(const AgvApp* app) {
+    if(!app->block0_ok || !app->block2_ok) return false;
+    uint8_t b0[4], b2[4];
+    agv_make_blocks(agv_block0_id(app->block0), b0, b2);
+    return memcmp(app->block0, b0, 4) == 0 && memcmp(app->block2, b2, 4) == 0;
+}
+
 static const char* agv_slix_error_text(SlixError e) {
     switch(e) {
     case SlixErrorTimeout:
@@ -113,7 +146,7 @@ static const char* agv_slix_error_text(SlixError e) {
     case SlixErrorNotSupported:
         return "Not supported";
     case SlixErrorInternal:
-        return "Block 0 is locked";
+        return "Block is locked";
     case SlixErrorWrongPassword:
         return "Password protected";
     default:
@@ -155,15 +188,20 @@ static NfcCommand agv_poller_callback(NfcGenericEvent event, void* context) {
 
     app->block0_ok = iso15693_3_get_block_count(iso) > 0 && iso15693_3_get_block_size(iso) == 4;
     if(app->block0_ok) memcpy(app->block0, iso15693_3_get_block_data(iso, 0), 4);
+    app->block2_ok = app->block0_ok && iso15693_3_get_block_count(iso) > 2;
+    if(app->block2_ok) memcpy(app->block2, iso15693_3_get_block_data(iso, 2), 4);
 
     if(app->mode == AgvModeWrite) {
-        if(!app->block0_ok) {
+        if(!app->block2_ok) {
             app->write_error = SlixErrorNotSupported;
             view_dispatcher_send_custom_event(app->view_dispatcher, AgvEventWriteFail);
             return NfcCommandStop;
         }
-        const uint8_t data[4] = {0x00, 0x00, (uint8_t)(app->target_id >> 8), (uint8_t)app->target_id};
-        app->write_error = slix_poller_write_block((SlixPoller*)event.instance, data, 0, 4);
+        uint8_t b0[4], b2[4];
+        agv_make_blocks(app->target_id, b0, b2);
+        app->write_error = slix_poller_write_block((SlixPoller*)event.instance, b0, 0, 4);
+        if(app->write_error == SlixErrorNone)
+            app->write_error = slix_poller_write_block((SlixPoller*)event.instance, b2, 2, 4);
         view_dispatcher_send_custom_event(
             app->view_dispatcher,
             app->write_error == SlixErrorNone ? AgvEventWriteOk : AgvEventWriteFail);
@@ -220,11 +258,6 @@ static void agv_show_wait(AgvApp* app, bool write) {
     agv_show(app, AgvScreenWait);
 }
 
-static void agv_append_uid(AgvApp* app) {
-    furi_string_cat(app->text, "UID ");
-    for(size_t i = 0; i < app->uid_len; i++) furi_string_cat_printf(app->text, "%02X", app->uid[i]);
-}
-
 static void agv_show_read_result(AgvApp* app) {
     widget_reset(app->widget);
     if(!app->block0_ok) {
@@ -249,11 +282,21 @@ static void agv_show_read_result(AgvApp* app) {
         if(app->block0[0] || app->block0[1]) furi_string_cat(app->text, " !");
         widget_add_string_element(
             app->widget, 64, 24, AlignCenter, AlignTop, FontSecondary, furi_string_get_cstr(app->text));
-        furi_string_reset(app->text);
-        agv_append_uid(app);
+        if(app->block2_ok) {
+            furi_string_printf(
+                app->text,
+                "Block 2: %02X %02X  %s",
+                app->block2[0],
+                app->block2[1],
+                agv_check_ok(app) ? "OK" : "BAD!");
+        } else {
+            furi_string_set(app->text, "Block 2: none  BAD!");
+        }
         widget_add_string_element(
             app->widget, 64, 35, AlignCenter, AlignTop, FontSecondary, furi_string_get_cstr(app->text));
-        widget_add_button_element(app->widget, GuiButtonTypeRight, "Copy", agv_button_callback, app);
+        // Copy writes block 0 and a correct block 2, so it also repairs a BAD tag
+        widget_add_button_element(
+            app->widget, GuiButtonTypeRight, agv_check_ok(app) ? "Copy" : "Fix", agv_button_callback, app);
     }
     widget_add_button_element(app->widget, GuiButtonTypeLeft, "Again", agv_button_callback, app);
     agv_show(app, AgvScreenReadResult);
@@ -268,8 +311,17 @@ static void agv_show_write_ok(AgvApp* app) {
         app->widget, 64, 13, AlignCenter, AlignTop, FontSecondary, agv_route_name(app->target_id));
     widget_add_string_element(
         app->widget, 64, 25, AlignCenter, AlignTop, FontSecondary, "Read back: OK");
-    furi_string_reset(app->text);
-    agv_append_uid(app);
+    furi_string_printf(
+        app->text,
+        "B0 %02X%02X%02X%02X  B2 %02X%02X%02X%02X",
+        app->block0[0],
+        app->block0[1],
+        app->block0[2],
+        app->block0[3],
+        app->block2[0],
+        app->block2[1],
+        app->block2[2],
+        app->block2[3]);
     widget_add_string_element(
         app->widget, 64, 36, AlignCenter, AlignTop, FontSecondary, furi_string_get_cstr(app->text));
     widget_add_button_element(app->widget, GuiButtonTypeLeft, "Done", agv_button_callback, app);
@@ -300,9 +352,10 @@ static void agv_show_about(AgvApp* app) {
         AlignTop,
         "\e#AGV Tag\e#\n"
         "AGV KIM2A TZBOT tags\n"
-        "ICODE SLIX, block 0 =\n"
-        "00 00 hi lo (00AC)\n"
-        "Writes block 0 only.",
+        "ICODE SLIX: block 0 =\n"
+        "00 00 hi lo (00AC),\n"
+        "block 2 = CRC-16/MODBUS\n"
+        "of block 0 (59 00 00 00)",
         false);
     agv_show(app, AgvScreenAbout);
 }
@@ -364,21 +417,25 @@ static bool agv_custom_event_callback(void* context, uint32_t event) {
     case AgvEventTagRead:
         if(app->mode == AgvModeVerify) {
             agv_poller_stop(app);
-            if(app->block0_ok && app->block0[0] == 0 && app->block0[1] == 0 &&
-               agv_block0_id(app->block0) == app->target_id) {
+            if(agv_check_ok(app) && agv_block0_id(app->block0) == app->target_id) {
                 notification_message(app->notifications, &sequence_success);
                 agv_show_write_ok(app);
             } else {
                 notification_message(app->notifications, &sequence_error);
+                uint8_t b0[4], b2[4];
+                agv_make_blocks(app->target_id, b0, b2);
                 furi_string_printf(
                     app->text,
-                    "Read back %02X %02X %02X %02X\ninstead of 00 00 %02X %02X",
+                    "Read back B0 %02X%02X%02X%02X\nB2 %02X%02X%02X%02X, wanted\nB0 %02X%02X%02X%02X B2 %02X%02X%02X%02X",
                     app->block0[0],
                     app->block0[1],
                     app->block0[2],
                     app->block0[3],
-                    app->target_id >> 8,
-                    app->target_id & 0xFF);
+                    app->block2[0],
+                    app->block2[1],
+                    app->block2[2],
+                    app->block2[3],
+                    b0[0], b0[1], b0[2], b0[3], b2[0], b2[1], b2[2], b2[3]);
                 agv_show_write_fail(app, furi_string_get_cstr(app->text));
             }
         } else {

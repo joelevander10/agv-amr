@@ -2,7 +2,12 @@
 
 Read and write the TZBOT route tags (NXP ICODE SLIX, ISO 15693) directly on the Flipper, no laptop.
 The TZBOT reads the tag ID from **block 0**; the AGV uses its last two bytes:
-block 0 = `00 00 00 AC` → AGV tag `00AC`. The app changes **only block 0**.
+block 0 = `00 00 00 AC` → AGV tag `00AC`. The TZBOT accepts the tag only when **block 2** holds the
+check value of block 0: CRC-16/MODBUS over the 4 bytes of block 0, high byte first, then `00 00`
+(`00AC` → block 2 `59 00 00 00`, `00AB` → `9B 41 00 00`). A tag with a wrong block 2 is not read at all
+(DET off). The app writes **block 0 and block 2** (version 1.1; version 1.0 wrote only block 0, so only
+numbers whose old block 2 happened to match could be read). `python3 tools/tzbot_tag_blocks.py` lists both
+blocks for every route tag.
 
 Built for **Unleashed firmware unlshd-097** (app API 88.30). On another firmware version the Flipper may
 say "API mismatch": update the Flipper to that Unleashed release, or rebuild (below).
@@ -17,15 +22,19 @@ say "API mismatch": update the Flipper to that Unleashed release, or rebuild (be
 
 | Menu | What it does |
 |---|---|
-| **Read tag** | Hold the tag flat on the back of the Flipper. Shows `AGV tag 00AC`, its route name, block 0 and the UID. **Copy** = write the same number to another tag, **Again** = read the next tag. |
+| **Read tag** | Hold the tag flat on the back of the Flipper. Shows `AGV tag 00AC`, its route name, block 0 and block 2 with **OK** (the TZBOT will read it) or **BAD!** (wrong check value, the TZBOT will not). **Copy** = write the same number to another tag; on a BAD tag the button is **Fix** = rewrite this tag correctly. **Again** = read the next tag. |
 | **Write route tag** | List of all AGV1 route tags (speed zones, forks 1–12, lines 1–12, track, branch exit, straight zone, stations, checkpoint, homepost). Pick one, hold the tag to the Flipper. |
 | **Write number (hex)** | Type any number, e.g. `00 15`, then hold the tag. |
 
-After a write the app reads the tag again and shows **Written 00AC — Read back: OK**.
+After a write the app reads the tag again and shows **Written 00AC — Read back: OK** with both blocks
+(`B0 000000AC  B2 59000000`).
 **Next tag** writes the same number to another tag (for doubled tags). Then check the tag on the AGV's
 RFID page (TAG UNDER READER).
 
-Errors: "No answer" = tag moved during the write, try again; "Block 0 is locked" = that tag cannot be rewritten.
+Errors: "No answer" = tag moved during the write, try again; "Block is locked" = that tag cannot be rewritten.
+
+**Update from 1.0:** copy the new `agv_tag.fap` over the old one in `apps/NFC`. Tags written with 1.0 that
+the AGV does not read: **Read tag** → **Fix**.
 
 ## Change the route list
 

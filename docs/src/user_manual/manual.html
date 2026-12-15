@@ -17,7 +17,7 @@
 <table class="coverkv">
   <tr><td>Units</td><td>AGV1 KIM2A (profile <code>agv1_kim</code>) and AGV2 on Kayaba hardware (profile <code>agv2_kim</code>)</td></tr>
   <tr><td>Controller software</td><td>repo agv-amr, branch agv-kim2a (14 Dec 2026)</td></tr>
-  <tr><td>Edition</td><td>1.5 — 15 December 2026</td></tr>
+  <tr><td>Edition</td><td>1.6 — 15 December 2026</td></tr>
   <tr><td>Prepared by</td><td>Jo'el Evander</td></tr>
 </table>
 
@@ -451,7 +451,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
 <figure><img src="fig/p24_15.png" style="width:505.6pt"><figcaption>Figure 18. What sets each speed.</figcaption></figure>
 <p>After boot, RESET, EMERGENCY, a mode change or a station / approach timeout AUTO drives at <code>speeds.DEFAULT_SPEED</code> (SLOW) until a tag or marker sets another speed.</p>
 <h2>8.2 RFID tags</h2>
-<p>A tag is a number written into the tag (block 0 = <code>00 00 00 xx</code>, the AGV uses the last two bytes, e.g. <code>00AC</code>). The tags below are those of AGV1 (<code>profiles/agv1_kim.json</code>, block <code>sequences</code>). <b>Every tag acts only while AUTO is RUNNING.</b> After a tag has acted, the same tag is ignored for its cooldown, so the several reads of one pass and a doubled tag act once.</p>
+<p>A tag is a number written into the tag (block 0 = <code>00 00 00 xx</code>, the AGV uses the last two bytes, e.g. <code>00AC</code>; block 2 must hold its check value, see "Tag memory" below). The tags below are those of AGV1 (<code>profiles/agv1_kim.json</code>, block <code>sequences</code>). <b>Every tag acts only while AUTO is RUNNING.</b> After a tag has acted, the same tag is ignored for its cooldown, so the several reads of one pass and a doubled tag act once.</p>
 <h3>Speed zones (main line)</h3>
 <table class="keep"><colgroup><col style="width:14%"><col style="width:16%"><col style="width:12%"><col style="width:58%"></colgroup>
   <tr><th><b>Tag</b></th><th><b>Speed</b></th><th><b>Cooldown</b></th><th><b>Use</b></th></tr>
@@ -505,11 +505,37 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
 <h3>Making the tags</h3>
 <table class="keep"><colgroup><col style="width:30%"><col style="width:70%"></colgroup>
   <tr><th><b>Way</b></th><th><b>Result</b></th></tr>
-  <tr><td>TZBOT: WRITE TAG on the RFID page (7.7) or the TZBOT RFID Tool</td><td>Works for any number.</td></tr>
-  <tr><td>Flipper Zero: read any tag, save, edit the first 4 bytes of <code>Data Content</code> in the file (qFlipper) to <code>00 00 00 xx</code>, write the file to the tag</td><td>Works for any number. Change only those 4 bytes; leave UID, lock and password lines as they are.</td></tr>
-  <tr><td>Phone NFC app (NFC Tools on iPhone)</td><td><b>Do not use for writing.</b> Tags written this way were not detected by the TZBOT (DET off), although the data read back correctly. Writing the tag again with the Flipper or the TZBOT makes it readable. Phones are fine for reading and checking a tag.</td></tr>
+  <tr><td>TZBOT: WRITE TAG on the RFID page (7.7) or the TZBOT RFID Tool</td><td>Works for any number (writes block 0 and block 2).</td></tr>
+  <tr><td>Flipper Zero app <b>AGV Tag</b> 1.1 (<code>tools/flipper_agv_tag</code>)</td><td>Works for any number: writes block 0 and block 2, reads the tag back and shows Block 2 OK or BAD. <b>Fix</b> on a BAD tag rewrites both blocks.</td></tr>
+  <tr><td>Flipper Zero NFC file edited by hand (qFlipper)</td><td>Change the first 4 bytes of <code>Data Content</code> (block 0) <b>and</b> bytes 9&ndash;12 (block 2) as in the table below; leave UID, lock and password lines as they are.</td></tr>
+  <tr><td>Phone NFC app (NFC Tools on iPhone)</td><td><b>Do not use for writing.</b> Tags written this way were not detected by the TZBOT (DET off). Writing the tag again with the Flipper app or the TZBOT makes it readable. Phones are fine for reading and checking a tag.</td></tr>
 </table>
 <p>Tags: ISO 15693, NXP ICODE SLIX (on-metal type on steel). Check every new tag on the RFID page: TAG UNDER READER must show its number. Each tag pass is logged as "RFID 0015 passed: N reads in T s" and shown on the RFID page; "Only 1 read" (a weak pass) warns that the tag was nearly missed.</p>
+<h4>Tag memory: block 0 and block 2 of every route tag</h4>
+<p>The TZBOT reads the number from block 0 and accepts the tag only when <b>block 2 is the check value of block 0</b>: CRC-16/MODBUS over the 4 bytes of block 0, high byte first, then <code>00 00</code>. A tag with the right block 0 but a wrong block 2 is not read at all (DET stays off). Blocks 1 and 3 are <code>00 00 00 00</code>. The TZBOT and the Flipper app write both blocks; when editing a tag by hand, change both.</p>
+<table class="keep"><colgroup><col style="width:8%"><col style="width:20%"><col style="width:22%"><col style="width:8%"><col style="width:20%"><col style="width:22%"></colgroup>
+  <tr><th><b>Tag</b></th><th><b>Block 0</b></th><th><b>Block 2</b></th><th><b>Tag</b></th><th><b>Block 0</b></th><th><b>Block 2</b></th></tr>
+  <tr><td><b>0014</b></td><td><code>00 00 00 14</code></td><td><code>2B 00 00 00</code></td><td><b>00C4</b></td><td><code>00 00 00 C4</code></td><td><code>B7 01 00 00</code></td></tr>
+  <tr><td><b>001C</b></td><td><code>00 00 00 1C</code></td><td><code>ED 01 00 00</code></td><td><b>00C5</b></td><td><code>00 00 00 C5</code></td><td><code>77 C0 00 00</code></td></tr>
+  <tr><td><b>0015</b></td><td><code>00 00 00 15</code></td><td><code>EB C1 00 00</code></td><td><b>00C6</b></td><td><code>00 00 00 C6</code></td><td><code>76 80 00 00</code></td></tr>
+  <tr><td><b>0016</b></td><td><code>00 00 00 16</code></td><td><code>EA 81 00 00</code></td><td><b>00C7</b></td><td><code>00 00 00 C7</code></td><td><code>B6 41 00 00</code></td></tr>
+  <tr><td><b>00AA</b></td><td><code>00 00 00 AA</code></td><td><code>5B 80 00 00</code></td><td><b>00C8</b></td><td><code>00 00 00 C8</code></td><td><code>B2 01 00 00</code></td></tr>
+  <tr><td><b>00AB</b></td><td><code>00 00 00 AB</code></td><td><code>9B 41 00 00</code></td><td><b>00C9</b></td><td><code>00 00 00 C9</code></td><td><code>72 C0 00 00</code></td></tr>
+  <tr><td><b>00AC</b></td><td><code>00 00 00 AC</code></td><td><code>59 00 00 00</code></td><td><b>00CA</b></td><td><code>00 00 00 CA</code></td><td><code>73 80 00 00</code></td></tr>
+  <tr><td><b>00AD</b></td><td><code>00 00 00 AD</code></td><td><code>99 C1 00 00</code></td><td><b>00CB</b></td><td><code>00 00 00 CB</code></td><td><code>B3 41 00 00</code></td></tr>
+  <tr><td><b>00AE</b></td><td><code>00 00 00 AE</code></td><td><code>98 81 00 00</code></td><td><b>00CE</b></td><td><code>00 00 00 CE</code></td><td><code>B0 81 00 00</code></td></tr>
+  <tr><td><b>00AF</b></td><td><code>00 00 00 AF</code></td><td><code>58 40 00 00</code></td><td><b>00BA</b></td><td><code>00 00 00 BA</code></td><td><code>97 81 00 00</code></td></tr>
+  <tr><td><b>00B0</b></td><td><code>00 00 00 B0</code></td><td><code>90 01 00 00</code></td><td><b>00BB</b></td><td><code>00 00 00 BB</code></td><td><code>57 40 00 00</code></td></tr>
+  <tr><td><b>00B1</b></td><td><code>00 00 00 B1</code></td><td><code>50 C0 00 00</code></td><td><b>00BC</b></td><td><code>00 00 00 BC</code></td><td><code>95 01 00 00</code></td></tr>
+  <tr><td><b>00B2</b></td><td><code>00 00 00 B2</code></td><td><code>51 80 00 00</code></td><td><b>00D1</b></td><td><code>00 00 00 D1</code></td><td><code>78 C0 00 00</code></td></tr>
+  <tr><td><b>00B3</b></td><td><code>00 00 00 B3</code></td><td><code>91 41 00 00</code></td><td><b>00D2</b></td><td><code>00 00 00 D2</code></td><td><code>79 80 00 00</code></td></tr>
+  <tr><td><b>00B4</b></td><td><code>00 00 00 B4</code></td><td><code>53 00 00 00</code></td><td><b>00CC</b></td><td><code>00 00 00 CC</code></td><td><code>71 00 00 00</code></td></tr>
+  <tr><td><b>00B5</b></td><td><code>00 00 00 B5</code></td><td><code>93 C1 00 00</code></td><td><b>0078</b></td><td><code>00 00 00 78</code></td><td><code>06 00 00 00</code></td></tr>
+  <tr><td><b>00C1</b></td><td><code>00 00 00 C1</code></td><td><code>B4 C1 00 00</code></td><td><b>00CD</b></td><td><code>00 00 00 CD</code></td><td><code>B1 C1 00 00</code></td></tr>
+  <tr><td><b>00C2</b></td><td><code>00 00 00 C2</code></td><td><code>B5 81 00 00</code></td><td><b>000C</b></td><td><code>00 00 00 0C</code></td><td><code>21 00 00 00</code></td></tr>
+  <tr><td><b>00C3</b></td><td><code>00 00 00 C3</code></td><td><code>75 40 00 00</code></td><td><b>0000</b></td><td><code>00 00 00 00</code></td><td><code>24 00 00 00</code></td></tr>
+</table>
+<p>Any other number: <code>python3 tools/tzbot_tag_blocks.py 00AC</code> (no number = every route tag), or simply write it with the Flipper app's <b>Write number</b>.</p>
 
 <h2>8.3 Markers</h2>
 <table class="keep"><colgroup><col style="width:57.3%"><col style="width:19.3%"><col style="width:23.4%"></colgroup>
