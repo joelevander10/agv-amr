@@ -553,9 +553,6 @@
     <div class="sensor-lamp-item">
       <span class="lamp" id="lamp-rm"></span>RIGHT MARKER
     </div>
-    <div class="sensor-lamp-item">
-      <span class="lamp" id="lamp-fail"></span>SENSOR FAIL
-    </div>
     <div style="width:2px;height:32px;background:#a0a0a0;"></div>
     <div class="sensor-field">
       <span class="sensor-field-label">Speed:</span>
@@ -788,7 +785,6 @@ function fetchState() {
       setLamp(document.getElementById('lamp-tape'), sen && sen.tape_detected,  'on-green');
       setLamp(document.getElementById('lamp-lm'),   sen && sen.left_marker,    'on-amber');
       setLamp(document.getElementById('lamp-rm'),   sen && sen.right_marker,   'on-amber');
-      setLamp(document.getElementById('lamp-fail'), sen && sen.sensor_failure, 'on-red');
 
       // Motion telemetry
       document.getElementById('speed-mode-display').textContent  = (sen && sen.speed_mode)   || '—';
