@@ -17,7 +17,7 @@
 <table class="coverkv">
   <tr><td>Units</td><td>AGV1 KIM2A (profile <code>agv1_kim</code>) and AGV2 on Kayaba hardware (profile <code>agv2_kim</code>)</td></tr>
   <tr><td>Controller software</td><td>repo agv-amr, branch agv-kim2a (14 Dec 2026)</td></tr>
-  <tr><td>Edition</td><td>1.4 — 14 December 2026</td></tr>
+  <tr><td>Edition</td><td>1.5 — 15 December 2026</td></tr>
   <tr><td>Prepared by</td><td>Jo'el Evander</td></tr>
 </table>
 
@@ -380,7 +380,16 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
 <p>Driving stops within 0.4 s if the keypad is unplugged. PLC bits drop to 0 when the key is released, the keypad is unplugged, or the AGV leaves MANUAL; opposite keys held together (Z+X, U+I, B+N) cancel. Settings: profile block <code>keypad</code>.</p>
 
 <h1>7. Web HMI</h1>
-<p>Open <code>http://&lt;AGV address&gt;:5000</code> in any browser on the AGV network or Wi-Fi. The menu at the bottom of every page switches between HOME, MANUAL, IO, CAN, RFID, TROLLEY, PARAMS and ERRORS.</p>
+<p>Open <code>http://&lt;AGV address&gt;:5000</code> in any browser on the AGV network or Wi-Fi. The menu at the bottom of every page switches between the pages.</p>
+<h4>Operator mode and engineering mode</h4>
+<p>Every browser starts in <b>operator mode</b>: the menu shows only HOME, MANUAL and ERRORS, plus a yellow <b>ENGINEER</b> button. Tap ENGINEER and enter the 4-digit PIN (5555 by default) on the keypad to switch that browser to <b>engineering mode</b>: the menu then shows every page (HOME, MANUAL, IO, CAN, RFID, TROLLEY, PARAMS, ERRORS) and the ENGINEER button turns into a brown <b>EXIT ENG</b> button.</p>
+<table class="keep"><colgroup><col style="width:24%"><col style="width:38%"><col style="width:38%"></colgroup>
+  <tr><th><b>&nbsp;</b></th><th><b>Operator</b></th><th><b>Engineering (PIN)</b></th></tr>
+  <tr><td>Pages</td><td>HOME, MANUAL, ERRORS</td><td>All pages</td></tr>
+  <tr><td>Can do</td><td>Watch the AGV, choose the line, jog in MANUAL, web buttons, read errors and run logs, RESTART</td><td>Also IO forcing, CAN and RFID monitors, writing RFID tags, trolley bits, PARAMS, auto-tune, wheel calibration</td></tr>
+  <tr><td>Ends</td><td>&ndash;</td><td>EXIT ENG, 30 minutes without using an engineering page, or an AGV software restart</td></tr>
+</table>
+<p>The lock is checked by the AGV itself, not only hidden in the menu: an operator browser that opens an engineering page (for example a bookmark to <code>/params</code>) is sent to HOME with the PIN keypad open, and the engineering API commands are refused. Each browser has its own mode, so the line tablet can stay in operator mode while an engineer uses a laptop. Five wrong PINs lock the keypad of that device for 60 seconds. The PIN and the time-out are set in the profile (<code>"hmi": {"ENGINEER_PIN": "5555", "ENGINEER_TIMEOUT_S": 1800}</code>, section 5); the PIN must be exactly 4 digits.</p>
 <div class="callout info">
 <h4>Pop-ups on every page</h4>
 <p>When the lidar holds the AGV a red card shows why ("AGV STOPPED - OBSTACLE" or "LIDAR NOT READY"), then a green countdown once the area is clear; a yellow strip shows while an outer or middle field slows it down. The card never blocks EMERGENCY or RESET; HIDE hides it until the next stop. A red "LIDAR SAFETY OFF" strip shows while the lidar is switched off, and a purple "DEBUG: OUTPUT FORCED" strip while a DO is forced on the IO page.</p>

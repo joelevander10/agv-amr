@@ -1,3 +1,4 @@
+from conftest import engineer
 import asyncio
 import csv
 import os
@@ -98,7 +99,7 @@ def client(tmp_path, monkeypatch):
     append_passes_csv(str(tmp_path), st.rfid_monitor.take_finished())
     monkeypatch.setattr(web, "_state", st)
     web.app.testing = True
-    yield web.app.test_client()
+    yield engineer(web.app.test_client())
     loop.close()
 
 

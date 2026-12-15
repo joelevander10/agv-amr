@@ -182,6 +182,11 @@
     "STRAIGHT_ZONE_MAX_M": 3.0
   },
 
+  "hmi": {
+    "_comment": "Web HMI: operator sees HOME, MANUAL, ERRORS; ENGINEER button + this 4-digit PIN shows every page. Engineering mode ends after ENGINEER_TIMEOUT_S unused.",
+    "ENGINEER_PIN": "5555",
+    "ENGINEER_TIMEOUT_S": 1800
+  },
   "rfid": {
     "_comment_type": "TYPE tzbot = TZBOT TZS-RFID-T0030-B on the CAN bus with the MGS1600 (set in the TZBOT RFID Tool: interface CAN, CAN 500k, node TZBOT_NODE, Broadcast, cycle 10 ms; ISO15693 tags, AGV tag = low 16 bits of the ID). The reader is a CANopen node: the AGV sends it NMT start; it then sends the tag ID on 0x180+node, the strength on 0x280+node and a detection counter on 0x380+node. TYPE chafon = the old Chafon CF821 UHF reader over TCP (networking.RFID_IP / RFID_PORT and the settings below).",
     "TYPE": "tzbot",

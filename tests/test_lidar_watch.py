@@ -1,3 +1,4 @@
+from conftest import engineer
 import csv
 
 from core.lidar_watch import LidarEventLog, LidarFilter, zone_from_di
@@ -121,7 +122,7 @@ def test_di_reader_hook_and_api(monkeypatch):
         assert modes._lidar_zone(st, ignore_fields=True) is None
         monkeypatch.setattr(web, "_state", st)
         web.app.testing = True
-        c = web.app.test_client()
+        c = engineer(web.app.test_client())
         assert c.get("/io").status_code == 200
         d = c.get("/api/lidar").get_json()
         assert d["log"] and d["counts"]["blips"] == 1 and d["events"][0]["worst"] == "inner"
@@ -148,7 +149,7 @@ def test_lidar_switch_works_while_running_and_is_saved(tmp_path, monkeypatch):
         st.current_mode = "running"
         monkeypatch.setattr(web, "_state", st)
         web.app.testing = True
-        c = web.app.test_client()
+        c = engineer(web.app.test_client())
         r = c.post("/api/params/features", json={"LIDAR_ENABLED": False})
         assert r.status_code == 200 and r.get_json()["LIDAR_ENABLED"] is False
         assert config.LIDAR_ENABLED is False
@@ -208,7 +209,7 @@ def test_lidar_in_manual_switch_saved(tmp_path, monkeypatch):
         st.current_mode = "manual"
         monkeypatch.setattr(web, "_state", st)
         web.app.testing = True
-        c = web.app.test_client()
+        c = engineer(web.app.test_client())
         d = c.post("/api/params/features", json={"LIDAR_IN_MANUAL": False}).get_json()
         assert d["LIDAR_IN_MANUAL"] is False and config.LIDAR_IN_MANUAL is False
         saved = json.load(open(f))

@@ -27,6 +27,101 @@ logger = logging.getLogger(__name__)
 _here = os.path.dirname(os.path.abspath(__file__))
 app   = Flask(__name__, template_folder=os.path.join(_here, "templates"))
 
+# ── HMI roles: operator (default) and engineering (PIN) ──────────────────────
+# Operator: HOME, MANUAL and ERRORS with the APIs those pages use. Everything else
+# (IO, CAN, RFID, TROLLEY, PARAMS and their APIs) needs engineering mode, unlocked
+# with hmi.ENGINEER_PIN. The session key is new at every start, so after a restart
+# every screen is back in operator mode. Engineering mode ends after
+# hmi.ENGINEER_TIMEOUT_S without an engineering page or API in use, or with EXIT ENG.
+import secrets
+import time as _time
+from flask import session, request, redirect, jsonify as _jsonify
+
+app.secret_key = secrets.token_bytes(32)
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
+_OPERATOR_PAGES = {"/", "/manual", "/errors"}
+_OPERATOR_API = {
+    "/api/state", "/api/fork_target", "/api/wifi",               # HOME
+    "/api/manual/command", "/api/rotate", "/api/keyboard",       # MANUAL, keypad
+    "/api/web_button/mode", "/api/web_button/press",             # MANUAL web buttons
+    "/api/errors", "/api/restart",                               # ERRORS
+    "/api/hmi/login", "/api/hmi/logout", "/api/hmi/role",
+}
+_OPERATOR_API_PREFIXES = ("/api/runlogs",)                       # ERRORS run logs
+_PIN_MAX_FAILS = 5
+_PIN_LOCK_S = 60.0
+_pin_fails = {}          # client address -> [wrong tries, locked until]
+
+
+def _hmi_cfg():
+    import config
+    return str(getattr(config, "HMI_ENGINEER_PIN", "5555")), float(getattr(config, "HMI_ENGINEER_TIMEOUT_S", 1800))
+
+
+def hmi_is_engineer() -> bool:
+    return float(session.get("eng_until", 0)) > _time.time()
+
+
+def _operator_allowed(path: str) -> bool:
+    if path.startswith("/static/") or path in _OPERATOR_PAGES or path in _OPERATOR_API:
+        return True
+    return path.startswith(_OPERATOR_API_PREFIXES)
+
+
+@app.before_request
+def _hmi_access():
+    path = request.path
+    if _operator_allowed(path):
+        return None
+    if hmi_is_engineer():
+        session["eng_until"] = _time.time() + _hmi_cfg()[1]      # still in use: keep it open
+        return None
+    if path.startswith("/api/"):
+        return _jsonify(ok=False, error="engineering mode required", role="operator"), 403
+    return redirect("/?engineer=1&next=" + path)
+
+
+@app.context_processor
+def _hmi_context():
+    return {"hmi_engineer": hmi_is_engineer()}
+
+
+@app.route("/api/hmi/role")
+def api_hmi_role():
+    eng = hmi_is_engineer()
+    left = max(0, int(float(session.get("eng_until", 0)) - _time.time())) if eng else 0
+    return _jsonify(role="engineer" if eng else "operator", seconds_left=left)
+
+
+@app.route("/api/hmi/login", methods=["POST"])
+def api_hmi_login():
+    pin_ok, timeout_s = _hmi_cfg()
+    who = request.remote_addr or "?"
+    now = _time.time()
+    fails, locked_until = _pin_fails.get(who, [0, 0.0])
+    if locked_until > now:
+        return _jsonify(ok=False, error=f"Too many wrong PINs. Wait {int(locked_until - now) + 1} s."), 429
+    pin = str((request.get_json(silent=True) or {}).get("pin", ""))
+    if pin and secrets.compare_digest(pin, pin_ok):
+        _pin_fails.pop(who, None)
+        session["eng_until"] = now + timeout_s
+        logger.info("HMI: engineering mode on (%s)", who)
+        return _jsonify(ok=True, role="engineer", seconds_left=int(timeout_s))
+    fails += 1
+    if fails >= _PIN_MAX_FAILS:
+        _pin_fails[who] = [0, now + _PIN_LOCK_S]
+        logger.warning("HMI: %d wrong PINs from %s, locked %d s", fails, who, _PIN_LOCK_S)
+        return _jsonify(ok=False, error=f"Wrong PIN. Locked for {int(_PIN_LOCK_S)} s."), 429
+    _pin_fails[who] = [fails, 0.0]
+    return _jsonify(ok=False, error="Wrong PIN"), 401
+
+
+@app.route("/api/hmi/logout", methods=["POST"])
+def api_hmi_logout():
+    session.pop("eng_until", None)
+    return _jsonify(ok=True, role="operator")
+
 _state   = None   # set once by run_server()
 _engine  = None   # set once by run_server()
 _manager = None   # set once by run_server() — toggles RFID/SLMP drivers live

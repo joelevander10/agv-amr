@@ -1,3 +1,4 @@
+from conftest import engineer
 import asyncio
 import time
 
@@ -20,7 +21,7 @@ def client(tmp_path, monkeypatch):
     st.can_monitor.on_rx(time.monotonic(), 0x186, b"\x01\x00\x02\x00\x02")
     monkeypatch.setattr(web, "_state", st)
     web.app.testing = True
-    yield web.app.test_client()
+    yield engineer(web.app.test_client())
     loop.close()
 
 

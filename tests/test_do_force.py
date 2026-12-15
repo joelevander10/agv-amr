@@ -1,3 +1,4 @@
+from conftest import engineer
 import asyncio
 
 import config
@@ -10,7 +11,7 @@ def _client(monkeypatch, mode):
     st.current_mode = mode
     monkeypatch.setattr(web, "_state", st)
     web.app.testing = True
-    return st, web.app.test_client()
+    return st, engineer(web.app.test_client())
 
 
 def test_force_on_off_auto_and_release(monkeypatch):

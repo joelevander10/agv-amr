@@ -1,0 +1,19 @@
+{# Shared bottom menu. Operator mode: HOME, MANUAL, ERRORS. Engineering mode (PIN): every page. #}
+{% set p = request.path %}
+  <a class="nav-btn{{ ' active' if p == '/' }}" href="/">HOME</a>
+  <a class="nav-btn{{ ' active' if p == '/manual' }}" href="/manual">MANUAL</a>
+{% if hmi_engineer %}
+  <a class="nav-btn{{ ' active' if p == '/io' }}" href="/io">IO</a>
+  <a class="nav-btn{{ ' active' if p == '/can' }}" href="/can">CAN</a>
+  <a class="nav-btn{{ ' active' if p == '/rfid' }}" href="/rfid">RFID</a>
+  <a class="nav-btn{{ ' active' if p == '/trolley' }}" href="/trolley">TROLLEY</a>
+  <a class="nav-btn{{ ' active' if p == '/params' }}" href="/params">PARAMS</a>
+{% endif %}
+  <a class="nav-btn errors-btn{{ ' active' if p == '/errors' }}" href="/errors">ERRORS</a>
+{% if hmi_engineer %}
+  <a class="nav-btn hmi-role-btn eng" id="hmi-role-btn" href="#" onclick="hmiExitEngineer(); return false;" title="Back to operator mode">EXIT<br>ENG</a>
+{% else %}
+  <a class="nav-btn hmi-role-btn" id="hmi-role-btn" href="#" onclick="hmiPinPad(); return false;" title="Engineering mode (PIN)">ENGI-<br>NEER</a>
+{% endif %}
+<script>window.HMI_ENGINEER = {{ 'true' if hmi_engineer else 'false' }};</script>
+<script src="/static/hmi_auth.js?v=1"></script>

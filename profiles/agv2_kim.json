@@ -156,6 +156,11 @@
     "STRAIGHT_ZONE_MAX_M": 3.0
   },
 
+  "hmi": {
+    "_comment": "Web HMI: operator sees HOME, MANUAL, ERRORS; ENGINEER button + this 4-digit PIN shows every page. Engineering mode ends after ENGINEER_TIMEOUT_S unused.",
+    "ENGINEER_PIN": "5555",
+    "ENGINEER_TIMEOUT_S": 1800
+  },
   "rfid": {
     "TYPE": "chafon",
     "RFID_INIT_CMD_HEX": "CFFF0070002415",

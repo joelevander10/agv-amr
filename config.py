@@ -299,6 +299,16 @@ SENSOR_HOLD_MAX_M  = _params["can_sensor"].get("SENSOR_HOLD_MAX_M", 1.0)
 # without the sensor if the END tag is missed.
 STRAIGHT_ZONE_MAX_M = _params["can_sensor"].get("STRAIGHT_ZONE_MAX_M", 3.0)
 
+# ── Web HMI roles (app/app.py) ───────────────────────────────────────────────
+# Operator mode (default): HOME, MANUAL, ERRORS. Engineering mode: every page, after
+# the PIN on the ENGINEER button. It ends after ENGINEER_TIMEOUT_S with no
+# engineering page or API in use, at EXIT ENG, or when the controller restarts.
+_hmi = _params.get("hmi", {})
+HMI_ENGINEER_PIN       = str(_hmi.get("ENGINEER_PIN", "5555"))
+HMI_ENGINEER_TIMEOUT_S = float(_hmi.get("ENGINEER_TIMEOUT_S", 1800))
+if not (HMI_ENGINEER_PIN.isdigit() and len(HMI_ENGINEER_PIN) == 4):
+    raise ValueError(f"hmi.ENGINEER_PIN must be 4 digits, not {HMI_ENGINEER_PIN!r}")
+
 # ── RFID ──────────────────────────────────────────────────────────────────────
 RFID_INIT_CMD       = bytes.fromhex(_params["rfid"]["RFID_INIT_CMD_HEX"])
 # "continuous": after connecting, the AGV itself starts a continuous inventory

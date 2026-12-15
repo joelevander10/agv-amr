@@ -392,6 +392,18 @@ or the AGV leaves MANUAL; opposite keys held together cancel. Settings: profile 
 
 Open `http://<AGV address>:5000`. The menu at the bottom switches pages.
 
+**Operator and engineering mode.** Every browser starts in operator mode: the menu shows HOME, MANUAL and ERRORS only.
+**ENGINEER** → 4-digit PIN (default **5555**) switches that browser to engineering mode with all pages; **EXIT ENG**, 30
+minutes without using an engineering page, or a restart of the AGV software switches it back. The AGV checks it on every
+request (engineering pages redirect to HOME with the PIN pad, engineering API calls get HTTP 403), each browser has its
+own mode, and 5 wrong PINs lock the keypad of that device for 60 s. Set in the profile:
+`"hmi": {"ENGINEER_PIN": "5555", "ENGINEER_TIMEOUT_S": 1800}`.
+
+| Mode | Pages | Can do |
+|---|---|---|
+| Operator | HOME, MANUAL, ERRORS | Watch, choose the line, jog, web buttons, error log and run logs, RESTART |
+| Engineering (PIN) | All | Also IO forcing, CAN/RFID monitors, write RFID tags, TROLLEY, PARAMS, auto-tune, calibration |
+
 ### HOME
 
 ![HOME while running](docs/images/hmi_home.png)
@@ -713,6 +725,7 @@ Trigger fields: `type` (`rfid`, `marker`, `rfid_then_marker`), `rfid_tag`, `mark
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/state` | Full AGV state |
+| `POST /api/hmi/login` `{"pin": "5555"}`, `POST /api/hmi/logout`, `GET /api/hmi/role` | Engineering mode on / off / which mode. Operator mode may call only state, fork_target, wifi, manual/command, rotate, keyboard, web_button, errors, runlogs and restart; every other call needs engineering mode (HTTP 403) |
 | `POST /api/manual/command` | Jog (MANUAL, 400 ms watchdog) |
 | `POST /api/keyboard`, `POST /api/rotate` | Keypad actions, 180° turn |
 | `POST /api/fork_target` | Set or clear the line |

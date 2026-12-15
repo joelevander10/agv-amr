@@ -1,3 +1,4 @@
+from conftest import engineer
 import asyncio
 import time
 
@@ -58,7 +59,7 @@ def client(monkeypatch):
     monkeypatch.setattr(config, "RFID_TYPE", "tzbot")
     monkeypatch.setattr(web, "_state", st)
     web.app.testing = True
-    yield web.app.test_client(), st
+    yield engineer(web.app.test_client()), st
     loop.close()
 
 
