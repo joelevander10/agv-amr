@@ -41,6 +41,7 @@ class PIDController:
         self.filtered_d      = 0.0
         self.speed_reduction = 0.0
         self._last_t         = None   # perf_counter ts of previous compute()
+        self._last_t_was_none = True
 
     def update_gains(self, kp, td, n, v_red_coef, clamp_hi=None, clamp_lo=None):
         """Live gain switching (e.g. HIGH speed ↔ SLOW speed).
@@ -97,6 +98,7 @@ class PIDController:
         # band so a scheduling hiccup or a resume-after-stop gap can't blow up
         # the I/D terms.
         now = time.perf_counter()
+        self._last_t_was_none = self._last_t is None
         if self._last_t is None:
             dt = self._dt
         else:
@@ -107,12 +109,23 @@ class PIDController:
         # ── P ─────────────────────────────────────────────────────────────────
         p_term = self._kp * e
 
-        # ── I (with deadband) ─────────────────────────────────────────────────
+        # ── I (conditional integration) ───────────────────────────────────────
+        # Integrate at every error size, so a standing offset (e.g. the 20-28 mm
+        # SLOW-corner bias) is actually worked off. The old gate froze the
+        # integral whenever |e| >= ti_deadband, i.e. exactly when it was needed.
+        # Anti-windup now: skip the update only while the PID output is already
+        # clamped AND the error would push it further into the clamp.
+        # (ti_deadband is kept in the signature for config compatibility; unused.)
         if self._ti is not None:
-            if abs(e) < self._ti_deadband:
-                self.integral += e * dt
-                self.integral  = max(-self._ti_max, min(self._ti_max, self.integral))
-            i_term = self._kp * (1.0 / self._ti) * self.integral
+            k_i = self._kp / self._ti
+            cand = self.integral + e * dt
+            cand = max(-self._ti_max, min(self._ti_max, cand))
+            unclamped = p_term + k_i * cand + self.filtered_d
+            pushing_hi = unclamped > self._clamp_hi and e > 0
+            pushing_lo = unclamped < self._clamp_lo and e < 0
+            if not (pushing_hi or pushing_lo):
+                self.integral = cand
+            i_term = k_i * self.integral
         else:
             i_term = 0.0
 
@@ -122,6 +135,11 @@ class PIDController:
         # hardcoded minus only happens to be right when error_sign == -1; it
         # inverts D into positive feedback for error_sign == +1 (reverse).
         # Setpoint is fixed at 0 here, so there is no derivative-kick downside.
+        # First cycle after reset(): no previous error exists, so seed it from the
+        # current one. Otherwise last_e=0 reads an initial offset as a step and
+        # fires a huge derivative kick while the AGV is still stationary.
+        if self._last_t_was_none:
+            self.last_e = e
         de               = (e - self.last_e) / dt
         alpha            = dt / ((self._td / self._n) + dt)
         raw_d            = self._kp * self._td * de
