@@ -66,3 +66,21 @@ def test_one_strip_one_action_no_ping_pong():
         assert loop.run_until_complete(go()) == "SLOW"
     finally:
         loop.close()
+
+
+def test_right_marker_at_slow_resets_lidar_area_and_selects_left_track():
+    async def go():
+        st = AMRState()
+        st.current_mode = "running"
+        st.speed_mode = "SLOW"
+        st.lidar_area = [True, False]
+        eng = SequenceEngine(st, config.SEQUENCES)
+        await eng.on_marker("right_only", held_s=0.5)
+        await asyncio.sleep(0.05)
+        return st.speed_mode, list(st.lidar_area), st.track_set_seq
+    loop = asyncio.new_event_loop()
+    try:
+        sp, area, seq = loop.run_until_complete(go())
+    finally:
+        loop.close()
+    assert sp == "MEDIUM" and area == [False, False] and seq >= 1
