@@ -14,7 +14,10 @@ TZBOT_RS485_MODE "broadcast" (default): the reader sends by itself every cycle
 (manual p.10, "Broadcast Mode"), 16 bytes:
 
     AA 53 29 01  NODE  STATE  STRENGTH  D1 D2 D3 D4 D5 D6 D7 D8  AE
-    STATE 0 = tag detected, 1 = no tag; STRENGTH 0-28; ID = D1..D4 big endian
+    STRENGTH 0-28; ID = D1..D4 big endian (the last tag read; it stays when the
+    tag is gone). The manual says STATE 0 = tag, 1 = no tag, but the reader on
+    AGV1 sends STATE 0 with no tag too (2026-12-16: stale ID 0000 read 1136x),
+    so - as on CAN - a tag is under the reader only while STRENGTH > 0.
 
 TZBOT_RS485_MODE "poll": Modbus RTU, function 04, slave TZBOT_RS485_ADDR,
 input registers 1000-1010 (manual p.10, "Poll Mode - ModBus"): 1001 state,
@@ -294,6 +297,8 @@ class TzbotSerialReader(TzbotRFIDReader):
         linked = False
         last_emit = {}
         logger.info("[TZBOT] reading the reader over RS485 (%s, adapter %s)", self.mode, config.RFID_TZBOT_SERIAL_PORT)
+        seen = None                 # (state, tag there, id) of the last frame, for the change log
+        n_changes = 0
         try:
             while True:
                 try:
@@ -313,7 +318,15 @@ class TzbotSerialReader(TzbotRFIDReader):
                     if mon is not None:
                         mon.link_up(now, "RS485 %s @ %s baud" % (self.port, self.baud))
                 self._record_rx()
-                present = (st == 0)
+                present = strength > 0      # not STATE: see the module docstring
+                key = (st, present, tag_id)
+                if key != seen:
+                    seen = key
+                    n_changes += 1
+                    # First changes at INFO so the real frame layout is in the log.
+                    (logger.info if n_changes <= 30 else logger.debug)(
+                        "[TZBOT] frame: state %d strength %d id %08X -> %s  (%s)", st, strength, tag_id,
+                        "TAG %s" % tag_string(tag_id) if present else "no tag", raw.hex(" ").upper())
                 self.last_id = tag_id
                 state.tzbot_live = {"id": tag_id, "strength": strength if present else 0, "fresh": True,
                                     "count": None, "t": time.time()}

@@ -95,3 +95,28 @@ def test_write_without_link_is_refused():
     drv = ts.TzbotSerialReader(serial_factory=lambda p, b: None)
     with pytest.raises(tw.WriteError):
         drv.write_id(0xAB)
+
+
+def test_stale_id_with_state_0_and_no_strength_is_not_a_tag(monkeypatch):
+    """AGV1's reader: STATE 0 even with no tag; strength 0 must mean no tag."""
+    monkeypatch.setattr(config, "RFID_TZBOT_RS485_MODE", "broadcast")
+    monkeypatch.setattr(tw, "find_port", lambda s: "/dev/ttyUSB0")
+    tw._answered_baud.clear()
+    seq = {"n": 0}
+
+    def frames():
+        seq["n"] += 1
+        return bframe(0x0000, detect=True, strength=0) if seq["n"] < 40 else bframe(0xAC, detect=True, strength=18)
+    drv = ts.TzbotSerialReader(serial_factory=lambda p, b: FakeReader(p, b, real_baud=b, frames=frames))
+
+    async def go():
+        st = AMRState()
+        task = asyncio.create_task(drv.run(st))
+        tag = await asyncio.wait_for(st.rfid_queue.get(), 5.0)
+        assert tag == "00AC"                   # never the stale 0000
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+    asyncio.run(go())

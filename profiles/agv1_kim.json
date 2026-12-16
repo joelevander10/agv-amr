@@ -203,7 +203,7 @@
     "TZBOT_RS485_ADDR": 10,
     "TZBOT_POLL_S": 0.01,
     "TZBOT_SERIAL_PORT": "auto",
-    "TZBOT_SERIAL_BAUD": 38400,
+    "TZBOT_SERIAL_BAUD": 115200,
     "RFID_INIT_CMD_HEX": "CFFF0070002415",
     "_comment_inventory": "INVENTORY continuous = the AGV starts a continuous inventory itself after connecting (cmd 0001, no end) and starts it again when the reader ends it or nothing came for INVENTORY_REARM_S, so the reader reads all the time whatever work mode is saved in it. reader = only listen (reader must be in Active mode).",
     "INVENTORY": "reader",

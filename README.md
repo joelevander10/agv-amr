@@ -452,7 +452,8 @@ unconnected; if the reader was the last device on the CAN bus, keep a 120 Ω ter
   **Save** writes every field shown): **RS485 Mode**, **38400**, Node ID **10** (= `TZBOT_RS485_ADDR`),
   **Broadcast**, cycle **10 ms**, **Save**, power the reader off and on.
 * Broadcast frame (manual p.10), 16 bytes every cycle: `AA 53 29 01 NODE STATE STRENGTH D1..D8 AE`,
-  STATE 0 = tag, 1 = no tag, ID = D1..D4. `TZBOT_RS485_MODE` `"poll"` = Modbus RTU 04, registers 1000–1010,
+  ID = D1..D4 (the last tag; it stays when the tag is gone). A tag is under the reader only while STRENGTH > 0: the
+  manual says STATE 0 = tag, but AGV1's reader sends STATE 0 with no tag too. AGV1's reader answers at 115200. `TZBOT_RS485_MODE` `"poll"` = Modbus RTU 04, registers 1000–1010,
   every `TZBOT_POLL_S` (reader in Poll mode).
 * The baud is found by itself (`TZBOT_SERIAL_BAUD` first, then 9600 / 19200 / 38400 / 57600 / 115200); the RFID
   page shows port and baud. Port `TZBOT_SERIAL_PORT` `"auto"` = first USB serial port that is not the CANable.

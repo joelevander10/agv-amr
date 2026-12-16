@@ -62,8 +62,9 @@ try:
         buf += ser.read(64)
         for st, strength, tag_id, raw in frames(ser, buf):
             n += 1
-            now = (("TAG %04X  strength %2d" % (tag_id & 0xFFFF, strength)) if st == 0
-                   else "no tag   (last %04X)" % (tag_id & 0xFFFF))
+            # a tag is there while strength > 0 (the STATE byte is not reliable)
+            now = (("TAG %04X  strength %2d  state %d" % (tag_id & 0xFFFF, strength, st)) if strength > 0
+                   else "no tag   (last %04X)  state %d" % (tag_id & 0xFFFF, st))
             if now != last:
                 print(f"{time.time() - t0:7.2f}s  {now}   {raw.hex(' ').upper()}")
                 last = now
