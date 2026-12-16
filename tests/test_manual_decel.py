@@ -1,4 +1,4 @@
-"""MANUAL: releasing a jog slows down at MANUAL_DECEL_RATE, then brakes."""
+"""MANUAL: jogs speed up at MANUAL_ACCEL_RATE, slow down at MANUAL_DECEL_RATE, then brake."""
 import asyncio
 import time
 
@@ -8,9 +8,10 @@ import motion
 from state import AMRState
 
 
-def run_manual(monkeypatch, rate, script):
+def run_manual(monkeypatch, rate, script, accel=0.0, di=None):
     """script(state) is an async function that drives the jog commands."""
     monkeypatch.setattr(config, "MANUAL_DECEL_RATE", rate)
+    monkeypatch.setattr(config, "MANUAL_ACCEL_RATE", accel)
     monkeypatch.setattr(config, "LIDAR_IN_MANUAL", False)
     calls = []
 
@@ -77,7 +78,7 @@ def test_rate_zero_brakes_at_once(monkeypatch):
     assert after and after[0][0] == "brake" and after[0][1] - t["release"] < 0.05
 
 
-def test_new_jog_during_ramp_drives_at_once(monkeypatch):
+def test_reverse_during_stop_ramp_goes_through_zero(monkeypatch):
     t = {}
 
     async def script(st):
@@ -87,8 +88,52 @@ def test_new_jog_during_ramp_drives_at_once(monkeypatch):
         await asyncio.sleep(0.3)
         t["again"] = time.perf_counter()
         jog(st, "reverse")
-        await asyncio.sleep(0.1)
-    calls = run_manual(monkeypatch, 0.5, script)
+        await asyncio.sleep(1.2)
+    calls = run_manual(monkeypatch, 0.5, script, accel=0.0)
     after = [c for c in calls if c[1] >= t["again"]]
-    assert after[0][0] == "wheels" and after[0][2] < 0 and after[0][1] - t["again"] < 0.05
-    assert not any(c[0] == "brake" for c in after)
+    left = [c[2] for c in after if c[0] == "wheels"]
+    assert left[0] >= 0                        # still slowing down forward first
+    assert left[-1] < 0                        # then reverse
+    assert not any(c[0] == "brake" for c in after)   # no brake jerk in between
+
+
+def test_start_ramps_up(monkeypatch):
+    t = {}
+
+    async def script(st):
+        t["press"] = time.perf_counter()
+        jog(st, "forward")
+        await asyncio.sleep(1.3)
+    calls = run_manual(monkeypatch, 0.5, script, accel=0.5)
+    full = motion.mps_to_rpm(config.MANUAL_TARGET_HIGH_SPEED)
+    w = [c for c in calls if c[0] == "wheels"]
+    speeds = [c[2] for c in w]
+    assert speeds[0] < 0.1 * full and all(a <= b for a, b in zip(speeds, speeds[1:]))
+    reach = next(c[1] for c in w if abs(c[2] - full) < 1e-6) - t["press"]
+    assert abs(reach - config.MANUAL_TARGET_HIGH_SPEED / 0.5) < 0.25, reach
+    assert abs(w[-1][2] - w[-1][3]) < 1e-6     # straight: both wheels equal
+
+
+def test_curve_keeps_its_ratio_while_ramping(monkeypatch):
+    async def script(st):
+        jog(st, "fwd_left")
+        await asyncio.sleep(0.4)
+    calls = run_manual(monkeypatch, 0.5, script, accel=0.5)
+    w = [c for c in calls if c[0] == "wheels"]
+    want = config.MANUAL_TARGET_SLOW_SPEED / config.MANUAL_TARGET_HIGH_SPEED
+    assert all(abs(c[2] / c[3] - want) < 1e-6 for c in w if c[3])
+
+
+def test_pendant_jog_holds_between_di_frames(monkeypatch):
+    """A held pendant button must not count as released between DI frames."""
+    monkeypatch.setattr(config, "PENDANT_ENABLED", True)
+    n = max(config.DI_FWD, config.DI_REV, config.DI_LEFT, config.DI_RIGHT) + 1
+
+    async def script(st):
+        frame = [False] * n
+        frame[config.DI_FWD] = True
+        for _ in range(6):                     # DI every 50 ms, manual loop every 10 ms
+            st.di_queue.put_nowait(list(frame))
+            await asyncio.sleep(0.05)
+    calls = run_manual(monkeypatch, 0.5, script, accel=0.0)
+    assert calls and not any(c[0] == "brake" for c in calls[1:])

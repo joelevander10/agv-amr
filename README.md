@@ -323,9 +323,10 @@ Do this after installing, and again for the parts you change.
 
 1. Selector to MAN (or Q).
 2. Hold **W / ↑** forward, **S / ↓** reverse, **A / D** spin, **W+A / W+D** curve — or hold the arrows on the MANUAL page.
-3. Release to stop: the AGV slows down at `speeds.MANUAL_DECEL_RATE` (0.5 m/s² = about 1 s / 25 cm from 0.5 m/s), then
-   the brakes come on. `0` = brake at once; PARAMS > MANUAL SPEEDS > Stop decel changes it live. Emergency and a lidar
-   block always stop at once. Speed 0.5 m/s straight, inner wheel 0.25 m/s in curves.
+3. A jog speeds up at `speeds.MANUAL_ACCEL_RATE` (0.5 m/s²: 0 → 0.5 m/s in 1 s). Release to stop: the AGV slows down
+   at `speeds.MANUAL_DECEL_RATE` (0.5 m/s² = about 1 s / 25 cm from 0.5 m/s), then the brakes come on. Forward ↔
+   reverse / spin first slows to 0, then starts again; curves keep their shape. `0` = at once (old behaviour);
+   PARAMS > MANUAL SPEEDS > Start accel / Stop decel change them live. Emergency and a lidar block always stop at once. Speed 0.5 m/s straight, inner wheel 0.25 m/s in curves.
 4. Selector back to AUTO (or Q) → ARMED.
 
 ### 7.5 Running AUTO

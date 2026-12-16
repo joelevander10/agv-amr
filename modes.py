@@ -644,6 +644,32 @@ class _ManualLidar:
         return motion_state, scale, stop
 
 
+def _manual_ramp(cur, target, up_rpm_s, down_rpm_s, dt):
+    """One MANUAL ramp step from cur to target (signed wheel rpm, left / right).
+    Both wheels move together on a straight line from cur to target, so a curve
+    stays the same curve while it speeds up or slows down. Speeding up uses
+    up_rpm_s (MANUAL_ACCEL_RATE), slowing down down_rpm_s (MANUAL_DECEL_RATE);
+    a rate <= 0 jumps at once. A wheel that would change direction (forward ->
+    reverse, drive -> spin) first slows both wheels to 0, then starts again."""
+    if any(c * t < 0 for c, t in zip(cur, target)):
+        goal = (0.0, 0.0)
+    else:
+        goal = target
+    d0, d1 = goal[0] - cur[0], goal[1] - cur[1]
+    m = max(abs(d0), abs(d1))
+    if m < 1e-6:
+        return (float(goal[0]), float(goal[1]))
+    up = max(abs(goal[0]), abs(goal[1])) > max(abs(cur[0]), abs(cur[1]))
+    rate = up_rpm_s if up else down_rpm_s
+    if rate <= 0 or rate * dt >= m:
+        return (float(goal[0]), float(goal[1]))
+    k = rate * dt / m
+    new = (cur[0] + k * d0, cur[1] + k * d1)
+    if goal == (0.0, 0.0) and max(abs(new[0]), abs(new[1])) < 1.0:
+        return (0.0, 0.0)                        # last rpm: snap to standstill
+    return new
+
+
 async def manual_mode(state):
     """Handles web remote, USB keypad and (if io_mapping.PENDANT_ENABLED) the
     physical jog pendant.
@@ -654,7 +680,9 @@ async def manual_mode(state):
     last_rpms      = None   # (rpm_high, rpm_slow, trim, lidar factor) actually commanded
     mlidar         = _ManualLidar()
     cur            = (0.0, 0.0)   # signed wheel rpm (left, right) last commanded
-    ramp_t         = None         # perf_counter of the last stop-ramp step, None = not ramping
+    t_last         = time.perf_counter()
+    braked         = False        # brake already commanded for this standstill
+    di_motion      = None         # last jog state from the pendant DI frame
 
     while True:
         # Target motor RPM for each speed; motion helpers convert to per-wheel
@@ -698,9 +726,12 @@ async def manual_mode(state):
             elif pb_left:                motion_state = "left"
             elif pb_right:               motion_state = "right"
             else:                        motion_state = "idle"
-        elif ramp_t is not None or current_motion not in (None, "idle"):
-            # Web jog released / expired with no DI frame this cycle: still stop
-            # (and keep the stop ramp going between DI frames).
+            di_motion = motion_state
+        elif di_motion is not None:
+            motion_state = di_motion       # between DI frames: the pendant state holds
+        elif cur != (0.0, 0.0) or current_motion not in (None, "idle"):
+            # Web jog released / expired and no DI yet: still stop (and keep a
+            # ramp going).
             motion_state = "idle"
         else:
             await asyncio.sleep(0.01)
@@ -736,41 +767,32 @@ async def manual_mode(state):
             "reverse":   (-rpm_high * tl, -rpm_high * tr),
             "left":      (-rpm_slow,  rpm_slow),          # spin on the spot (not balanced)
             "right":     ( rpm_slow, -rpm_slow),
-        }.get(motion_state)                               # None = idle
-        if target is not None:
-            if motion_state != current_motion or rpms != last_rpms or ramp_t is not None:
-                if motion_state != current_motion:
-                    logger.debug("Manual: %s", motion_state.upper())
-                await motion.set_wheels(state, *target)
-                cur, ramp_t = target, None
-        elif current_motion != "idle" or ramp_t is not None:
-            # Jog released: slow down at MANUAL_DECEL_RATE, brake at standstill.
-            # Brake at once instead when the rate is 0, or the lidar blocks the
-            # way forward (forward asked but blocked, or INNER / not ready while
-            # still rolling forward). Emergency never gets here (mode_manager
-            # cancels this task and brakes).
-            now_p = time.perf_counter()
-            v = max(abs(cur[0]), abs(cur[1]))
-            rolling_fwd = cur[0] > 0 and cur[1] > 0
-            hard = (config.MANUAL_DECEL_RATE <= 0 or asked_fwd
-                    or (rolling_fwd and zone in ("inner", "fault")))
-            if ramp_t is None and not hard and v > 0:
-                logger.debug("Manual: STOP ramp from %.0f rpm at %.2f m/s2", v, config.MANUAL_DECEL_RATE)
-                ramp_t = now_p
-            if hard or v <= 0:
-                nv = 0.0
-            else:
-                nv = v - motion.mps_to_rpm(config.MANUAL_DECEL_RATE) * (now_p - ramp_t)
-                ramp_t = now_p
-            if nv <= 1.0:
-                # Not jogging -> wheel brakes ON, so the AGV holds still in
-                # MANUAL (released again by _drive on the next jog command).
+        }.get(motion_state, (0.0, 0.0))                   # idle = stand still
+        if motion_state != current_motion:
+            logger.debug("Manual: %s", motion_state.upper())
+
+        now_p = time.perf_counter()
+        dt = min(0.1, now_p - t_last)
+        t_last = now_p
+        # Brake at once (no ramp) when the lidar blocks the way forward: forward
+        # asked but blocked, or INNER / not ready while still rolling forward.
+        # Emergency never gets here (mode_manager cancels this task and brakes).
+        rolling_fwd = cur[0] > 0 and cur[1] > 0
+        if motion_state == "idle" and (asked_fwd or (rolling_fwd and zone in ("inner", "fault"))):
+            new = (0.0, 0.0)
+        else:
+            new = _manual_ramp(cur, target, motion.mps_to_rpm(config.MANUAL_ACCEL_RATE),
+                               motion.mps_to_rpm(config.MANUAL_DECEL_RATE), dt)
+        if new == (0.0, 0.0) and target == (0.0, 0.0):
+            if not braked:
+                # Standing still, not jogging -> wheel brakes ON, so the AGV holds
+                # still in MANUAL (released again by _drive on the next jog).
                 await motion.set_brake(state)
-                cur, ramp_t = (0.0, 0.0), None
-            elif nv < v:
-                k = nv / v
-                cur = (cur[0] * k, cur[1] * k)
-                await motion.set_wheels(state, *cur)
+                braked = True
+        elif new != cur or rpms != last_rpms or braked:
+            await motion.set_wheels(state, *new)
+            braked = False
+        cur = new
         current_motion = motion_state
         last_rpms      = rpms
 

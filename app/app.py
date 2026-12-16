@@ -949,7 +949,7 @@ def api_params():
         "Speeds": {
             "Manual High (m/s)":          config.MANUAL_TARGET_HIGH_SPEED,
             "Manual Slow (m/s)":          config.MANUAL_TARGET_SLOW_SPEED,
-            "Manual Stop Decel (m/s²)":   config.MANUAL_DECEL_RATE,
+            "Manual Accel / Decel (m/s²)": f"{config.MANUAL_ACCEL_RATE} / {config.MANUAL_DECEL_RATE}",
             "Auto High (m/s)":            config.AUTO_TARGET_HIGH_SPEED,
             "Auto Slow (m/s)":            config.AUTO_TARGET_SLOW_SPEED,
             "Auto Approach (m/s)":        config.AUTO_TARGET_APPROACH_SPEED,

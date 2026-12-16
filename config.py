@@ -182,6 +182,8 @@ MANUAL_TARGET_SLOW_SPEED     = _params["speeds"]["MANUAL_TARGET_SLOW_SPEED"]
 # rate and the brake goes on at standstill. 0 = brake at once (old behaviour).
 # Emergency and a lidar block always stop at once.
 MANUAL_DECEL_RATE            = float(_params["speeds"].get("MANUAL_DECEL_RATE", 0.5))
+# MANUAL start ramp (m/s²): a jog speeds up at this rate. 0 = full speed at once.
+MANUAL_ACCEL_RATE            = float(_params["speeds"].get("MANUAL_ACCEL_RATE", 0.5))
 # Wheel balance (%), used in MANUAL and AUTO: > 0 slows the left wheel / speeds
 # the right one (corrects a pull to the RIGHT); < 0 the opposite. 0 = off.
 # (Older profiles called it MANUAL_TRIM_PCT.)
@@ -626,6 +628,7 @@ TUNABLE_SPECS = {   # key: (min, max)
     "MANUAL_TARGET_HIGH_SPEED":       (0.0,   _MAX_SPEED_MPS),
     "MANUAL_TARGET_SLOW_SPEED":       (0.0,   _MAX_SPEED_MPS),
     "MANUAL_DECEL_RATE":              (0.0,   10.0),
+    "MANUAL_ACCEL_RATE":              (0.0,   10.0),
     "WHEEL_BALANCE_PCT":              (-20.0, 20.0),
     # PID gains — HIGH.  N >= 1: the derivative filter coefficient
     # alpha = dt / ((TD / N) + dt) degenerates as N -> 0.
