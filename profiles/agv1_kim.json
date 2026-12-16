@@ -108,6 +108,8 @@
   "speeds": {
     "MANUAL_TARGET_HIGH_SPEED": 0.5,
     "MANUAL_TARGET_SLOW_SPEED": 0.25,
+    "_comment_manual_decel": "MANUAL_DECEL_RATE: release a jog in MANUAL -> the wheels slow down at this rate (m/s²), brake on at standstill. 0.5 = from 0.5 m/s in 1 s (about 25 cm). 0 = brake at once. Emergency and a lidar block always stop at once.",
+    "MANUAL_DECEL_RATE": 0.5,
     "_comment_trim": "MANUAL_TRIM_PCT: koreksi jalan lurus di MANUAL (%). Positif = roda kiri diperlambat / kanan dipercepat -> AGV belok kiri (untuk AGV yang condong ke kanan). Negatif = sebaliknya. Bisa diubah live di PARAMS > LIVE TUNING.",
     "MANUAL_TRIM_PCT": 0,
     "AUTO_TARGET_HIGH_SPEED": 0.8,

@@ -653,6 +653,8 @@ async def manual_mode(state):
     current_motion = None
     last_rpms      = None   # (rpm_high, rpm_slow, trim, lidar factor) actually commanded
     mlidar         = _ManualLidar()
+    cur            = (0.0, 0.0)   # signed wheel rpm (left, right) last commanded
+    ramp_t         = None         # perf_counter of the last stop-ramp step, None = not ramping
 
     while True:
         # Target motor RPM for each speed; motion helpers convert to per-wheel
@@ -696,6 +698,10 @@ async def manual_mode(state):
             elif pb_left:                motion_state = "left"
             elif pb_right:               motion_state = "right"
             else:                        motion_state = "idle"
+        elif ramp_t is not None or current_motion not in (None, "idle"):
+            # Web jog released / expired with no DI frame this cycle: still stop
+            # (and keep the stop ramp going between DI frames).
+            motion_state = "idle"
         else:
             await asyncio.sleep(0.01)
             continue
@@ -721,23 +727,52 @@ async def manual_mode(state):
         tl, tr = 1.0 - trim / 200.0, 1.0 + trim / 200.0
         rpms = (rpm_high, rpm_slow, trim, lscale)
         fh, fs = rpm_high * lscale, rpm_slow * lscale      # forward jogs only
-        if motion_state != current_motion or rpms != last_rpms:
-            if motion_state != current_motion:
-                logger.debug("Manual: %s", motion_state.upper())
-            if   motion_state == "fwd_left":  await motion.set_wheels(state,  fs * tl,  fh * tr)
-            elif motion_state == "fwd_right": await motion.set_wheels(state,  fh * tl,  fs * tr)
-            elif motion_state == "rvs_left":  await motion.set_wheels(state, -rpm_slow * tl, -rpm_high * tr)
-            elif motion_state == "rvs_right": await motion.set_wheels(state, -rpm_high * tl, -rpm_slow * tr)
-            elif motion_state == "forward":   await motion.set_wheels(state,  fh * tl,  fh * tr)
-            elif motion_state == "reverse":   await motion.set_wheels(state, -rpm_high * tl, -rpm_high * tr)
-            elif motion_state == "left":      await motion.set_left(state, rpm_slow)
-            elif motion_state == "right":     await motion.set_right(state, rpm_slow)
-            elif motion_state == "idle":
+        target = {
+            "fwd_left":  ( fs * tl,  fh * tr),
+            "fwd_right": ( fh * tl,  fs * tr),
+            "rvs_left":  (-rpm_slow * tl, -rpm_high * tr),
+            "rvs_right": (-rpm_high * tl, -rpm_slow * tr),
+            "forward":   ( fh * tl,  fh * tr),
+            "reverse":   (-rpm_high * tl, -rpm_high * tr),
+            "left":      (-rpm_slow,  rpm_slow),          # spin on the spot (not balanced)
+            "right":     ( rpm_slow, -rpm_slow),
+        }.get(motion_state)                               # None = idle
+        if target is not None:
+            if motion_state != current_motion or rpms != last_rpms or ramp_t is not None:
+                if motion_state != current_motion:
+                    logger.debug("Manual: %s", motion_state.upper())
+                await motion.set_wheels(state, *target)
+                cur, ramp_t = target, None
+        elif current_motion != "idle" or ramp_t is not None:
+            # Jog released: slow down at MANUAL_DECEL_RATE, brake at standstill.
+            # Brake at once instead when the rate is 0, or the lidar blocks the
+            # way forward (forward asked but blocked, or INNER / not ready while
+            # still rolling forward). Emergency never gets here (mode_manager
+            # cancels this task and brakes).
+            now_p = time.perf_counter()
+            v = max(abs(cur[0]), abs(cur[1]))
+            rolling_fwd = cur[0] > 0 and cur[1] > 0
+            hard = (config.MANUAL_DECEL_RATE <= 0 or asked_fwd
+                    or (rolling_fwd and zone in ("inner", "fault")))
+            if ramp_t is None and not hard and v > 0:
+                logger.debug("Manual: STOP ramp from %.0f rpm at %.2f m/s2", v, config.MANUAL_DECEL_RATE)
+                ramp_t = now_p
+            if hard or v <= 0:
+                nv = 0.0
+            else:
+                nv = v - motion.mps_to_rpm(config.MANUAL_DECEL_RATE) * (now_p - ramp_t)
+                ramp_t = now_p
+            if nv <= 1.0:
                 # Not jogging -> wheel brakes ON, so the AGV holds still in
                 # MANUAL (released again by _drive on the next jog command).
                 await motion.set_brake(state)
-            current_motion = motion_state
-            last_rpms      = rpms
+                cur, ramp_t = (0.0, 0.0), None
+            elif nv < v:
+                k = nv / v
+                cur = (cur[0] * k, cur[1] * k)
+                await motion.set_wheels(state, *cur)
+        current_motion = motion_state
+        last_rpms      = rpms
 
         await asyncio.sleep(0.01)
 

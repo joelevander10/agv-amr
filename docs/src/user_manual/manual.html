@@ -17,7 +17,7 @@
 <table class="coverkv">
   <tr><td>Units</td><td>AGV1 KIM2A (profile <code>agv1_kim</code>) and AGV2 on Kayaba hardware (profile <code>agv2_kim</code>)</td></tr>
   <tr><td>Controller software</td><td>repo agv-amr, branch agv-kim2a (14 Dec 2026)</td></tr>
-  <tr><td>Edition</td><td>1.8 — 16 December 2026</td></tr>
+  <tr><td>Edition</td><td>1.9 — 16 December 2026</td></tr>
   <tr><td>Prepared by</td><td>Jo'el Evander</td></tr>
 </table>
 
@@ -55,7 +55,7 @@
   <tr><td>Lidar (AUTO)</td><td>Outer field: 60 % speed. Middle field: 30 % speed. Inner field: stop, drive on 2 s after it clears. Lidar not ready: stop.</td></tr>
   <tr><td>Tape loss / sensor fault</td><td>AUTO brakes when the MGS1600 loses the tape or reports a sensor fault, and waits for the tape.</td></tr>
   <tr><td>Driver watchdog</td><td>If the DI module (1 s), CAN sensor (1 s) or RFID reader (5 s) stops answering: SYSTEM ERROR, brakes, holds until the link is back.</td></tr>
-  <tr><td>Keypad / web jog watchdog</td><td>MANUAL driving stops within 0.4 s if the key is released, the keypad is unplugged or the web page stops sending.</td></tr>
+  <tr><td>Keypad / web jog watchdog</td><td>MANUAL driving starts its stop within 0.4 s if the key is released, the keypad is unplugged or the web page stops sending (soft stop at <code>MANUAL_DECEL_RATE</code>, then brakes).</td></tr>
   <tr><td>Brakes at every stop</td><td>Both wheel brakes are ON whenever the AGV stands still (ARMED, MANUAL with no key held, RESET, EMERGENCY). Only driving releases them.</td></tr>
   <tr><td>Station interlock</td><td>The trolley conveyor is only requested when the AGV is stopped on the tape within ±15 mm. Otherwise it holds and waits for RESET.</td></tr>
   <tr><td>Horn and light</td><td>Horn (DO15) and light (DO14) are on while AUTO is RUNNING (AGV2: horn DO8, no light).</td></tr>
@@ -299,7 +299,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
 <ol class="steps">
   <li>Turn the selector to MAN (or press Q). Mode shows MANUAL.</li>
   <li>Hold W / ↑ to drive forward, S / ↓ to reverse, A / D to spin, W+A or W+D to curve. Or hold the arrow buttons on the MANUAL web page.</li>
-  <li>Release the key to stop. The brakes come on. If the lidar sees something in front, forward is slowed (outer / middle field) or blocked (inner field); reverse and spins always work, so you can back away.</li>
+  <li>Release the key to stop. The AGV slows down smoothly (<code>speeds.MANUAL_DECEL_RATE</code>, 0.5 m/s²: about 1 s and 25 cm from full manual speed), then the brakes come on. Set it to 0 for an instant stop (PARAMS → MANUAL SPEEDS → Stop decel, or the profile). The emergency stop and a lidar block always stop at once. If the lidar sees something in front, forward is slowed (outer / middle field) or blocked (inner field); reverse and spins always work, so you can back away.</li>
   <li>Turn the selector back to AUTO (or Q) when done. Mode shows ARMED.</li>
 </ol>
 <div class="callout tip">
