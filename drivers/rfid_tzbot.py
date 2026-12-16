@@ -61,6 +61,7 @@ class TzbotRFIDReader(SensorDriver):
         self._pass = None           # [tag, frames, first_t, last_t, best_strength]
         self._strength = 0          # last strength
         self._fresh = False         # an ID frame arrived since the tag (re)appeared
+        self.active = True          # False = frames are dropped (TZBOT_INTERFACE "auto" while on RS485)
 
     async def run(self, state):
         q = state.tzbot_frames
@@ -79,7 +80,9 @@ class TzbotRFIDReader(SensorDriver):
             try:
                 t_rx, cid, data = await asyncio.wait_for(q.get(), timeout=silent_s)
             except asyncio.TimeoutError:
-                if linked:
+                if linked and not self.active:
+                    linked = False
+                elif linked:
                     linked = False
                     logger.warning("[TZBOT] no frame from the reader for %.0f s", silent_s)
                     if mon is not None:
@@ -89,7 +92,7 @@ class TzbotRFIDReader(SensorDriver):
                 continue
 
             kind = kinds.get(cid)
-            if kind is None:
+            if kind is None or not self.active:
                 continue
             now = time.monotonic()
             if not linked:

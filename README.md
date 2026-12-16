@@ -459,6 +459,12 @@ unconnected; if the reader was the last device on the CAN bus, keep a 120 Ω ter
   page shows port and baud. Port `TZBOT_SERIAL_PORT` `"auto"` = first USB serial port that is not the CANable.
   Ubuntu + CH340: `sudo apt remove brltty`, or `/dev/ttyUSB0` never appears.
 * Stand-alone check (AGV software stopped): `python3 debugging/tzbot_rs485_test.py`.
+* **`TZBOT_INTERFACE` `"auto"` (AGV1):** RS485 first. A failed RS485 try (no adapter, no frames at any baud, or no
+  frame for 2 s) is retried; after `TZBOT_RS485_TRIES` (2) failed tries in a row the AGV reads the TZBOT's CAN frames
+  (node 4) instead, and goes back to RS485 as soon as it works again (retried all the time). The RFID page shows the
+  link in use. Switching takes ~1 s (adapter unplugged) to ~6 s (no frames); longer than the RFID watchdog (5 s)
+  gives a SYSTEM ERROR that clears when the link is back. The reader sends tag data on **one** interface (RS485 Mode
+  or CAN Mode), so CAN can only take over if the reader is in CAN Mode and on the CAN bus. Writing tags needs RS485.
 
 ### RFID reader: TZBOT on CAN (`TZBOT_INTERFACE` `"can"`)
 

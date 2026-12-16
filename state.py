@@ -139,6 +139,7 @@ class AMRState:
         self.tzbot_frames  = asyncio.Queue(maxsize=2000)
         # what the TZBOT reports right now (drivers/rfid_tzbot.py): id, strength, t (epoch)
         self.tzbot_live    = None
+        self.tzbot_iface   = None    # TZBOT link in use: "rs485" / "can" (rfid.TZBOT_INTERFACE "auto")
         self.latest_rfid_tag: str | None = None  # last tag seen (hex string)
         self.sensor_queue = asyncio.Queue()  # CAN magnetic sensor readings
 
@@ -477,4 +478,4 @@ class AMRState:
     @property
     def plc_sequence_complete(self): return self.plc.plc_sequence_complete
     @plc_sequence_complete.setter
-    def plc_sequence_complete(self, v): self.plc.plc_sequence_complete = v
+    def plc_sequence_complete(self, v): self.plc.plc_sequence_complete = v

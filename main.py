@@ -15,7 +15,7 @@ from drivers.modbus_ao   import AOWriter
 from drivers.can_mgs1600 import CANReader
 from drivers.rfid_tcp    import RFIDReader
 from drivers.rfid_tzbot  import TzbotRFIDReader
-from drivers.rfid_tzbot_serial import TzbotSerialReader
+from drivers.rfid_tzbot_serial import TzbotAutoReader, TzbotSerialReader
 from drivers.slmp_plc    import SLMPDriver
 from drivers.keypad_evdev import keypad_reader
 from safety_watchdog import safety_watchdog
@@ -54,7 +54,8 @@ class DriverManager:
         "CAN_ENABLED":  {"factory": CANReader,  "watch": True,  "requires": None,
                          "watch_timeout": config.WATCHDOG_CAN_TIMEOUT_S},
         "NAV_ENABLED":  {"factory": (RFIDReader if config.RFID_TYPE != "tzbot" else
-                                     TzbotRFIDReader if config.RFID_TZBOT_INTERFACE == "can" else TzbotSerialReader),
+                                     TzbotRFIDReader if config.RFID_TZBOT_INTERFACE == "can" else
+                                     TzbotSerialReader if config.RFID_TZBOT_INTERFACE == "rs485" else TzbotAutoReader),
                          "watch": True,  "requires": None,
                          "watch_timeout": config.WATCHDOG_RFID_TIMEOUT_S},
         "SEQ_ENABLED":  {"factory": None,       "watch": False, "requires": "NAV_ENABLED"},
@@ -186,7 +187,7 @@ async def run():
         state.can_monitor = CanMonitor(buffer_s=config.CAN_MON_BUFFER_S, gap_s=config.CAN_MON_GAP_S,
                                        mgs_cob=config.SENSOR_COB_ID,
                                        # TZBOT RFID adds ~200 frames/s (2 per 10 ms cycle)
-                                       max_frames=12000 if config.RFID_TZBOT_ON_CAN else 6000)
+                                       max_frames=12000 if config.RFID_TZBOT_CAN_RX else 6000)
     if config.RFID_MON_ENABLED:
         state.rfid_monitor = RfidMonitor(buffer_s=config.RFID_MON_BUFFER_S, pass_gap_s=config.RFID_MON_PASS_GAP_S,
                                          weak_reads=config.RFID_MON_WEAK_READS,

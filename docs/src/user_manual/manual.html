@@ -84,7 +84,7 @@
 <table class="keep"><colgroup><col style="width:28.5%"><col style="width:31.1%"><col style="width:40.3%"></colgroup>
   <tr><th><b>Setting</b></th><th><b>AGV1 (agv1_kim)</b></th><th><b>AGV2 (agv2_kim)</b></th></tr>
   <tr><td>AGV PC address</td><td>192.168.2.100</td><td>192.168.2.20</td></tr>
-  <tr><td>RFID reader</td><td>TZBOT on RS485 (<code>rfid.TYPE "tzbot"</code>, <code>TZBOT_INTERFACE "rs485"</code>)</td><td>Chafon UHF, 192.168.3.200 (<code>"chafon"</code>)</td></tr>
+  <tr><td>RFID reader</td><td>TZBOT on RS485 (<code>rfid.TYPE "tzbot"</code>, <code>TZBOT_INTERFACE "auto"</code>: RS485, CAN as fallback)</td><td>Chafon UHF, 192.168.3.200 (<code>"chafon"</code>)</td></tr>
   <tr><td>DIO / AO modules</td><td>192.168.1.31 /.30</td><td>192.168.1.31 /.30 (its own modules)</td></tr>
   <tr><td>Inputs</td><td>normal</td><td>inverted (<code>DI_FLIPPED 1</code>)</td></tr>
   <tr><td>START button</td><td>DI0</td><td>none: start with keypad G or web START</td></tr>
@@ -749,7 +749,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
   <tr><td>SYS ERROR</td><td>A device stopped answering (DI module, CAN or RFID). Check cables, power and addresses (4.4).</td></tr>
   <tr><td>Drifts to one side and leaves the tape at HIGH</td><td>Missed SLOW tag before a curve (check the RFID log), still on the right track (TRACK field), or wheel imbalance. Save the run log and check (7.6).</td></tr>
   <tr><td>Tag missed</td><td>WEAK pass on the RFID page: slow down before it, double the tag, check the reader height (about 35 mm), use on-metal tags on steel, replace a damaged tag.</td></tr>
-  <tr><td>RFID page: LINK not connected, or no frames</td><td>RS485 (AGV1): USB-RS485 adapter plugged in (<code>ls /dev/ttyUSB*</code>; CH340 on Ubuntu: <code>sudo apt remove brltty</code>), yellow A / green B / blue GND (swap A/B if nothing), 24 V. Reader set to RS485 Mode, Broadcast (TZBOT RFID Tool). Test without the AGV software: <code>python3 debugging/tzbot_rs485_test.py</code>. CAN (<code>TZBOT_INTERFACE "can"</code>): reader on CAN, 500k, node 4, Broadcast; the CAN page must show 0x704 / 0x184 / 0x284 / 0x384.</td></tr>
+  <tr><td>RFID page: LINK not connected, or no frames</td><td>AGV1 uses <code>TZBOT_INTERFACE "auto"</code>: RS485 first, after 2 failed RS485 tries it reads over CAN (node 4) and goes back to RS485 as soon as it works; the RFID page READER LINK shows which. RS485: USB-RS485 adapter plugged in (<code>ls /dev/ttyUSB*</code>; CH340 on Ubuntu: <code>sudo apt remove brltty</code>), yellow A / green B / blue GND (swap A/B if nothing), 24 V. Reader set to RS485 Mode, Broadcast (TZBOT RFID Tool). Test without the AGV software: <code>python3 debugging/tzbot_rs485_test.py</code>. CAN (<code>TZBOT_INTERFACE "can"</code>): reader on CAN, 500k, node 4, Broadcast; the CAN page must show 0x704 / 0x184 / 0x284 / 0x384.</td></tr>
   <tr><td>Tag under the reader shows its old number after writing</td><td>Normal: the reader reports the new ID after the tag leaves its field and comes back. Drive off and back over it.</td></tr>
   <tr><td>WRITE TAG: "no USB serial adapter" / no answer</td><td>Plug in the USB adapter. No <code>/dev/ttyUSB0</code> with a CH340 adapter on Ubuntu: <code>sudo apt remove brltty</code>, replug. No answer at any baud: RS485 swap A/B, connect GND; RS232 cross TX/RX. Or set <code>rfid.TZBOT_SERIAL_PORT</code> to the port.</td></tr>
   <tr><td>Fork tag ignored</td><td>No line or another line selected; placeholder tag number not replaced.</td></tr>

@@ -668,6 +668,8 @@ def api_rfid():
 
 def _tzbot_rs485_label():
     from drivers import rfid_tzbot_serial as _ts
+    if _state is not None and getattr(_state, "tzbot_iface", None) == "can":
+        return f"TZBOT on CAN node {config.RFID_TZBOT_NODE} (RS485 failed - fallback, retrying RS485)"
     d = _ts.active()
     if d is None or d.baud is None:
         return "TZBOT on RS485 (not connected)"
@@ -724,6 +726,7 @@ def api_rfid_tzbot():
         port = d.port if d is not None and d.port else port
     return jsonify({"enabled": True, "live": _tzbot_live(), "node": config.RFID_TZBOT_NODE,
                     "interface": config.RFID_TZBOT_INTERFACE,
+                    "iface_now": getattr(_state, "tzbot_iface", None) if _state is not None else None,
                     "port_setting": config.RFID_TZBOT_SERIAL_PORT, "port": port,
                     "baud": _answered_baud.get(port, config.RFID_TZBOT_SERIAL_BAUD), "ports": list_ports_info(),
                     "mode": _state.current_mode if _state is not None else None, "last_write": _tzbot_last_write})
@@ -759,6 +762,9 @@ def api_rfid_tzbot_write():
         rs485 = _ts.active()
         if rs485 is None:
             return jsonify({"ok": False, "error": "RS485 reader driver not running (NAV off?)"}), 400
+        if getattr(_state, "tzbot_iface", None) == "can":
+            return jsonify({"ok": False, "error": "RS485 is down (the AGV reads the TZBOT over CAN now) - "
+                                                  "writing needs the RS485 adapter working"}), 503
     port = rs485.port if rs485 is not None else find_port(config.RFID_TZBOT_SERIAL_PORT)
     if not port:
         return jsonify({"ok": False, "error": "no USB serial adapter for the reader found "

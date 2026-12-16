@@ -120,3 +120,49 @@ def test_stale_id_with_state_0_and_no_strength_is_not_a_tag(monkeypatch):
         except asyncio.CancelledError:
             pass
     asyncio.run(go())
+
+
+def test_auto_falls_back_to_can_and_returns_to_rs485(monkeypatch):
+    """No RS485 adapter -> 2 failed tries -> CAN; adapter back -> RS485 again."""
+    monkeypatch.setattr(config, "RFID_TZBOT_RS485_TRIES", 2)
+    monkeypatch.setattr(config, "RFID_TZBOT_RS485_MODE", "broadcast")
+    monkeypatch.setattr(config, "RFID_TZBOT_NODE", 4)
+    tw._answered_baud.clear()
+    adapter = {"there": False}
+    monkeypatch.setattr(tw, "find_port", lambda s: "/dev/ttyUSB0" if adapter["there"] else None)
+    drv = ts.TzbotAutoReader()
+    drv.rs._factory = lambda p, b: FakeReader(p, b, real_baud=b, frames=lambda: bframe(0xAB, strength=15))
+
+    async def can_frames(st, stop):
+        n = 0
+        while not stop.is_set():
+            n += 1
+            st.tzbot_frames.put_nowait((time.monotonic(), 0x184, bytes([0, 0, 0, 0xAC])))
+            st.tzbot_frames.put_nowait((time.monotonic(), 0x284, bytes([20])))
+            st.tzbot_frames.put_nowait((time.monotonic(), 0x384, n.to_bytes(4, "big")))
+            await asyncio.sleep(0.01)
+
+    async def go():
+        st = AMRState()
+        stop = asyncio.Event()
+        feeder = asyncio.create_task(can_frames(st, stop))
+        task = asyncio.create_task(drv.run(st))
+        assert drv.iface == "rs485"                       # RS485 first
+        t0 = time.monotonic()
+        tag = await asyncio.wait_for(st.rfid_queue.get(), 6.0)
+        assert tag == "00AC" and drv.iface == "can" and st.tzbot_iface == "can"
+        assert 0.8 < time.monotonic() - t0 < 4.0          # after the retry (1 s later), not at once
+        assert drv.get_health()["detail"].endswith("CAN")
+        adapter["there"] = True                           # RS485 adapter plugged in again
+        for _ in range(100):
+            await asyncio.sleep(0.1)
+            if drv.iface == "rs485":
+                break
+        assert drv.iface == "rs485"
+        while not st.rfid_queue.empty():
+            st.rfid_queue.get_nowait()
+        assert await asyncio.wait_for(st.rfid_queue.get(), 3.0) == "00AB"   # RS485 tags now
+        stop.set()
+        task.cancel()
+        await asyncio.gather(task, feeder, return_exceptions=True)
+    asyncio.run(go())

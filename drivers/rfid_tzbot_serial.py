@@ -120,6 +120,8 @@ class TzbotSerialReader(TzbotRFIDReader):
         self.baud = None
         self.mode = config.RFID_TZBOT_RS485_MODE
         self.addr = config.RFID_TZBOT_RS485_ADDR
+        self.active = True          # False = frames are not used ("auto" while on CAN)
+        self.fail_count = 0         # RS485 attempts failed in a row (0 = working / not tried yet)
 
     # -- serial thread --------------------------------------------------------
     def _open(self, port, baud):
@@ -136,9 +138,10 @@ class TzbotSerialReader(TzbotRFIDReader):
         return order
 
     def _probe(self, ser):
-        """True if valid frames arrive at this baud within ~1 s."""
+        """True if valid frames arrive at this baud within ~0.5 s (broadcast
+        sends every 10 ms, so 0.5 s is ~50 frames)."""
         buf = bytearray()
-        t_end = time.monotonic() + (1.0 if self.mode == "broadcast" else 0.6)
+        t_end = time.monotonic() + (0.5 if self.mode == "broadcast" else 0.6)
         while time.monotonic() < t_end and not self._stop.is_set():
             if self.mode == "poll":
                 ser.write(modbus_request(self.addr))
@@ -162,7 +165,8 @@ class TzbotSerialReader(TzbotRFIDReader):
                     logger.error("[TZBOT] no USB-RS485 adapter found (rfid.TZBOT_SERIAL_PORT %r) - plug it in; "
                                  "on Ubuntu a CH340 needs 'sudo apt remove brltty'", config.RFID_TZBOT_SERIAL_PORT)
                     warned = True
-                self._stop.wait(2.0)
+                self.fail_count += 1
+                self._stop.wait(1.0)
                 continue
             self.port = port
             ser = None
@@ -190,14 +194,17 @@ class TzbotSerialReader(TzbotRFIDReader):
                                  " / ".join(map(str, self._bauds())))
                     warned = True
                 self.baud = None
+                self.fail_count += 1
                 self._stop.wait(1.0)
                 continue
             warned = False
+            self.fail_count = 0
             logger.info("[TZBOT] reader found on %s at %d baud (RS485 %s)", port, self.baud, self.mode)
             try:
                 self._serve(ser, loop, aq)
             except Exception as e:
                 logger.warning("[TZBOT] serial link lost on %s: %s", port, e)
+                self.fail_count += 1
             finally:
                 try:
                     ser.close()
@@ -304,7 +311,9 @@ class TzbotSerialReader(TzbotRFIDReader):
                 try:
                     t, st, strength, tag_id, raw = await asyncio.wait_for(aq.get(), timeout=1.0)
                 except asyncio.TimeoutError:
-                    if linked:
+                    if linked and not self.active:
+                        linked = False
+                    elif linked:
                         linked = False
                         logger.warning("[TZBOT] no frame from the reader for 1 s")
                         if mon is not None:
@@ -313,6 +322,9 @@ class TzbotSerialReader(TzbotRFIDReader):
                     self._flush_pass()
                     continue
                 now = time.monotonic()
+                if not self.active:
+                    linked = False
+                    continue
                 if not linked:
                     linked = True
                     if mon is not None:
@@ -353,3 +365,66 @@ class TzbotSerialReader(TzbotRFIDReader):
 
 def active():
     return _active
+
+
+# ── "auto": RS485 first, CAN as the fallback ─────────────────────────────────
+
+from drivers.base import SensorDriver  # noqa: E402
+
+
+class TzbotAutoReader(SensorDriver):
+    """rfid.TZBOT_INTERFACE "auto": read the TZBOT over RS485; when RS485 fails
+    TZBOT_RS485_TRIES times in a row (no adapter, no frames at any baud, or the
+    link is lost), use the reader's CAN frames instead. RS485 has priority: it
+    keeps being retried in the background and is used again as soon as it
+    works. Both readers run all the time; only the active one feeds the AGV
+    (tags, RFID page, watchdog).
+
+    The reader sends its tag data on ONE interface (RS485 Mode or CAN Mode in
+    the TZBOT RFID Tool), so CAN only takes over when the reader is set to CAN,
+    or the RS485 wiring / adapter is gone and the reader is set to CAN."""
+
+    def __init__(self):
+        super().__init__("RFID TZBOT (RS485, CAN fallback)")
+        self.rs = TzbotSerialReader()
+        self.can = TzbotRFIDReader()
+        self.iface = "rs485"
+        self.rs.active, self.can.active = True, False
+        self.switches = 0
+
+    def _pick(self):
+        return "can" if self.rs.fail_count >= config.RFID_TZBOT_RS485_TRIES else "rs485"
+
+    def get_health(self):
+        h = (self.rs if self.iface == "rs485" else self.can).get_health()
+        h["detail"] = f"{self._name}: on {self.iface.upper()}"
+        return h
+
+    async def run(self, state):
+        tasks = [asyncio.create_task(self.rs.run(state)), asyncio.create_task(self.can.run(state))]
+        state.tzbot_iface = self.iface
+        mon = state.rfid_monitor
+        try:
+            while True:
+                await asyncio.sleep(0.2)
+                for t in tasks:
+                    if t.done() and not t.cancelled() and t.exception() is not None:
+                        raise t.exception()
+                want = self._pick()
+                if want == self.iface:
+                    continue
+                self.switches += 1
+                if want == "can":
+                    logger.warning("[TZBOT] RS485 failed %d times in a row - using CAN (node %d) until RS485 "
+                                   "works again", self.rs.fail_count, config.RFID_TZBOT_NODE)
+                else:
+                    logger.warning("[TZBOT] RS485 works again (%s @ %s) - back from CAN to RS485",
+                                   self.rs.port, self.rs.baud)
+                self.rs.active, self.can.active = want == "rs485", want == "can"
+                self.iface = state.tzbot_iface = want
+                if mon is not None:
+                    mon.link_down(time.monotonic(), f"switching TZBOT link to {want.upper()}")
+        finally:
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)

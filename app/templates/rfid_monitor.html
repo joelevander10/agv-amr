@@ -390,7 +390,9 @@ function tzPoll() {
     var lw = d.last_write && d.last_write.time ? d.last_write.time + ' ' + (d.last_write.ok ? 'tag ' + d.last_write.tag + (d.last_write.verified ? ' (read back)' : ' (acknowledged)') : '<span class="bad">failed</span>') : '—';
     kv('tz-kv', [
       ['TAG UNDER READER', under],
-      ['READER LINK', d.interface === 'rs485' ? 'RS485 (read + write on one adapter)' : 'CAN node ' + d.node + ' (write over the serial adapter)'],
+      ['READER LINK', d.interface === 'auto'
+          ? (d.iface_now === 'can' ? '<span class="bad">CAN node ' + d.node + ' (RS485 failed, retrying)</span>' : 'RS485 (CAN as fallback)')
+          : d.interface === 'rs485' ? 'RS485 (read + write on one adapter)' : 'CAN node ' + d.node + ' (write over the serial adapter)'],
       ['SERIAL PORT', d.port ? esc(d.port) + ' @ ' + d.baud + (d.port_setting === 'auto' ? ' (auto)' : '') : '<span class="bad">no USB serial adapter</span>'],
       ['AGV MODE', esc(d.mode) + (locked ? ' &nbsp;<span class="bad">stop the AGV to write</span>' : '')],
       ['LAST WRITE', lw]

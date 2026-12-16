@@ -66,7 +66,7 @@ class CANReader(SensorDriver):
                 state.can_last_rx = time.time()
                 # TZBOT RFID on the same bus (rfid.TYPE "tzbot"): its frames go
                 # to drivers/rfid_tzbot.py through state.tzbot_frames.
-                tz_ids = set(pdo_ids(config.RFID_TZBOT_NODE)) if config.RFID_TZBOT_ON_CAN else set()
+                tz_ids = set(pdo_ids(config.RFID_TZBOT_NODE)) if config.RFID_TZBOT_CAN_RX else set()
                 if tz_ids:
                     from core import can_monitor as _cm
                     for _cid, _what in pdo_ids(config.RFID_TZBOT_NODE).items():
@@ -74,7 +74,7 @@ class CANReader(SensorDriver):
                     _cm.NAMES[0x700 + config.RFID_TZBOT_NODE] = "TZBOT RFID heartbeat"
                 # The TZBOT is a CANopen node: it stays PRE-OPERATIONAL (no
                 # data, heartbeat 0x700+node = 7F) until it gets an NMT start.
-                tz_hb = 0x700 + config.RFID_TZBOT_NODE if config.RFID_TZBOT_ON_CAN else None
+                tz_hb = 0x700 + config.RFID_TZBOT_NODE if config.RFID_TZBOT_CAN_RX else None
                 tz_start_t = 0.0
 
                 def _tz_start(why):

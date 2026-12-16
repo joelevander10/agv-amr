@@ -348,11 +348,16 @@ RFID_TZBOT_INTERFACE  = str(_params["rfid"].get("TZBOT_INTERFACE", "can")).lower
 RFID_TZBOT_RS485_MODE = str(_params["rfid"].get("TZBOT_RS485_MODE", "broadcast")).lower()
 RFID_TZBOT_RS485_ADDR = int(_params["rfid"].get("TZBOT_RS485_ADDR", 10))
 RFID_TZBOT_POLL_S     = float(_params["rfid"].get("TZBOT_POLL_S", 0.01))
-if RFID_TZBOT_INTERFACE not in ("can", "rs485"):
-    raise ValueError(f"rfid.TZBOT_INTERFACE must be can or rs485, not {RFID_TZBOT_INTERFACE!r}")
+# "auto": RS485 first; after TZBOT_RS485_TRIES failed RS485 attempts in a row
+# use CAN, back to RS485 as soon as it works again (drivers/rfid_tzbot_serial.py
+# TzbotAutoReader).
+RFID_TZBOT_RS485_TRIES = int(_params["rfid"].get("TZBOT_RS485_TRIES", 2))
+if RFID_TZBOT_INTERFACE not in ("can", "rs485", "auto"):
+    raise ValueError(f"rfid.TZBOT_INTERFACE must be can, rs485 or auto, not {RFID_TZBOT_INTERFACE!r}")
 if RFID_TZBOT_RS485_MODE not in ("broadcast", "poll"):
     raise ValueError(f"rfid.TZBOT_RS485_MODE must be broadcast or poll, not {RFID_TZBOT_RS485_MODE!r}")
-RFID_TZBOT_ON_CAN = RFID_TYPE == "tzbot" and RFID_TZBOT_INTERFACE == "can"
+RFID_TZBOT_ON_CAN = RFID_TYPE == "tzbot" and RFID_TZBOT_INTERFACE == "can"          # CAN only
+RFID_TZBOT_CAN_RX = RFID_TYPE == "tzbot" and RFID_TZBOT_INTERFACE in ("can", "auto")   # CAN frames used
 # RFID_COMMANDS kept for backwards-compat if old parameters.json is used
 RFID_COMMANDS       = _params.get("rfid_commands", {})
 SEQUENCE_STOP_DELAY = _params["rfid"]["SEQUENCE_STOP_DELAY"]
