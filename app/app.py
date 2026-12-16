@@ -707,9 +707,11 @@ def api_rfid_tzbot():
     from core.tzbot_writer import find_port, list_ports_info
     if config.RFID_TYPE != "tzbot":
         return jsonify({"enabled": False})
+    from core.tzbot_writer import _answered_baud
+    port = find_port(config.RFID_TZBOT_SERIAL_PORT)
     return jsonify({"enabled": True, "live": _tzbot_live(), "node": config.RFID_TZBOT_NODE,
-                    "port_setting": config.RFID_TZBOT_SERIAL_PORT, "port": find_port(config.RFID_TZBOT_SERIAL_PORT),
-                    "baud": config.RFID_TZBOT_SERIAL_BAUD, "ports": list_ports_info(),
+                    "port_setting": config.RFID_TZBOT_SERIAL_PORT, "port": port,
+                    "baud": _answered_baud.get(port, config.RFID_TZBOT_SERIAL_BAUD), "ports": list_ports_info(),
                     "mode": _state.current_mode if _state is not None else None, "last_write": _tzbot_last_write})
 
 
@@ -719,7 +721,8 @@ def api_rfid_tzbot_write():
     (not RUNNING / EMERGENCY / AUTOTUNE / ROTATING) and a tag under the reader
     (CAN strength > 0) unless "force" is set."""
     import config
-    from core.tzbot_writer import WriteError, find_port, write_id
+    from core import tzbot_writer as _tw
+    from core.tzbot_writer import WriteError, find_port
     if config.RFID_TYPE != "tzbot":
         return jsonify({"ok": False, "error": "rfid.TYPE is not tzbot"}), 400
     mode = _state.current_mode if _state is not None else None
@@ -745,7 +748,7 @@ def api_rfid_tzbot_write():
     try:
         old = live["id"] if live else None
         try:
-            r = write_id(port, config.RFID_TZBOT_SERIAL_BAUD, tag_id)
+            r = _tw.write_id_any_baud(port, config.RFID_TZBOT_SERIAL_BAUD, tag_id)
         except WriteError as e:
             _tzbot_last_write.update({"time": time.strftime("%H:%M:%S"), "id": tag_id, "ok": False, "error": str(e)})
             logger.warning("[TZBOT] write %d failed: %s", tag_id, e)
@@ -761,11 +764,15 @@ def api_rfid_tzbot_write():
                 break
             time.sleep(0.05)
         _tzbot_last_write.update({"time": time.strftime("%H:%M:%S"), "id": tag_id, "tag": "%04X" % (tag_id & 0xFFFF),
-                                  "ok": True, "verified": verified, "port": port, "tries": r["tries"]})
+                                  "ok": True, "verified": verified, "port": port, "tries": r["tries"],
+                                  "baud": r.get("baud")})
+        if r.get("baud") and r["baud"] != config.RFID_TZBOT_SERIAL_BAUD:
+            logger.warning("[TZBOT] the reader answered at %s baud, not the profile's %s - set rfid.TZBOT_SERIAL_BAUD "
+                           "to %s", r["baud"], config.RFID_TZBOT_SERIAL_BAUD, r["baud"])
         logger.info("[TZBOT] tag ID %d (%04X) written via %s (old %s, verified %s)", tag_id, tag_id & 0xFFFF,
                      port, old, verified)
         return jsonify({"ok": True, "verified": verified, "port": port, "tries": r["tries"], "ms": r["ms"],
-                        "tag": "%04X" % (tag_id & 0xFFFF)})
+                        "baud": r.get("baud"), "tag": "%04X" % (tag_id & 0xFFFF)})
     finally:
         _tzbot_write_lock.release()
 
@@ -1462,4 +1469,4 @@ def run_server(state, engine=None, manager=None):
     _engine  = engine
     _manager = manager
     logger.info("[Flask] Dashboard at http://%s:5000", config.LOCAL_IP)
-    app.run(host="0.0.0.0", port=5000, debug=False, use_reloader=False)
+    app.run(host="0.0.0.0", port=5000, debug=False, use_reloader=False)

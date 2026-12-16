@@ -50,6 +50,28 @@ def test_write_id_no_answer():
         tw.write_id("fake", 115200, 172, timeout=0.3, serial_factory=lambda: FakeSerial(answer=False))
 
 
+def test_any_baud_finds_the_readers_baud():
+    """Reader on 9600 (TZBOT default; RS485 cannot do 115200): profile 115200 gets no answer."""
+    tw._answered_baud.clear()
+    tried = []
+
+    def factory_for(b):
+        tried.append(b)
+        return FakeSerial(delay_writes=1, answer=(b == 9600))
+    r = tw.write_id_any_baud("fake", 115200, 172, factory_for=factory_for)
+    assert r["ok"] and r["baud"] == 9600 and tried[:2] == [115200, 9600]
+    tried.clear()
+    tw.write_id_any_baud("fake", 115200, 173, factory_for=factory_for)      # remembered: 9600 first
+    assert tried == [9600]
+
+
+def test_any_baud_no_answer_lists_rates():
+    tw._answered_baud.clear()
+    with pytest.raises(tw.WriteError) as e:
+        tw.write_id_any_baud("fake", 115200, 172, factory_for=lambda b: FakeSerial(answer=False))
+    assert "9600" in str(e.value) and "38400" in str(e.value)
+
+
 @pytest.fixture
 def client(monkeypatch):
     loop = asyncio.new_event_loop()
@@ -67,7 +89,7 @@ def test_api_write(client, monkeypatch):
     c, st = client
     calls = []
     monkeypatch.setattr(tw, "find_port", lambda s: "/dev/ttyUSB0")
-    monkeypatch.setattr(tw, "write_id", lambda p, b, i, **k: calls.append((p, b, i)) or {"ok": True, "tries": 1, "ms": 12})
+    monkeypatch.setattr(tw, "write_id_any_baud", lambda p, b, i, **k: calls.append((p, b, i)) or {"ok": True, "tries": 1, "ms": 12, "baud": b})
     # no tag under the reader -> refused unless forced
     st.tzbot_live = {"id": 0xAC, "strength": 0, "t": time.time()}
     r = c.post("/api/rfid/tzbot/write", json={"id": 171})

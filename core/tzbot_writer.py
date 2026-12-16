@@ -11,7 +11,10 @@ reading and a USB-RS232 (or RS485) adapter on its serial wires is used to write:
 
 Profile: rfid.TZBOT_SERIAL_PORT ("auto" = the first USB serial port that is not
 the CANable; or e.g. /dev/serial/by-id/usb-FTDI_...), rfid.TZBOT_SERIAL_BAUD
-(the reader's RS232/RS485 baud, 115200 on AGV1).
+(the reader's RS232/RS485 baud, tried first). The TZBOT manual: serial default
+9600 baud, RS485 only 9600 / 19200 / 38400. So when the reader does not answer
+at that baud, write_id_any_baud() tries the other usual rates and remembers the
+one that answered for that port (until the AGV software restarts).
 
 Set ID frame (RFIDToolCom V2.2):  AA 51 0B 00 00  D1 D2 D3 D4 D5 D6 D7 D8  AC
   D1..D4 = ID bits 31..0 (big endian), D5..D8 = bits 63..32. The reader answers
@@ -24,6 +27,10 @@ import time
 
 CANABLE_VID, CANABLE_PID = 0x16D0, 0x117E
 ACK = bytes([0xAA, 0x52, 0x04, 0x01, 0x00])
+
+
+BAUDS = (9600, 19200, 38400, 57600, 115200)
+_answered_baud = {}          # port -> baud the reader answered at
 
 
 class WriteError(Exception):
@@ -95,3 +102,25 @@ def write_id(port: str, baud: int, tag_id: int, timeout: float = 3.0, serial_fac
             ser.close()
         except Exception:
             pass
+
+
+def write_id_any_baud(port: str, baud: int, tag_id: int, factory_for=None) -> dict:
+    """write_id() at the baud that worked last time on this port, then the profile
+    baud, then the other usual rates. Returns write_id()'s dict plus "baud"."""
+    order = []
+    for b in (_answered_baud.get(port), int(baud)) + BAUDS:
+        if b and b not in order:
+            order.append(b)
+    for i, b in enumerate(order):
+        fac = (lambda b=b: factory_for(b)) if factory_for else None
+        try:
+            r = write_id(port, b, tag_id, timeout=1.0 if i == 0 else 0.6, serial_factory=fac)
+        except WriteError as e:
+            if str(e).startswith("cannot open"):
+                raise
+            continue
+        _answered_baud[port] = b
+        r["baud"] = b
+        return r
+    raise WriteError(f"no answer from the reader on {port} at {', '.join(map(str, order))} baud - check the "
+                     f"serial wiring (RS485: A/B swapped? GND; RS232: TX/RX crossed, GND) and that the reader has power")

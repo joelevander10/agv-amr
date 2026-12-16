@@ -463,7 +463,7 @@ SNAPSHOTS list, or press **SAVE SNAPSHOT NOW**. Settings: profile block `can_mon
   serial line with a USB-RS232 adapter on **white = reader TX → adapter RX, grey = reader RX ← adapter TX, blue = GND**
   (or USB-RS485 on yellow A / green B). The reader keeps reading on CAN at the same time. `rfid.TZBOT_SERIAL_PORT`
   `"auto"` = the first USB serial port that is not the CANable (or a fixed `/dev/serial/by-id/...` path),
-  `TZBOT_SERIAL_BAUD` = the reader's RS232/RS485 baud (115200). Park the AGV with the floor tag under the reader
+  `TZBOT_SERIAL_BAUD` = the reader's RS232/RS485 baud, tried first; with no answer the AGV also tries 9600 / 19200 / 38400 / 57600 / 115200 (TZBOT default 9600, RS485 max 38400) and remembers the one that answered. On Ubuntu a CH340 adapter only appears as `/dev/ttyUSB0` after `sudo apt remove brltty`. Park the AGV with the floor tag under the reader
   (the panel shows its strength), type the AGV tag (hex, e.g. `00AC`, or decimal), press WRITE. Refused while the AGV
   is RUNNING / EMERGENCY / AUTOTUNE / ROTATING, and with no tag under the reader (unless confirmed). The reader shows
   the new ID only after the tag has left its field and come back: drive off and back over it in MANUAL to check.
