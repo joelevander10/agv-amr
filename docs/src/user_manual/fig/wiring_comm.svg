@@ -38,8 +38,8 @@
 <text x="52" y="90" font-size="13.5" text-anchor="start" font-weight="bold" fill="#1d2433">USB keypad dongle</text>
 <text x="52" y="108" font-size="11" text-anchor="start" font-weight="normal" fill="#6b7280">XING WEI (evdev)</text>
 <rect x="40" y="152" width="230" height="56" rx="6" fill="#fff" stroke="#1d2433" stroke-width="1.6"/>
-<text x="52" y="175" font-size="13.5" text-anchor="start" font-weight="bold" fill="#1d2433">USB-RS232 adapter</text>
-<text x="52" y="193" font-size="11" text-anchor="start" font-weight="normal" fill="#6b7280">optional · tag writing · 115200</text>
+<text x="52" y="175" font-size="13.5" text-anchor="start" font-weight="bold" fill="#1d2433">USB-RS485 adapter</text>
+<text x="52" y="193" font-size="11" text-anchor="start" font-weight="normal" fill="#6b7280">TZBOT read + write · 38400</text>
 <rect x="40" y="265" width="230" height="64" rx="6" fill="#fcf4f4" stroke="#8e1b1b" stroke-width="1.6"/>
 <text x="52" y="288" font-size="13.5" text-anchor="start" font-weight="bold" fill="#1d2433">CANable2 USB-CAN</text>
 <text x="52" y="305" font-size="11" text-anchor="start" font-weight="normal" fill="#6b7280">slcan · 500 kbit/s</text>
@@ -81,18 +81,14 @@
 <circle cx="360" cy="492" r="3.5" fill="#1d3c78"/>
 <rect x="560" y="560" width="250" height="150" rx="6" fill="#eef2f9" stroke="#1d3c78" stroke-width="1.6"/>
 <text x="572" y="583" font-size="13.5" text-anchor="start" font-weight="bold" fill="#1d2433">TZBOT TZS-RFID-T0030-B</text>
-<text x="572" y="601" font-size="11.5" text-anchor="start" font-weight="normal" fill="#6b7280">CAN node 4 · Broadcast 10 ms</text>
-<text x="572" y="617" font-size="11.5" text-anchor="start" font-weight="normal" fill="#6b7280">0x184 ID · 0x284 strength</text>
-<text x="572" y="633" font-size="11.5" text-anchor="start" font-weight="normal" fill="#6b7280">0x384 counter · 0x704 heartbeat</text>
-<polyline points="600,470 600,560" fill="none" stroke="#8e1b1b" stroke-width="2" stroke-linejoin="round"/>
-<circle cx="600" cy="470" r="3.5" fill="#8e1b1b"/>
-<polyline points="620,492 620,560" fill="none" stroke="#1d3c78" stroke-width="2" stroke-linejoin="round"/>
-<circle cx="620" cy="492" r="3.5" fill="#1d3c78"/>
-<text x="572" y="668" font-size="11" text-anchor="start" font-weight="bold" fill="#1d2433">brown CAN_H · pink CAN_L · red +24 V · blue 0 V</text>
-<text x="572" y="684" font-size="11" text-anchor="start" font-weight="bold" fill="#1d2433">serial: white TX · grey RX · blue GND</text>
-<text x="572" y="700" font-size="10.5" text-anchor="start" font-weight="normal" fill="#6b7280">(RS485: yellow A · green B)</text>
-<polyline points="810,680 850,680 850,740 20,740 20,180 40,180" fill="none" stroke="#6b7280" stroke-width="1.4" stroke-linejoin="round" stroke-dasharray="6 4"/>
-<text x="430" y="734" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#6b7280">RS232 to the USB-RS232 adapter — only for writing tags (WRITE TAG, 7.7)</text>
+<text x="572" y="601" font-size="11.5" text-anchor="start" font-weight="normal" fill="#6b7280">RS485 Mode · Broadcast 10 ms · 38400</text>
+<text x="572" y="617" font-size="11.5" text-anchor="start" font-weight="normal" fill="#6b7280">frame AA 53 29 01 … AE (16 bytes)</text>
+<text x="572" y="633" font-size="11.5" text-anchor="start" font-weight="normal" fill="#6b7280">not on the CAN bus</text>
+<text x="572" y="668" font-size="11" text-anchor="start" font-weight="bold" fill="#1d2433">yellow A · green B · blue GND · red +24 V</text>
+<text x="572" y="684" font-size="11" text-anchor="start" font-weight="bold" fill="#1d2433">pink / brown (CAN): not connected, insulate</text>
+<text x="572" y="700" font-size="10.5" text-anchor="start" font-weight="normal" fill="#6b7280">white / grey (RS232): not used</text>
+<polyline points="810,680 850,680 850,740 20,740 20,180 40,180" fill="none" stroke="#1d3c78" stroke-width="2" stroke-linejoin="round"/>
+<text x="430" y="734" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#1d3c78">RS485 (yellow A · green B · GND) to the USB-RS485 adapter — reads tags and writes tag IDs</text>
 <rect x="40" y="560" width="220" height="90" rx="6" fill="#fff" stroke="#6b7280" stroke-width="1.6" stroke-dasharray="6 4"/>
 <text x="52" y="582" font-size="13" text-anchor="start" font-weight="bold" fill="#6b7280">Calibration encoder</text>
 <text x="52" y="599" font-size="11" text-anchor="start" font-weight="normal" fill="#6b7280">CANopen node 1 · 125 kbit/s</text>

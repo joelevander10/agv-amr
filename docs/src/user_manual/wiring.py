@@ -196,7 +196,7 @@ def comm_diagram():
 
     # USB side
     usb = [(95, "USB keypad dongle", "XING WEI (evdev)"),
-           (180, "USB-RS232 adapter", "optional · tag writing · 115200")]
+           (180, "USB-RS485 adapter", "TZBOT read + write · 38400")]
     for y, a, b in usb:
         s.rect(40, y - 28, 230, 56, fill="#fff")
         s.text(52, y - 5, a, 13.5, weight="bold"); s.text(52, y + 13, b, 11, fill=GREY)
@@ -228,23 +228,24 @@ def comm_diagram():
     s.text(770, yl + 32, "(far end of the bus)", 10.5, "middle", fill=GREY)
 
     # MGS1600
-    def node(x, w, title, lines, ch, cl, extra=None, fill="#fff", stroke=INK):
+    def node(x, w, title, lines, ch, cl, extra=None, fill="#fff", stroke=INK, can=True):
         s.rect(x, 560, w, 120 if not extra else 150, fill=fill, stroke=stroke)
         s.text(x + 12, 583, title, 13.5, weight="bold")
         for k, t in enumerate(lines):
             s.text(x + 12, 601 + k * 16, t, 11.5, fill=GREY)
-        s.line([(ch, yh), (ch, 560)], stroke=DARK_RED, sw=2); s.dot(ch, yh, 3.5, DARK_RED)
-        s.line([(cl, yl), (cl, 560)], stroke=BLUE, sw=2); s.dot(cl, yl, 3.5, BLUE)
+        if can:
+            s.line([(ch, yh), (ch, 560)], stroke=DARK_RED, sw=2); s.dot(ch, yh, 3.5, DARK_RED)
+            s.line([(cl, yl), (cl, 560)], stroke=BLUE, sw=2); s.dot(cl, yl, 3.5, BLUE)
     node(300, 220, "MGS1600 guide sensor", ["Roboteq · CAN node 6", "0x186 · ~10 frames/s", "front, 20–40 mm over the tape"], 340, 360)
-    node(560, 250, "TZBOT TZS-RFID-T0030-B", ["CAN node 4 · Broadcast 10 ms", "0x184 ID · 0x284 strength", "0x384 counter · 0x704 heartbeat"],
-         600, 620, extra=True, fill="#eef2f9", stroke=BLUE)
+    node(560, 250, "TZBOT TZS-RFID-T0030-B", ["RS485 Mode · Broadcast 10 ms · 38400", "frame AA 53 29 01 … AE (16 bytes)", "not on the CAN bus"],
+         600, 620, extra=True, fill="#eef2f9", stroke=BLUE, can=False)
     # TZBOT cable colours
-    s.text(572, 668, "brown CAN_H · pink CAN_L · red +24 V · blue 0 V", 11, weight="bold", fill=INK)
-    s.text(572, 684, "serial: white TX · grey RX · blue GND", 11, weight="bold", fill=INK)
-    s.text(572, 700, "(RS485: yellow A · green B)", 10.5, fill=GREY)
-    # serial link back to the USB-RS232 (dashed)
-    s.line([(810, 680), (850, 680), (850, 740), (20, 740), (20, 180), (40, 180)], stroke=GREY, sw=1.4, dash="6 4")
-    s.text(430, 734, "RS232 to the USB-RS232 adapter — only for writing tags (WRITE TAG, 7.7)", 11.5, "middle", fill=GREY)
+    s.text(572, 668, "yellow A · green B · blue GND · red +24 V", 11, weight="bold", fill=INK)
+    s.text(572, 684, "pink / brown (CAN): not connected, insulate", 11, weight="bold", fill=INK)
+    s.text(572, 700, "white / grey (RS232): not used", 10.5, fill=GREY)
+    # RS485 link back to the USB-RS485 adapter
+    s.line([(810, 680), (850, 680), (850, 740), (20, 740), (20, 180), (40, 180)], stroke=BLUE, sw=2)
+    s.text(430, 734, "RS485 (yellow A · green B · GND) to the USB-RS485 adapter — reads tags and writes tag IDs", 11.5, "middle", fill=BLUE)
     # calibration encoder
     s.rect(40, 560, 220, 90, fill="#fff", dash="6 4", stroke=GREY)
     s.text(52, 582, "Calibration encoder", 13, weight="bold", fill=GREY)

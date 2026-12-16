@@ -333,6 +333,20 @@ RFID_TZBOT_SERIAL_PORT = str(_params["rfid"].get("TZBOT_SERIAL_PORT", "auto"))
 RFID_TZBOT_SERIAL_BAUD = int(_params["rfid"].get("TZBOT_SERIAL_BAUD", 115200))
 if RFID_TYPE not in ("chafon", "tzbot"):
     raise ValueError(f"rfid.TYPE must be chafon or tzbot, not {RFID_TYPE!r}")
+# How the AGV talks to the TZBOT: "can" (shared bus with the MGS1600,
+# drivers/rfid_tzbot.py) or "rs485" (USB-RS485 adapter on yellow A / green B,
+# drivers/rfid_tzbot_serial.py; reading and writing over the same port).
+# RS485_MODE "broadcast" (reader sends by itself) or "poll" (Modbus RTU 04,
+# slave RS485_ADDR = the RS485 Node ID in the TZBOT tool, every POLL_S).
+RFID_TZBOT_INTERFACE  = str(_params["rfid"].get("TZBOT_INTERFACE", "can")).lower()
+RFID_TZBOT_RS485_MODE = str(_params["rfid"].get("TZBOT_RS485_MODE", "broadcast")).lower()
+RFID_TZBOT_RS485_ADDR = int(_params["rfid"].get("TZBOT_RS485_ADDR", 10))
+RFID_TZBOT_POLL_S     = float(_params["rfid"].get("TZBOT_POLL_S", 0.01))
+if RFID_TZBOT_INTERFACE not in ("can", "rs485"):
+    raise ValueError(f"rfid.TZBOT_INTERFACE must be can or rs485, not {RFID_TZBOT_INTERFACE!r}")
+if RFID_TZBOT_RS485_MODE not in ("broadcast", "poll"):
+    raise ValueError(f"rfid.TZBOT_RS485_MODE must be broadcast or poll, not {RFID_TZBOT_RS485_MODE!r}")
+RFID_TZBOT_ON_CAN = RFID_TYPE == "tzbot" and RFID_TZBOT_INTERFACE == "can"
 # RFID_COMMANDS kept for backwards-compat if old parameters.json is used
 RFID_COMMANDS       = _params.get("rfid_commands", {})
 SEQUENCE_STOP_DELAY = _params["rfid"]["SEQUENCE_STOP_DELAY"]

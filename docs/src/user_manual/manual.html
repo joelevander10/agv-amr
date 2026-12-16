@@ -17,7 +17,7 @@
 <table class="coverkv">
   <tr><td>Units</td><td>AGV1 KIM2A (profile <code>agv1_kim</code>) and AGV2 on Kayaba hardware (profile <code>agv2_kim</code>)</td></tr>
   <tr><td>Controller software</td><td>repo agv-amr, branch agv-kim2a (14 Dec 2026)</td></tr>
-  <tr><td>Edition</td><td>1.7 — 16 December 2026</td></tr>
+  <tr><td>Edition</td><td>1.8 — 16 December 2026</td></tr>
   <tr><td>Prepared by</td><td>Jo'el Evander</td></tr>
 </table>
 
@@ -70,7 +70,7 @@
   <tr><th><b>Part</b></th><th><b>Description</b></th></tr>
   <tr><td>Drive</td><td>Two BLDC drive wheels (Ø 180 mm, gearbox 1:30) with motor drivers. Speed by analog voltage (0–5 V), direction and brake by digital outputs.</td></tr>
   <tr><td>Guide sensor</td><td>Roboteq MGS1600 magnetic guide sensor at the front, on CAN. Reports the tape position (left and right track) and the left / right markers.</td></tr>
-  <tr><td>RFID reader</td><td>TZBOT TZS-RFID-T0030-B HF reader (13.56 MHz) under the AGV, on the same CAN bus as the MGS1600 (node 4). Reads the ISO 15693 route tags. AGV2 still has a Chafon UHF reader on Ethernet.</td></tr>
+  <tr><td>RFID reader</td><td>TZBOT TZS-RFID-T0030-B HF reader (13.56 MHz) under the AGV, on RS485 through a USB-RS485 adapter (reading and writing tags). Reads the ISO 15693 route tags. AGV2 still has a Chafon UHF reader on Ethernet.</td></tr>
   <tr><td>Lidar</td><td>Safety lidar at the front with outer, middle and inner fields and a ready output, wired to the DIO module.</td></tr>
   <tr><td>Control box</td><td>AGV PC (Ubuntu, controller software and web HMI), DIO module (16 DI / 16 DO), AO module (2 analog outputs), CANable2 CAN adapter (MGS1600 + RFID reader), optional USB-RS232 adapter for writing tags (7.7).</td></tr>
   <tr><td>Operator panel</td><td>START, RESET, MAN/AUTO selector, EMERGENCY stop.</td></tr>
@@ -84,7 +84,7 @@
 <table class="keep"><colgroup><col style="width:28.5%"><col style="width:31.1%"><col style="width:40.3%"></colgroup>
   <tr><th><b>Setting</b></th><th><b>AGV1 (agv1_kim)</b></th><th><b>AGV2 (agv2_kim)</b></th></tr>
   <tr><td>AGV PC address</td><td>192.168.2.100</td><td>192.168.2.20</td></tr>
-  <tr><td>RFID reader</td><td>TZBOT on CAN, node 4 (<code>rfid.TYPE "tzbot"</code>)</td><td>Chafon UHF, 192.168.3.200 (<code>"chafon"</code>)</td></tr>
+  <tr><td>RFID reader</td><td>TZBOT on RS485 (<code>rfid.TYPE "tzbot"</code>, <code>TZBOT_INTERFACE "rs485"</code>)</td><td>Chafon UHF, 192.168.3.200 (<code>"chafon"</code>)</td></tr>
   <tr><td>DIO / AO modules</td><td>192.168.1.31 /.30</td><td>192.168.1.31 /.30 (its own modules)</td></tr>
   <tr><td>Inputs</td><td>normal</td><td>inverted (<code>DI_FLIPPED 1</code>)</td></tr>
   <tr><td>START button</td><td>DI0</td><td>none: start with keypad G or web START</td></tr>
@@ -103,8 +103,8 @@
   <tr><th><b>Item</b></th><th><b>Value</b></th></tr>
   <tr><td>Type</td><td>Differential-drive, magnetic-tape guided AGV (AUTO forward only; MANUAL forward, reverse, spin, curve)</td></tr>
   <tr><td>Guidance</td><td>Roboteq MGS1600, CAN 500 kbit/s, node 6 (COB-ID 0x186), ~10 frames/s; 30 mm tape; left/right track and markers</td></tr>
-  <tr><td>RFID reader</td><td>TZBOT TZS-RFID-T0030-B, 13.56 MHz, ISO 15693 / ICODE SLIX tags; CANopen node 4 on the same bus, ID / strength / counter every 10 ms</td></tr>
-  <tr><td>Route control</td><td>ISO 15693 RFID tags (TZBOT HF reader on CAN, node 4) and MGS1600 markers</td></tr>
+  <tr><td>RFID reader</td><td>TZBOT TZS-RFID-T0030-B, 13.56 MHz, ISO 15693 / ICODE SLIX tags; RS485 broadcast every 10 ms (state, strength, ID); CAN still possible with <code>TZBOT_INTERFACE "can"</code></td></tr>
+  <tr><td>Route control</td><td>ISO 15693 RFID tags (TZBOT HF reader on RS485) and MGS1600 markers</td></tr>
   <tr><td>Drive wheels</td><td>Ø 0.18 m, gearbox 1:30, track width 0.46 m</td></tr>
   <tr><td>Motor command</td><td>AO0 left / AO1 right, 0–5 V (module 0–10 V, 12-bit); motor map L: rpm = 647.5·V − 177.1, R: rpm = 644.9·V − 149.55</td></tr>
   <tr><td>Top speed</td><td>≈ 0.96 m/s at the 5 V command limit (MAX mode is set to 1.0 m/s)</td></tr>
@@ -171,7 +171,7 @@
 <table class="keep"><colgroup><col style="width:10.9%"><col style="width:89.1%"></colgroup>
   <tr><th><b>Sensor</b></th><th><b>Mounting and set-up</b></th></tr>
   <tr><td>MGS1600</td><td>Centred over the tape at the front, 20–40 mm above the floor. Set tape width 25 mm for 30 mm tape (<code>^TWDT 0</code>), polarity North on top (<code>TPOL 1</code>), zero-calibrate away from steel (<code>%ZERO</code>), save (<code>%EESAV</code>). CAN node 6, 500 kbit/s. Measure the distance from the wheel axle to the sensor and enter it as <code>kinematics.SENSOR_LOOKAHEAD_M</code> (now 0.076 m).</td></tr>
-  <tr><td>RFID reader</td><td>TZBOT under the AGV over the tag line, face down, about 35 mm above the floor. Set it once with the TZBOT RFID Tool: interface <b>CAN</b>, 500 kbit/s, node <b>4</b>, mode <b>Broadcast</b>, period <b>10 ms</b>. Then drive over every tag at HIGH and check the RFID page: several reads per pass, no WEAK passes.</td></tr>
+  <tr><td>RFID reader</td><td>TZBOT under the AGV over the tag line, face down, about 35 mm above the floor. Set it once with the TZBOT RFID Tool (connect at 9600 over the USB-RS485 adapter, <b>Load</b> first): interface <b>RS485 Mode</b>, <b>38400</b>, Node ID <b>10</b>, mode <b>Broadcast</b>, cycle <b>10 ms</b>, <b>Save</b>, power the reader off and on. Wire yellow A, green B, blue GND to the adapter; pink / brown (CAN) stay unconnected. Then drive over every tag at HIGH and check the RFID page: several reads per pass, no WEAK passes.</td></tr>
   <tr><td>Lidar</td><td>At the front, facing the travel direction, fields set in the lidar's own software. Field outputs wired normally closed (ON = clear, OFF = object; a broken wire stops the AGV).</td></tr>
   <tr><td>Station prox</td><td>Magnetic proximity sensor on DI8; switches ON over the station target.</td></tr>
 </table>
@@ -204,11 +204,11 @@
 
   <tr><td>Trolley PLC</td><td>192.168.4.10:1280</td><td>SLMP / MC binary</td></tr>
   <tr><td>MGS1600</td><td>CAN node 6 via CANable2 USB (VID 16D0, PID 117E)</td><td>CAN 500 kbit/s (slcan)</td></tr>
-  <tr><td>RFID reader (TZBOT)</td><td>CAN node 4 on the same CANable2: 0x184 ID, 0x284 strength, 0x384 counter, 0x704 heartbeat</td><td>CANopen, 500 kbit/s</td></tr>
+  <tr><td>RFID reader (TZBOT)</td><td>USB-RS485 adapter (CH340 etc.) on yellow A / green B / blue GND; broadcast frame <code>AA 53 29 01 node state strength D1–D8 AE</code></td><td>RS485, 38400 (found by itself)</td></tr>
   <tr><td>Tag writing (optional)</td><td>USB-RS232 adapter (white / grey / blue) or USB-RS485 adapter (yellow A / green B / blue GND)</td><td>RS232 or RS485, baud found automatically</td></tr>
   <tr><td>RFID reader (AGV2)</td><td>Chafon 192.168.3.200:2022</td><td>TCP (CF frames, CRC)</td></tr>
 </table>
-<figure class="wiring"><!--INCLUDE fig/wiring_comm.svg--><figcaption>Figure 6. Communication wiring: Ethernet to the I/O modules and the PLC, USB to the keypad, CANable2 and (for tag writing) the USB-RS232 adapter, and the CAN bus with the MGS1600 and the TZBOT reader.</figcaption></figure>
+<figure class="wiring"><!--INCLUDE fig/wiring_comm.svg--><figcaption>Figure 6. Communication wiring: Ethernet to the I/O modules and the PLC, USB to the keypad, the CANable2 (CAN bus with the MGS1600) and the USB-RS485 adapter to the TZBOT reader.</figcaption></figure>
 <p>The AGV PC must reach every device: give it an address in each subnet (or route between them). Check all links with <code>python3 debugging/check_connections.py</code>. Give the PC a fixed Wi-Fi address so the tablet always finds the HMI.</p>
 <h2>4.5 AGV PC software</h2>
 <p>The code is on GitHub in the private repo <code>joelevander10/agv-amr</code>, branch <code>agv-kim2a</code>. The steps use the user <code>agv1-kim</code>; change it for another AGV.</p>
@@ -249,7 +249,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
   <li><b>Sensor:</b> put the AGV on the tape. HOME shows TAPE green and a position near 0 mm. Move the AGV sideways by hand: the position changes sign correctly.</li>
   <li><b>MANUAL drive:</b> in MANUAL drive forward, reverse, spin and curve with the keypad. The AGV must stop when you release the key.</li>
   <li><b>Wheel balance:</b> drive straight in MANUAL; if it pulls to one side set WHEEL BALANCE on PARAMS (9.2).</li>
-  <li><b>RFID:</b> open the RFID page: LINK must show CONNECTED (CAN node 4). Hold a tag under the reader: UNDER READER shows it with a strength.</li>
+  <li><b>RFID:</b> open the RFID page: LINK must show CONNECTED (RS485, port and baud). Hold a tag under the reader: UNDER READER shows it with a strength.</li>
   <li><b>Tags:</b> drive the route slowly and note every tag number on the RFID page (or write the profile numbers into the tags, 7.7). Replace placeholder tags in the profile and restart.</li>
   <li><b>Tuning:</b> run the PID auto-tune for SLOW, MEDIUM and HIGH on a clean straight (9.3).</li>
   <li><b>First AUTO run:</b> start with keypad 2 (SLOW) and a person at the emergency stop. Check every speed change, fork, station and the homepost stop.</li>
@@ -430,9 +430,9 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
 <p>Every AUTO trip is recorded (tape error, wheel rpm and voltage, PID terms, speed mode, both sensor tracks, RFID and mode events) and saved when AUTO ends. <b>SAVE CURRENT RUN</b> saves it at once; <b>DOWNLOAD LATEST 5 (ZIP)</b> gets the CSV files and plots. Send these files when reporting a driving problem. RESTART CONTROLLER is allowed only when not RUNNING.</p>
 <h2>7.7 RFID and writing tags</h2>
 <figure><img src="fig/rfid_page.png" style="width:370pt"><figcaption>Figure 17. RFID page (AGV1, TZBOT reader): reader link, WRITE TAG, tag passes and per-tag statistics.</figcaption></figure>
-<p>The RFID page shows what the reader sends, live. <b>RFID READER LINK</b>: CONNECTED (CAN node 4 on AGV1), the last tag, the tag under the reader now, reads and passes. A <b>pass</b> is all the reads of one tag until it has been gone for the pass gap (1 s). A <b>weak pass</b> (red) had so few reads (≤ 1) that one more lost read would have missed the tag: slow down before it, move tag and reader closer, or replace the tag. Signal: TZBOT strength out of 28 (higher is better; AGV2's Chafon shows RSSI in dBm). <b>TAG PASSES</b> lists each pass with mode, speed and line; <b>PER TAG</b> sums them per tag and shows whether the tag is in the profile. Every pass goes to <code>logs/rfid/passes_YYYYMMDD.csv</code>; a weak pass or a lost link also saves a snapshot (SAVE SNAPSHOT NOW saves one at once).</p>
+<p>The RFID page shows what the reader sends, live. <b>RFID READER LINK</b>: CONNECTED (RS485 on AGV1, with port and baud), the last tag, the tag under the reader now, reads and passes. A <b>pass</b> is all the reads of one tag until it has been gone for the pass gap (1 s). A <b>weak pass</b> (red) had so few reads (≤ 1) that one more lost read would have missed the tag: slow down before it, move tag and reader closer, or replace the tag. Signal: TZBOT strength out of 28 (higher is better; AGV2's Chafon shows RSSI in dBm). <b>TAG PASSES</b> lists each pass with mode, speed and line; <b>PER TAG</b> sums them per tag and shows whether the tag is in the profile. Every pass goes to <code>logs/rfid/passes_YYYYMMDD.csv</code>; a weak pass or a lost link also saves a snapshot (SAVE SNAPSHOT NOW saves one at once).</p>
 <h3>Writing a tag number from the AGV</h3>
-<p>The TZBOT can write a new ID into an ISO 15693 tag over its serial line. Connect a USB-RS232 adapter (white / grey / blue) or a USB-RS485 adapter (yellow A / green B / blue GND) between the reader and the AGV PC; the port is found by itself (<code>rfid.TZBOT_SERIAL_PORT "auto"</code>). The baud in the profile is tried first; if the reader does not answer, the AGV tries 9600, 19200, 38400, 57600 and 115200 (TZBOT default 9600; RS485 only up to 38400) and shows the one that answered on the RFID page. The reader keeps sending on CAN while it writes.</p>
+<p>The TZBOT can write a new ID into an ISO 15693 tag over its serial line. Connect a USB-RS232 adapter (white / grey / blue) or a USB-RS485 adapter (yellow A / green B / blue GND) between the reader and the AGV PC; the port is found by itself (<code>rfid.TZBOT_SERIAL_PORT "auto"</code>). The baud in the profile is tried first; if the reader does not answer, the AGV tries 9600, 19200, 38400, 57600 and 115200 (TZBOT default 9600; RS485 only up to 38400) and shows the one that answered on the RFID page. With <code>TZBOT_INTERFACE "rs485"</code> (AGV1) the same adapter that reads the tags also writes them, so nothing extra is needed; the reader keeps reporting tags while it writes.</p>
 <ol class="steps">
   <li>Stop the AGV (MANUAL or ARMED; WRITE is locked while RUNNING, in EMERGENCY, auto-tune and rotate) with the new tag under the reader. TAG UNDER READER must show a tag and a strength.</li>
   <li>Type the AGV tag in hex as used in the profile (e.g. <code>00AC</code>), or switch to DECIMAL. The page shows the ID that will be written.</li>
@@ -440,7 +440,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
 </ol>
 <div class="callout note">
 <h4>Desk use and the TZBOT RFID Tool</h4>
-<p>For writing many tags at a desk use the TZBOT RFID Tool (Mac / Windows) with the reader on RS232. Set the reader's interface back to <b>CAN</b> before it goes on the AGV: in CAN or RS485 mode its RS232 output is slow (about 0.5 frames/s), and in RS232 mode it sends nothing on CAN.</p>
+<p>For writing many tags at a desk use the TZBOT RFID Tool (Mac / Windows) with the reader on RS232. Set the reader back to <b>RS485 Mode, 38400, Broadcast, 10 ms</b> before it goes on the AGV (or CAN, 500k, node 4 if the profile says <code>TZBOT_INTERFACE "can"</code>): the reader sends on one interface only, and <b>Save</b> writes every field shown, so press <b>Load</b> first.</p>
 </div>
 <h2>7.8 CAN monitor</h2>
 <p>The CAN page keeps the last seconds of every CAN frame in and out (MGS1600 0x186, TZBOT 0x184 / 0x284 / 0x384 / 0x704, NMT): link status, error counters (error frames, send failures, short frames, link losses, gaps), a per-ID table with rate and longest gap, and live frames with PAUSE. When the AGV stops unexpectedly (EMERGENCY, SYSTEM ERROR, tape lost, sensor fault, CAN silent) the buffer is saved to <code>logs/can/</code>; SAVE SNAPSHOT NOW saves it at once. Send these files with a run log when reporting a stop.</p>
@@ -674,6 +674,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
   <tr><td>motor_test.py, analog_output.py</td><td>Drive a motor / set an AO voltage for wiring checks</td></tr>
   <tr><td>can_reader.py</td><td>Raw MGS1600 CAN frames</td></tr>
   <tr><td>rfid_reader.py</td><td>Raw RFID reads (Chafon)</td></tr>
+  <tr><td>tzbot_rs485_test.py</td><td>TZBOT reader on RS485 alone: finds the port and baud, prints every tag change with strength (<code>--poll 10</code> for Modbus poll mode). Stop the AGV software first.</td></tr>
   <tr><td>tzbot_can_test.py</td><td>TZBOT reader on CAN alone (also from a laptop with a CANable): sends NMT start, prints ID / strength / counter; <code>--changes</code>, <code>--all</code>, <code>--raw</code></td></tr>
   <tr><td>find_can_node.py</td><td>Find the bitrate and CAN ID of a new CAN device</td></tr>
   <tr><td>slmp_tester10.py</td><td>PLC link test</td></tr>
@@ -692,7 +693,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
   <tr><td>3</td><td>Horn and light</td><td>DO15 / DO14 switch</td><td>☐ pass ☐ fail</td></tr>
   <tr><td>4</td><td>Tape sensor</td><td>TAPE green, position ≈ 0 mm, sign changes correctly when the AGV is moved sideways</td><td>☐ pass ☐ fail</td></tr>
   <tr><td>5</td><td>Markers</td><td>A strip under the left / right of the sensor lights LEFT / RIGHT MARKER</td><td>☐ pass ☐ fail</td></tr>
-  <tr><td>6</td><td>RFID</td><td>RFID page CONNECTED (CAN node 4); each tag held under the reader shows its number and a strength; note it or write the profile number (7.7)</td><td>☐ pass ☐ fail</td></tr>
+  <tr><td>6</td><td>RFID</td><td>RFID page CONNECTED (RS485); each tag held under the reader shows its number and a strength; note it or write the profile number (7.7)</td><td>☐ pass ☐ fail</td></tr>
   <tr><td>7</td><td>Keypad</td><td>F1–F12 choose the lines, 0 clears; E latches, ENTER resets</td><td>☐ pass ☐ fail</td></tr>
 </table>
 <h2>12.2 MANUAL</h2>
@@ -748,7 +749,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
   <tr><td>SYS ERROR</td><td>A device stopped answering (DI module, CAN or RFID). Check cables, power and addresses (4.4).</td></tr>
   <tr><td>Drifts to one side and leaves the tape at HIGH</td><td>Missed SLOW tag before a curve (check the RFID log), still on the right track (TRACK field), or wheel imbalance. Save the run log and check (7.6).</td></tr>
   <tr><td>Tag missed</td><td>WEAK pass on the RFID page: slow down before it, double the tag, check the reader height (about 35 mm), use on-metal tags on steel, replace a damaged tag.</td></tr>
-  <tr><td>RFID page: LINK not connected, or no frames</td><td>TZBOT power and its CAN wires (same bus as the MGS1600). The reader must be set to interface CAN, 500 kbit/s, node 4, Broadcast. The controller sends NMT start by itself; check the CAN page for 0x704 (heartbeat 05 = running, 7F = waiting for start) and 0x184 / 0x284 / 0x384.</td></tr>
+  <tr><td>RFID page: LINK not connected, or no frames</td><td>RS485 (AGV1): USB-RS485 adapter plugged in (<code>ls /dev/ttyUSB*</code>; CH340 on Ubuntu: <code>sudo apt remove brltty</code>), yellow A / green B / blue GND (swap A/B if nothing), 24 V. Reader set to RS485 Mode, Broadcast (TZBOT RFID Tool). Test without the AGV software: <code>python3 debugging/tzbot_rs485_test.py</code>. CAN (<code>TZBOT_INTERFACE "can"</code>): reader on CAN, 500k, node 4, Broadcast; the CAN page must show 0x704 / 0x184 / 0x284 / 0x384.</td></tr>
   <tr><td>Tag under the reader shows its old number after writing</td><td>Normal: the reader reports the new ID after the tag leaves its field and comes back. Drive off and back over it.</td></tr>
   <tr><td>WRITE TAG: "no USB serial adapter" / no answer</td><td>Plug in the USB adapter. No <code>/dev/ttyUSB0</code> with a CH340 adapter on Ubuntu: <code>sudo apt remove brltty</code>, replug. No answer at any baud: RS485 swap A/B, connect GND; RS232 cross TX/RX. Or set <code>rfid.TZBOT_SERIAL_PORT</code> to the port.</td></tr>
   <tr><td>Fork tag ignored</td><td>No line or another line selected; placeholder tag number not replaced.</td></tr>
@@ -776,7 +777,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
   <tr><td>lidar</td><td>Lidar inputs, area outputs, slow-down</td></tr>
   <tr><td>motor_channels, hardware, kinematics</td><td>Motor outputs, motor map, wheel size, gearbox, sensor lookahead</td></tr>
   <tr><td>speeds, pid_tuning, feedforward</td><td>Speeds, ramps, gains, curve feedforward</td></tr>
-  <tr><td>can_sensor, rfid</td><td>Sensor and reader settings (rfid.TYPE tzbot / chafon, TZBOT_NODE 4, serial port for writing), floor-disturbance limits</td></tr>
+  <tr><td>can_sensor, rfid</td><td>Sensor and reader settings (rfid.TYPE tzbot / chafon, TZBOT_INTERFACE rs485 / can, RS485 mode and address, serial port and baud), floor-disturbance limits</td></tr>
   <tr><td>cabang_names</td><td>Name of each of the 12 lines (5.6)</td></tr>
   <tr><td>sequences</td><td>Route logic (chapter 8)</td></tr>
   <tr><td>features, watchdog, keypad, rotate, encoder, calibration, slmp_plc</td><td>Feature switches, timeouts, keypad, 180° turn, calibration, PLC map</td></tr>
@@ -837,7 +838,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
   <tr><td>rfid_processor.py, keyboard_control.py</td><td>RFID tags to the sequence engine; keypad and web keyboard actions</td></tr>
   <tr><td>safety_watchdog.py</td><td>Driver link watchdog → SYSTEM ERROR</td></tr>
   <tr><td>core/</td><td>pid.py, sequence_engine.py, track_select.py, can_monitor.py, rfid_monitor.py, lidar_watch.py, tzbot_writer.py</td></tr>
-  <tr><td>drivers/</td><td>CAN MGS1600 (+ TZBOT frames), rfid_tzbot.py, RFID TCP (Chafon), CAN encoder, Modbus DI/DO/AO, SLMP PLC, keypad, can_watch / rfid_watch (snapshots)</td></tr>
+  <tr><td>drivers/</td><td>CAN MGS1600 (+ TZBOT frames), rfid_tzbot.py (CAN), rfid_tzbot_serial.py (RS485), RFID TCP (Chafon), CAN encoder, Modbus DI/DO/AO, SLMP PLC, keypad, can_watch / rfid_watch (snapshots)</td></tr>
   <tr><td>app/</td><td>Flask web HMI (app.py) and page templates</td></tr>
   <tr><td>profiles/</td><td>agv1_kim.json, agv2_kim.json</td></tr>
   <tr><td>debugging/</td><td>Stand-alone tools (11.4)</td></tr>

@@ -661,8 +661,17 @@ def api_rfid():
                     "weak_reads": mon.weak_reads, "pass_gap_s": mon.pass_gap_s, "buffer_s": mon.buffer_s,
                     "snapshots": snaps, "days": days, "last_snapshot": _state.rfid_snapshots_last,
                     "agv_mode": _state.current_mode,
-                    "reader_ip": (f"TZBOT on CAN, node {config.RFID_TZBOT_NODE}" if config.RFID_TYPE == "tzbot"
-                                  else f"{config.RFID_IP}:{config.RFID_PORT}")})
+                    "reader_ip": (f"{config.RFID_IP}:{config.RFID_PORT}" if config.RFID_TYPE != "tzbot"
+                                  else f"TZBOT on CAN, node {config.RFID_TZBOT_NODE}" if config.RFID_TZBOT_ON_CAN
+                                  else _tzbot_rs485_label())})
+
+
+def _tzbot_rs485_label():
+    from drivers import rfid_tzbot_serial as _ts
+    d = _ts.active()
+    if d is None or d.baud is None:
+        return "TZBOT on RS485 (not connected)"
+    return f"TZBOT on RS485 {d.port} @ {d.baud} ({d.mode})"
 
 
 @app.route("/api/rfid/snapshot", methods=["POST"])
@@ -709,7 +718,12 @@ def api_rfid_tzbot():
         return jsonify({"enabled": False})
     from core.tzbot_writer import _answered_baud
     port = find_port(config.RFID_TZBOT_SERIAL_PORT)
+    if not config.RFID_TZBOT_ON_CAN:
+        from drivers import rfid_tzbot_serial as _ts
+        d = _ts.active()
+        port = d.port if d is not None and d.port else port
     return jsonify({"enabled": True, "live": _tzbot_live(), "node": config.RFID_TZBOT_NODE,
+                    "interface": config.RFID_TZBOT_INTERFACE,
                     "port_setting": config.RFID_TZBOT_SERIAL_PORT, "port": port,
                     "baud": _answered_baud.get(port, config.RFID_TZBOT_SERIAL_BAUD), "ports": list_ports_info(),
                     "mode": _state.current_mode if _state is not None else None, "last_write": _tzbot_last_write})
@@ -739,7 +753,13 @@ def api_rfid_tzbot_write():
     if not body.get("force") and not (live and live["present"]):
         return jsonify({"ok": False, "error": "no tag under the reader (strength 0) - nothing would be written",
                         "no_tag": True}), 409
-    port = find_port(config.RFID_TZBOT_SERIAL_PORT)
+    rs485 = None
+    if not config.RFID_TZBOT_ON_CAN:             # RS485: the reader driver owns the port, write through it
+        from drivers import rfid_tzbot_serial as _ts
+        rs485 = _ts.active()
+        if rs485 is None:
+            return jsonify({"ok": False, "error": "RS485 reader driver not running (NAV off?)"}), 400
+    port = rs485.port if rs485 is not None else find_port(config.RFID_TZBOT_SERIAL_PORT)
     if not port:
         return jsonify({"ok": False, "error": "no USB serial adapter for the reader found "
                                               "(rfid.TZBOT_SERIAL_PORT)"}), 400
@@ -748,7 +768,8 @@ def api_rfid_tzbot_write():
     try:
         old = live["id"] if live else None
         try:
-            r = _tw.write_id_any_baud(port, config.RFID_TZBOT_SERIAL_BAUD, tag_id)
+            r = (rs485.write_id(tag_id) if rs485 is not None
+                 else _tw.write_id_any_baud(port, config.RFID_TZBOT_SERIAL_BAUD, tag_id))
         except WriteError as e:
             _tzbot_last_write.update({"time": time.strftime("%H:%M:%S"), "id": tag_id, "ok": False, "error": str(e)})
             logger.warning("[TZBOT] write %d failed: %s", tag_id, e)

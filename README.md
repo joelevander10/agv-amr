@@ -61,7 +61,7 @@ One code base runs both AGVs. Each AGV has its own **profile** (`profiles/<AGV_I
 |---|---|
 | Drive | 2 BLDC wheels Ø 0.18 m, gearbox 1:30, track width 0.46 m. Speed by AO0/AO1 (0–5 V), direction and brake by DO |
 | Tape sensor | Roboteq MGS1600, CAN 500 kbit/s, node 6, ~10 frames/s, via CANable2 USB (VID 16D0, PID 117E) |
-| RFID | AGV1: **TZBOT TZS-RFID-T0030-B** (13.56 MHz, ISO15693 tags) on the CAN bus with the MGS1600, 500 kbit/s, node 4 (`rfid.TYPE` `"tzbot"`). Old reader / AGV2: Chafon CF821 UHF, TCP 192.168.5.10:2022 (`"chafon"`) |
+| RFID | AGV1: **TZBOT TZS-RFID-T0030-B** (13.56 MHz, ISO15693 tags) on **RS485** through a USB-RS485 adapter, reading and writing (`rfid.TYPE` `"tzbot"`, `TZBOT_INTERFACE` `"rs485"`); CAN (500k, node 4) is still possible with `"can"`. Old reader / AGV2: Chafon CF821 UHF, TCP 192.168.5.10:2022 (`"chafon"`) |
 | Digital I/O | Modbus TCP 192.168.1.31, 16 DI / 16 DO |
 | Analog out | Modbus TCP 192.168.1.30, 2 channels (register base 4096) |
 | PLC | Mitsubishi FX5U, SLMP 192.168.4.10:1280 (trolley conveyors and pushers) |
@@ -439,7 +439,24 @@ lost or MGS1600 sensor failure while RUNNING, or the bus goes silent — the las
 `logs/can/` `POST_S` (2 s) later, so you can see whether CAN was healthy when it stopped. Open the files from the
 SNAPSHOTS list, or press **SAVE SNAPSHOT NOW**. Settings: profile block `can_monitor`.
 
-### RFID reader: TZBOT on CAN (AGV1)
+### RFID reader: TZBOT on RS485 (AGV1, default since 16 Dec 2026)
+
+`rfid.TZBOT_INTERFACE` = `"rs485"` (`drivers/rfid_tzbot_serial.py`): one USB-RS485 adapter on the reader's
+**yellow (A) / green (B) / blue (GND)** wires reads the tags and writes tag IDs. Pink / brown (CAN) stay
+unconnected; if the reader was the last device on the CAN bus, keep a 120 Ω terminator at that end of the bus.
+
+* **Reader settings** (TZBOT RFID Tool over the same adapter, connect at 9600, press **Load** first because
+  **Save** writes every field shown): **RS485 Mode**, **38400**, Node ID **10** (= `TZBOT_RS485_ADDR`),
+  **Broadcast**, cycle **10 ms**, **Save**, power the reader off and on.
+* Broadcast frame (manual p.10), 16 bytes every cycle: `AA 53 29 01 NODE STATE STRENGTH D1..D8 AE`,
+  STATE 0 = tag, 1 = no tag, ID = D1..D4. `TZBOT_RS485_MODE` `"poll"` = Modbus RTU 04, registers 1000–1010,
+  every `TZBOT_POLL_S` (reader in Poll mode).
+* The baud is found by itself (`TZBOT_SERIAL_BAUD` first, then 9600 / 19200 / 38400 / 57600 / 115200); the RFID
+  page shows port and baud. Port `TZBOT_SERIAL_PORT` `"auto"` = first USB serial port that is not the CANable.
+  Ubuntu + CH340: `sudo apt remove brltty`, or `/dev/ttyUSB0` never appears.
+* Stand-alone check (AGV software stopped): `python3 debugging/tzbot_rs485_test.py`.
+
+### RFID reader: TZBOT on CAN (`TZBOT_INTERFACE` `"can"`)
 
 `rfid.TYPE` = `"tzbot"`: the TZBOT TZS-RFID-T0030-B (`drivers/rfid_tzbot.py`) replaces the Chafon UHF reader.
 

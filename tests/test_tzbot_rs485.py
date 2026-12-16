@@ -1,0 +1,97 @@
+"""TZBOT over RS485: broadcast / Modbus parsing, the reader driver and writing through it."""
+import asyncio
+import threading
+import time
+
+import pytest
+
+import config
+from core import tzbot_writer as tw
+from drivers import rfid_tzbot_serial as ts
+from state import AMRState
+
+
+def bframe(tag_id, detect=True, strength=20, node=10):
+    return bytes([0xAA, 0x53, 0x29, 0x01, node, 0 if detect else 1, strength]) + tag_id.to_bytes(4, "big") + bytes(4) + b"\xAE"
+
+
+def test_parse_broadcast_with_noise_and_split():
+    buf = bytearray(b"\x00\x11" + bframe(0xAC) + bframe(0xAB, detect=False, strength=0)[:9])
+    out = ts.parse_broadcast(buf)
+    assert [(s, st, i) for s, st, i, _ in out] == [(0, 20, 0xAC)]
+    buf += bframe(0xAB, detect=False, strength=0)[9:]
+    assert [(s, i) for s, _, i, _ in ts.parse_broadcast(buf)] == [(1, 0xAB)] and not buf
+
+
+def test_modbus_request_and_response():
+    req = ts.modbus_request(10)
+    assert req[:6] == bytes([10, 4, 0x03, 0xE8, 0, 11])
+    c = ts.crc16_modbus(req[:6]); assert req[6:] == bytes([c & 0xFF, c >> 8])
+    regs = [0, 0, 22, 0, 0, 0, 0xAC, 0, 0, 0, 0]
+    body = bytes([10, 4, 22]) + b"".join(r.to_bytes(2, "big") for r in regs)
+    c = ts.crc16_modbus(body)
+    buf = bytearray(b"\xFF" + body + bytes([c & 0xFF, c >> 8]))
+    assert ts.parse_modbus(buf, 10)[:3] == (0, 22, 0xAC)
+
+
+class FakeReader:
+    """A TZBOT in RS485 broadcast at `baud`; answers Set ID with the ACK."""
+    def __init__(self, port, baud, real_baud=38400, frames=None):
+        self.ok = baud == real_baud
+        self.frames = frames
+        self.out = bytearray()
+        self.written = []
+        self.t = 0
+
+    def read(self, n):
+        time.sleep(0.005)
+        if self.ok:
+            self.out += self.frames()
+        else:
+            self.out += b"\x55\x13"                  # garbage at the wrong baud
+        d, self.out = bytes(self.out[:n]), self.out[n:]
+        return d
+
+    def write(self, b):
+        self.written.append(bytes(b))
+        if self.ok and bytes(b) == tw.set_id_frame(0xAB):
+            self.out += tw.ACK + b"\x00\xAC"
+
+    def close(self):
+        pass
+
+
+def test_driver_reads_tags_finds_baud_and_writes(monkeypatch):
+    monkeypatch.setattr(config, "RFID_TZBOT_SERIAL_BAUD", 115200)   # wrong on purpose
+    monkeypatch.setattr(config, "RFID_TZBOT_RS485_MODE", "broadcast")
+    monkeypatch.setattr(tw, "find_port", lambda s: "/dev/ttyUSB0")
+    tw._answered_baud.clear()
+    under = {"tag": 0xAC}
+    opened = []
+
+    def factory(port, baud):
+        opened.append(baud)
+        return FakeReader(port, baud, frames=lambda: bframe(under["tag"], detect=under["tag"] is not None and True))
+    drv = ts.TzbotSerialReader(serial_factory=factory)
+
+    async def go():
+        st = AMRState()
+        task = asyncio.create_task(drv.run(st))
+        tag = await asyncio.wait_for(st.rfid_queue.get(), 5.0)
+        assert tag == "00AC" and drv.baud == 38400 and opened[0] == 115200
+        r = await asyncio.get_running_loop().run_in_executor(None, drv.write_id, 0xAB)
+        assert r["ok"] and r["baud"] == 38400
+        assert st.tzbot_live["id"] == 0xAC and st.tzbot_live["strength"] == 20
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+    asyncio.run(go())
+    assert ts.active() is None
+
+
+def test_write_without_link_is_refused():
+    drv = ts.TzbotSerialReader(serial_factory=lambda p, b: None)
+    with pytest.raises(tw.WriteError):
+        drv.write_id(0xAB)

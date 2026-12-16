@@ -79,6 +79,7 @@ def client(monkeypatch):
     st = AMRState()
     st.current_mode = "manual"
     monkeypatch.setattr(config, "RFID_TYPE", "tzbot")
+    monkeypatch.setattr(config, "RFID_TZBOT_ON_CAN", True)
     monkeypatch.setattr(web, "_state", st)
     web.app.testing = True
     yield engineer(web.app.test_client()), st
@@ -103,3 +104,23 @@ def test_api_write(client, monkeypatch):
     assert c.post("/api/rfid/tzbot/write", json={"id": 171}).status_code == 403
     info = c.get("/api/rfid/tzbot").get_json()
     assert info["enabled"] and info["live"]["tag"] == "00AC" and info["last_write"]["tag"] == "00AB"
+
+
+def test_api_write_rs485_goes_through_the_driver(client, monkeypatch):
+    from drivers import rfid_tzbot_serial as ts
+    c, st = client
+    monkeypatch.setattr(config, "RFID_TZBOT_ON_CAN", False)
+    calls = []
+
+    class Drv:
+        port, baud, mode = "/dev/ttyUSB0", 38400, "broadcast"
+
+        def write_id(self, i):
+            calls.append(i)
+            return {"ok": True, "tries": 2, "ms": 30, "baud": 38400}
+    monkeypatch.setattr(ts, "_active", Drv())
+    st.tzbot_live = {"id": 0xAC, "strength": 20, "t": time.time()}
+    d = c.post("/api/rfid/tzbot/write", json={"id": 171}).get_json()
+    assert d["ok"] and d["baud"] == 38400 and calls == [171]
+    info = c.get("/api/rfid/tzbot").get_json()
+    assert info["interface"] == config.RFID_TZBOT_INTERFACE and info["port"] == "/dev/ttyUSB0"
