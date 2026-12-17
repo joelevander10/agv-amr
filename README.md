@@ -4,6 +4,10 @@ This is the control software for **AMR New Gen**, the AMR QR vehicle. It is a di
 
 > **Branch:** this README belongs to the **`amr-slam`** branch of `joelevander10/agv-amr`. The other branches (`main`, `agv-kim2a`, `agv-kayaba`) are different vehicles. **Never merge `main` into `amr-slam`.**
 
+> **Branch `amr-wonsor` (trial, 2026-12-17):** the Wonsor LR-S005 lidar in place of the nanoScan3 —
+> `AMR_LIDAR_MODEL=wonsor` in `deploy/amr.env`. Read [amr_ws/WONSOR_TRIAL.md](amr_ws/WONSOR_TRIAL.md)
+> first; everything else below is as on `amr-slam`.
+
 This one page takes you from an empty PC to a vehicle running routes. Deeper detail is in these documents:
 
 | Document | What it covers |

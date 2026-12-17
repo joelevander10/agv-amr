@@ -29,6 +29,9 @@ setup(
             "qr_calibrate = amr_base.qr_calibrate:main",
             "qr_keypad = amr_base.qr_keypad:main",
             "wasd_teleop = amr_base.wasd_teleop:main",
+            # Wonsor LR-S005 lidar trial (branch amr-wonsor)
+            "wonsor_node = amr_base.wonsor_node:main",
+            "wonsor_dump = amr_base.wonsor_dump:main",
         ],
     },
 )

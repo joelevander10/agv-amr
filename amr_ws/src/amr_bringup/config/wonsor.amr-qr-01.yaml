@@ -1,0 +1,33 @@
+# Wonsor LR-S005 safety laser scanner on the AMR QR (profile amr-qr-01) - TRIAL, branch
+# amr-wonsor (2026-12-17). Used instead of nanoscan3.amr-qr-01.yaml when amr.env says
+# AMR_LIDAR_MODEL=wonsor (scanner.launch.py). amr_base/wonsor_node.py explains each key;
+# amr_ws/WONSOR_TRIAL.md the wiring, the network and the checks.
+wonsor_lidar:
+  ros__parameters:
+    frame_id: "laser_frame"
+    # The scanner's factory address (manual §7.2.1): 192.168.1.100, measurement data on UDP
+    # 2368. That is the I/O modules' subnet (DIO .40, analog .30): plug it into the same
+    # switch, this PC already has a 192.168.1.x address. "" accepts any sender.
+    sensor_ip: "192.168.1.100"
+    bind_ip: "0.0.0.0"
+    port: 2368
+    # VERIFY on the vehicle (WONSOR_TRIAL.md step 5): a box to the LEFT must read at +90 deg.
+    # If it reads at -90 deg, set -1.0. A scanner mounted a few degrees turned: angle_offset_deg.
+    angle_sign: 1.0
+    angle_offset_deg: 0.0
+    # published window: the front +-95 deg, as the nanoScan3's (beams further back see the body)
+    angle_min: -1.658
+    angle_max: 1.658
+    range_min: 0.05
+    range_max: 25.0
+    check_crc: true
+    # Which bit of the packet's output status is which output. VERIFY with wonsor_dump
+    # (WONSOR_TRIAL.md step 4): a box in the warning zone drops ssd, in the protective zone ossd1.
+    ossd1_bit: 0
+    ossd2_bit: 1
+    ssd_bit: 2
+    output_active_high: true
+    # /output_paths order = scanner_fields.amr-qr-01.yaml: path 0 the warning field (SSD),
+    # path 1 the protective field (OSSD1). Keep the two files in step.
+    paths: ["ssd", "ossd1"]
+    stale_s: 1.0

@@ -10,6 +10,10 @@ The driver aborts (exit -6) if the scanner is unreachable when it starts - a
 cable out at boot left it dead until the next service restart (2026-10-02). It
 respawns instead, so plugging the cable back in recovers the data link by itself.
 The STOP path (OSSD pair into the FX3) does not depend on this node.
+
+Wonsor LR-S005 trial (branch amr-wonsor, 2026-12-17): AMR_LIDAR_MODEL=wonsor (amr.env) runs
+amr_base wonsor_node with wonsor.<AGV_PROFILE>.yaml instead. It publishes the same /scan and
+/output_paths, so nothing downstream changes. Unset or "nanoscan3": the SICK driver as before.
 """
 
 import os
@@ -62,7 +66,40 @@ def host_ip_override(params_path: str) -> dict:
     return {"host_ip": host}
 
 
+def lidar_model() -> str:
+    """nanoscan3 (default) or wonsor, from AMR_LIDAR_MODEL."""
+    model = (os.environ.get("AMR_LIDAR_MODEL") or "nanoscan3").strip().lower()
+    if model not in ("nanoscan3", "wonsor"):
+        raise ValueError(f"AMR_LIDAR_MODEL={model!r}: use nanoscan3 or wonsor")
+    return model
+
+
+def wonsor_params() -> str:
+    """wonsor.<AGV_PROFILE>.yaml (the Wonsor LR-S005 trial)."""
+    profile = os.environ.get("AGV_PROFILE") or "agv-01"
+    path = os.path.join(get_package_share_directory("amr_bringup"), "config", f"wonsor.{profile}.yaml")
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f"AGV_PROFILE={profile}: no Wonsor scanner config {path}")
+    return path
+
+
 def generate_launch_description() -> LaunchDescription:
+    if lidar_model() == "wonsor":
+        print("[scanner.launch] AMR_LIDAR_MODEL=wonsor: Wonsor LR-S005 (wonsor_node), not the nanoScan3")
+        return LaunchDescription(
+            [
+                Node(
+                    package="amr_base",
+                    executable="wonsor_node",
+                    name="wonsor_lidar",
+                    output="screen",
+                    emulate_tty=True,
+                    parameters=[wonsor_params()],
+                    respawn=True,
+                    respawn_delay=5.0,
+                ),
+            ]
+        )
     params = scanner_params()
     override = host_ip_override(params)
     return LaunchDescription(
