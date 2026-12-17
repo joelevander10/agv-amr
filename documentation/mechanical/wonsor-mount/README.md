@@ -1,4 +1,25 @@
-# Wonsor LR-S005 tape-mount adapter (trial)
+# Wonsor LR-S005 mounts (trial)
+
+## Wall bracket: taped to a vertical face BEHIND the scanner
+
+`wonsor_wall_bracket.step` / `.stl`: an L-bracket, 145 × 130 × 110 mm. The back plate (130 ×
+110 mm) goes on the AMR's vertical face with **3M VHB tape**. The scanner bolts onto the shelf
+with **3 × M5 × 12** from below.
+
+- **Distance from the wall:** the scanner's back is **45 mm from the wall**, so the connector
+  (about 22 mm) and the cable bend fit. The cable drops through the slot in the shelf behind
+  the scanner. The rotation axis is **91 mm in front of the wall**.
+- **Back plate:** it hangs **down** from the shelf, and two side gussets carry the weight.
+  The scan plane is **62 mm above the shelf top**: to put it at the nanoScan3's height, tape
+  the bracket so the shelf top sits 62 mm below that height. In `wonsor_wall_bracket.py`,
+  `LEG_DOWN = False` puts the back plate above the shelf instead (kept below the scan plane),
+  and `GAP` changes the distance from the wall.
+- **Cable-tie slots** in the back plate are for a backup strap.
+- **Print it lying on its side** (one gusset flat on the bed), so the L-shape lies in every
+  layer: the corner is then strongest against the scanner's weight. Use PETG or ASA, 5 walls,
+  40 %+ infill. The holes then run sideways and print without supports.
+
+## Flat plate: taped UNDER the scanner
 
 A 120 × 130 × 10 mm plate. The scanner bolts on top with **3 × M5 × 12** socket-head screws
 from below. The heads sit in counterbores, so the underside stays flat for **3M VHB tape** on
@@ -9,6 +30,7 @@ the AMR.
 | `wonsor_tape_adapter.step` / `.stl` | The plate |
 | `wonsor_fit_test_2mm.step` / `.stl` | 2 mm plate with only the holes and markings: print it first to check the holes line up |
 | `wonsor_mount.py` | CadQuery source. Change `HOLE_FRONT`, `HOLE_REAR`, `T` and run it again |
+| `wonsor_wall_bracket.py` | CadQuery source of the wall bracket (uses `wonsor_mount.py`) |
 
 - **Holes** come from the manual's drawing (§3): one M5 on the centre line 26 mm ahead of the
   rotation axis, two at 34 mm behind it and 70 mm apart. The drawing does not give exact
