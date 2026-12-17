@@ -23,6 +23,10 @@ Policy that lives here, and nowhere else on the ROS side:
     config.HORN_HOLD_S, so a dead node drops it on the next DIO scan. Nothing gates
     on them; a horn that failed cannot stop a move (README, safety model). The
     legacy setpoint-following horn.* engine is retired (lean plan D16, 2026-11-16).
+  * Start hold (panel.start_hold_s, owner 2026-12-09, 0.3 s 2026-12-16): a Start edge is published only
+    once Start has stayed pressed that long after its debounced rising edge. Released, an invalid
+    image, or Reset or any other input changing before then drops the press: the operator presses
+    again. start_held stays the level (the At home combination times that). Only removes authority.
   * E-stop signal (panel.di_estop, DI09 = Flexi Soft Q3, emergency-suite plan Part B). Owner
     2026-11-16: active = HIGH (panel.estop_active_high), LOW / no signal = normal; informational,
     not safety. Filtered both ways (active over estop_confirm_scans, clear over debounce_scans)
@@ -52,7 +56,7 @@ class PanelFrame:
     comms_ok: bool
     changed: str | None = None  # human-readable transition for the log, if any
     pendant: panel_core.PendantIntent = panel_core.PENDANT_IDLE
-    manual_arm: bool = False  # no arm input (gvievo-ce): True whenever the image is valid
+    manual_arm: bool = False  # panel.di_manual_arm, debounced; False while invalid
     # Debounced levels of Start and Reset (2026-11-11, the At home combination). False while invalid.
     start_held: bool = False
     reset_held: bool = False
@@ -93,6 +97,7 @@ class PanelAdapter:
         estop_confirm_scans: int | None = None,
         estop_active_high: bool | None = None,
         estop_signal_enabled: bool | None = None,
+        start_hold_scans: int | None = None,
     ) -> None:
         scans = config.PANEL_DEBOUNCE_SCANS if debounce_scans is None else debounce_scans
         if estop_signal_enabled is None:
@@ -110,6 +115,10 @@ class PanelAdapter:
             hold_s, period = config.PANEL_COINCIDENCE_HOLD_S, config.DIO_SCAN_PERIOD_S
             coincidence_hold_scans = int(math.ceil(hold_s / period))
         self.hold_scans = max(0, coincidence_hold_scans)
+        if start_hold_scans is None:
+            start_hold_scans = int(math.ceil(config.PANEL_START_HOLD_S / config.DIO_SCAN_PERIOD_S - 1e-9))
+        self.start_hold_scans = max(0, int(start_hold_scans))
+        self._start_since: int | None = None  # acquisition of the believed Start edge being held
         # Edge guard (2026-10-24: a phantom START with Manual Arm off in the same scan, selector
         # already AUTO, started a line run with nobody at the box). A Start or Reset edge believed
         # in the same scan as - or the scan after - any other input change is not a hand: it is
@@ -136,8 +145,9 @@ class PanelAdapter:
                 ),
                 scans,
             )
-        # No Manual Arm input (gvievo-ce, kyb unit, 2026-11-23): MANUAL is armed whenever the
-        # image is valid; the emergency check in arm_policy still comes first.
+        # Manual Arm (DI08): a debounced LEVEL, like the pendant. A switch already on at
+        # power-on powers the drives once the image is valid - power is not motion.
+        self.manual_arm = panel_core.DebouncedLevels((config.PANEL_DI_MANUAL_ARM,), scans)
         self._last_arm: bool | None = None
         # E-stop signal (DI09, Flexi Soft Q3): active needs estop_confirm_scans (kyb 2026-11-02:
         # one-scan Q3 test pulses), clear needs debounce_scans. Counted on valid images only; an
@@ -225,10 +235,11 @@ class PanelAdapter:
             if levels is not None:
                 pend = panel_core.pendant_intent(*levels)
         was_valid = prior_valid
-        arm = bool(intent.valid)
+        arm_levels = self.manual_arm.scan(snapshot.get("di"), comms)
+        arm = bool(intent.valid and arm_levels is not None and arm_levels[0])
         start, reset = bool(intent.start), bool(intent.reset)
         if intent.valid and None not in prior:
-            others = [n for n, was, now in zip(("selector", "pendant", "panel valid"), prior,
+            others = [n for n, was, now in zip(("selector", "pendant", "Manual Arm"), prior,
                                                 (intent.mode, pend, arm), strict=True) if was != now]
             if others:
                 self._other_changed_scan = self._acq
@@ -238,8 +249,9 @@ class PanelAdapter:
                 notes.append(f"panel image suspect: {edges} edge with {'/'.join(others) or 'another input'} "
                              f"changing; ignored (raw DI {raw_hex(snapshot.get('di'))})")
                 start = reset = False
+        start = self._start_hold(intent, start, notes)
         if start:
-            notes.append("START edge")
+            notes.append("START edge" + (f" (held {self.start_hold_scans} scans)" if self.start_hold_scans else ""))
         if reset:
             notes.append("RESET edge")
         mode, pend = self._coincidence(intent, pend, notes, snapshot.get("di"))
@@ -249,7 +261,10 @@ class PanelAdapter:
             or (arm and prior[2] is not True)                                # Manual Arm on
             or not normal)                                                   # in an emergency
         pend = self._release_first(pend, levels, enabling, notes)
-        self._last_arm = arm  # follows validity (no arm input); no note of its own
+        if arm != self._last_arm:
+            if self._last_arm is not None or arm:
+                notes.append(f"Manual Arm {'on' if arm else 'off'}")
+            self._last_arm = arm
         if intent.valid and self.estop_signal_enabled:
             active = _bit(snapshot.get("di"), config.PANEL_DI_ESTOP) == self.estop_active_high
             self._estop_on = self._estop_on + 1 if active else 0
@@ -290,6 +305,37 @@ class PanelAdapter:
         )
         self._last_frame = frame
         return frame
+
+    def _start_hold(self, intent, edge: bool, notes) -> bool:
+        """The Start edge to publish under panel.start_hold_s. The believed rising edge starts the
+        count (an edge the guard above dropped never does); the edge is published on the acquisition
+        the count reaches start_hold_scans. Anything else first drops the press, never remembers it."""
+        if self.start_hold_scans <= 0:
+            return edge
+        if edge:
+            if intent.reset_held:
+                return False                # the At home combination, not a Start
+            self._start_since = self._acq
+            notes.append("START pressed: keep it pressed")
+            return False
+        if self._start_since is None:
+            return False
+        held = self._acq - self._start_since
+        why = None
+        if not (intent.valid and intent.start_held):
+            why = f"released after {held} of {self.start_hold_scans} scans: too short"
+        elif intent.reset_held:
+            why = "Reset pressed during the hold"
+        elif self._other_changed_scan is not None and self._other_changed_scan > self._start_since:
+            why = "panel image suspect: another input changed during the hold"
+        if why is not None:
+            self._start_since = None
+            notes.append(f"START {why}; ignored")
+            return False
+        if held < self.start_hold_scans:
+            return False
+        self._start_since = None
+        return True
 
     def _release_first(self, pend, levels, enabling, notes) -> panel_core.PendantIntent:
         """Mask every direction still waiting to be released since the last enabling event.
@@ -371,6 +417,8 @@ LINE_ACTIVE = (2, 3)
 RUN_ACTIVE = (2, 4)
 LINE_PREMOVE = 1  # LineState.ARMED: the pre-move warning after a Start
 LINE_HOLD = 3  # LineState.HOLD
+MOVING = 2  # LineState.RUNNING and RunState.EXECUTING
+DEPART_MAX_S = 1.0  # Departure: wheels that have not turned by then are not about to
 
 
 def alarm_wanted(
@@ -384,10 +432,36 @@ def alarm_wanted(
     And the pre-move warning (2026-10-08): from a Start until the vehicle moves (line ARMED,
     RunState.premove) the alarm horn sounds whatever the fields say, then gives way to the
     movement horn once the wheels turn."""
-    if mode_auto and (line_state == LINE_PREMOVE or run_premove):
+    if premove_wanted(mode_auto, line_state, run_premove):
         return True
     running = mode_auto and (line_state in LINE_ACTIVE or run_state in RUN_ACTIVE)
     return running and field_fresh and (not protective_clear or warning_active)
+
+
+def premove_wanted(mode_auto: bool, line_state: int | None, run_premove: bool) -> bool:
+    """The pre-move warning is running (line ARMED, RunState.premove) under AUTO."""
+    return bool(mode_auto and (line_state == LINE_PREMOVE or run_premove))
+
+
+class Departure:
+    """Bridges the warning's end to the first wheel movement (owner 2026-12-16). The alarm horn ends
+    with the warning, but `turning` follows measured wheels ~0.1-0.3 s later: without this the horn
+    and the lamp dropped out in between, which read as a stop. True from the tick the warning hands
+    over to a running job until the wheels turn, at most DEPART_MAX_S; a warning that was cancelled,
+    or a run that holds at once, gets none. Signals only: it moves nothing."""
+
+    def __init__(self, max_s: float | None = None):
+        self.max_s = DEPART_MAX_S if max_s is None else float(max_s)
+        self._premove = False
+        self._until: float | None = None
+
+    def step(self, now: float, premove: bool, running: bool, turning: bool) -> bool:
+        if self._premove and not premove and running:
+            self._until = now + self.max_s
+        self._premove = premove
+        if self._until is not None and (premove or turning or not running or now >= self._until):
+            self._until = None
+        return self._until is not None
 
 
 def call_wanted(mode_auto: bool, line_state: int | None, hold_cause: str, line_fresh: bool) -> bool:
@@ -415,15 +489,21 @@ def motion_outputs(turning: bool, alarm: bool, channels, movement_horn) -> dict[
 
 
 def coil_image(normal: bool, alarm: bool, turning: bool,
-               alarm_on=None, motion_on=None, movement_horn=None) -> dict[int, bool]:
+               alarm_on=None, motion_on=None, movement_horn=None,
+               lamp: bool = False, call_lamp=None) -> dict[int, bool]:
     """Every DIO coil panel_node drives this tick, by channel: dio.alarm_on (DO01, the alarm horn
     with the pre-move warning and the stop-call pulse) and dio.motion_on (DO00 movement horn,
-    DO08). While the emergency state is not NORMAL every one is LOW (owner, emergency plan §4)."""
+    DO08). dio.call_lamp (the rotary lamp, itself a motion output) is also on while `lamp`:
+    the stop call's on phase and the pre-move warning, never for a hazard. While the emergency
+    state is not NORMAL every one is LOW (owner, emergency plan §4)."""
     alarm_on = config.DIO_ALARM_ON if alarm_on is None else alarm_on
     motion_on = config.DIO_MOTION_ON if motion_on is None else motion_on
     movement_horn = config.DIO_MOVEMENT_HORN if movement_horn is None else movement_horn
+    call_lamp = config.DIO_CALL_LAMP if call_lamp is None else call_lamp
     outs = {ch: alarm for ch in alarm_on}
     outs.update(motion_outputs(turning, alarm, motion_on, movement_horn))
+    if lamp:
+        outs.update(dict.fromkeys(call_lamp, True))
     return outs if normal else dict.fromkeys(outs, False)
 
 
@@ -443,7 +523,7 @@ def wheels_turning(left_valid: bool, left_rad_s: float, right_valid: bool, right
 # acquisition (and with it every Start/Reset edge) goes out on the tick that evaluates it, a frame
 # that changed anything too, and otherwise the last frame repeats once FALLBACK_S has passed, so
 # consumers with 0.2 s windows never see a gap past one tick after it (<= 60 ms at 50 Hz). While
-# Start or Reset is held every tick goes out (rare and short: a press, or the 1 s At home hold).
+# Start or Reset is held every tick goes out (rare and short: a press, or the 0.5 s At home hold).
 FALLBACK_S = 0.05
 
 

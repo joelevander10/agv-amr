@@ -118,37 +118,6 @@ def test_the_held_run_is_held_until_normal_then_start_resumes_through_the_warnin
     assert w.until(lambda: w.job.state == lj.RUNNING, 1.0), w.job.reason
 
 
-def test_the_supervisor_s_estop_lease_withdrawal_is_the_estop_hold_not_a_takeover():
-    """2026-11-29 (owner): a lap faulted "LEASE_LINE withdrawn by the supervisor" 40 ms after its
-    E-stop hold - the supervisor withholds every class until NORMAL (emergency plan Part B). The
-    run stays held as `estop` through ACTIVE and RESET_NEEDED, and Start after NORMAL resumes."""
-    w = World(None)
-    w.start()
-    w.drive(1.0)
-    w.tick(emergency=ACTIVE)
-    assert w.job.state == lj.HOLD and w.job.hold_cause == "estop"
-    w.drive(0.5, emergency=ACTIVE, torque_off=True, lease_allowed=0, lease_emergency=True)
-    w.drive(0.5, emergency=RESET_NEEDED, torque_off=True, lease_allowed=0, lease_emergency=True)
-    assert w.job.state == lj.HOLD and w.job.hold_cause == "estop", w.job.reason
-    w.drive(0.2, emergency=0, torque_off=True)  # NORMAL: the lease comes back
-    w.press_start()
-    assert w.job.state == lj.ARMED, w.job.reason
-    assert w.until(lambda: w.job.state == lj.RUNNING, 1.0), w.job.reason
-
-
-def test_the_estop_lease_before_the_panel_image_holds_estop_by_itself():
-    """The supervisor's zero lease can beat the panel image to the line node."""
-    job = run(make())
-    assert job.tick(inputs(now=102.0, emergency=0, lease_allowed=0, lease_emergency=True)) == (0.0, 0.0)
-    assert job.state == lj.HOLD and job.hold_cause == "estop", job.reason
-
-
-def test_a_lease_withdrawn_for_anything_else_still_ends_the_run():
-    job = run(make())
-    job.tick(inputs(now=102.0, emergency=0, lease_allowed=0))
-    assert job.state == lj.FAULT and "LEASE_LINE withdrawn" in job.reason
-
-
 def test_an_estop_during_the_resume_warning_goes_back_to_the_estop_hold():
     w = World(None)
     w.start()
@@ -195,7 +164,8 @@ def test_reset_during_the_resume_warning_goes_back_to_the_estop_hold():
     assert w.job.state == lj.HOLD and w.job.hold_cause == "estop" and w.job.trip is not None
 
 
-def test_reset_in_any_other_hold_still_aborts_the_trip():
+def test_reset_in_any_other_hold_keeps_the_trip_too():
+    """Trip recovery D1 (2026-12-09) extends O-3: no Reset ends a trip (End trip does)."""
     w = one_call()
     w.job.trip_call("M1", w.t)
     w.start()
@@ -203,7 +173,7 @@ def test_reset_in_any_other_hold_still_aborts_the_trip():
     w.tick(drives_fresh=False)
     assert w.job.state == lj.HOLD and w.job.hold_cause == "drives"
     w.tick(reset_edge=True)
-    assert w.job.state == lj.IDLE and w.job.trip is None and "ABORTED (reset)" in w.job.trip_note
+    assert w.job.state == lj.HOLD and w.job.hold_cause == "drives" and w.job.trip is not None
 
 
 def test_a_station_hold_stays_station_through_an_estop():

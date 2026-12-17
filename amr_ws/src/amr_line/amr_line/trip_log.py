@@ -6,7 +6,7 @@ the wrong lane 39 s before the next dump. This keeps all of it, about 2 KB/s.
 
 The control loop only hands a dict to a queue (add() never blocks and never raises). A daemon thread
 formats, compresses and writes, so a slow or full disk costs log rows, never a tick. Behind by
-queue_size rows, the high-rate rows (tick, amcl, ready) are dropped and counted; the rare ones and
+queue_size rows, the high-rate rows (tick, amcl, ready, power) are dropped and counted; the rare ones and
 the file's open and close always go in. It flushes every FLUSH_S, so a killed node leaves a readable
 file up to that moment.
 
@@ -24,7 +24,8 @@ import time
 from agv_core import fsutil
 
 FLUSH_S = 2.0
-DROPPABLE = ("tick", "amcl", "ready")
+# `power` joined 2026-12-17: with TPDO3 on it changes at 10 Hz (supply-tpdo3-plan.md).
+DROPPABLE = ("tick", "amcl", "ready", "power")
 _STOP = object()
 
 
@@ -174,6 +175,66 @@ def amcl_by_leg(rows):
     return out
 
 
+TORQUE_RATED_PCT = 100.0
+DRIVE_COLUMNS = ("t", "job", "S", "left", "rpm_l", "tq_l", "right", "rpm_r", "tq_r")
+
+
+def drives_summary(ticks):
+    """Per side over the RUNNING ticks that carry the measured values (rpm_l.., tq_l.., 2026-12-03):
+    {"left"|"right": {"n", "tq_peak", "tq_p95", "over_s", "rpm_peak", "rpm_err"}} or {} when the
+    log predates them. Torque in % of rated, |value|; rpm_err = mean |setpoint - measured| r/min,
+    both in driver terms. over_s = time above rated torque (ticks are 20 ms while RUNNING)."""
+    out = {}
+    run = [r for r in ticks if r.get("job") == "RUNNING"]
+    for side, cmd, rpm, tq in (("left", "left", "rpm_l", "tq_l"), ("right", "right", "rpm_r", "tq_r")):
+        tqs = sorted(abs(r[tq]) for r in run if r.get(tq) is not None)
+        errs = [abs(r[cmd] - r[rpm]) for r in run if r.get(rpm) is not None and r.get(cmd) is not None]
+        rpms = [abs(r[rpm]) for r in run if r.get(rpm) is not None]
+        if not tqs and not rpms:
+            continue
+        out[side] = {
+            "n": len(tqs),
+            "tq_peak": tqs[-1] if tqs else None,
+            "tq_p95": tqs[min(len(tqs) - 1, int(0.95 * len(tqs)))] if tqs else None,
+            "over_s": sum(v > TORQUE_RATED_PCT for v in tqs) * 0.02,
+            "rpm_peak": max(rpms) if rpms else None,
+            "rpm_err": sum(errs) / len(errs) if errs else None,
+        }
+    return out
+
+
+def power_summary(rows):
+    """Per side over the `power` rows (2026-12-10): {"left"|"right": {"n", "cur_min", "cur_max", "regen",
+    "wh", "v_min", "v_max"}} or {} when the log predates them. regen = rows whose supply current is
+    below zero; wh = the energy counter's rise over the run, None with fewer than two readings or a
+    drive restart; v_min/v_max = the supply voltage's range (sag), None in logs before 2026-12-17.
+    Over SDO the readings are seconds apart; with TPDO3 (supply-tpdo3-plan.md) about 100 ms. Either
+    way the peaks are sampled and wh can miss the last seconds."""
+    out = {}
+    power = [r for r in rows if r.get("k") == "power"]
+    for side, c, w, v in (("left", "cur_l", "wh_l", "v_l"), ("right", "cur_r", "wh_r", "v_r")):
+        cur = [r[c] for r in power if r.get(c) is not None]
+        wh = [r[w] for r in power if r.get(w) is not None]
+        volts = [r[v] for r in power if r.get(v) is not None]
+        if not cur and not wh and not volts:
+            continue
+        rising = len(wh) > 1 and all(b >= a for a, b in zip(wh, wh[1:], strict=False))
+        out[side] = {"n": len(cur), "cur_min": min(cur, default=None), "cur_max": max(cur, default=None),
+                     "regen": sum(x < 0 for x in cur), "wh": wh[-1] - wh[0] if rising else None,
+                     "v_min": min(volts, default=None), "v_max": max(volts, default=None)}
+    return out
+
+
+def drives_csv(rows, fh):
+    """Every tick's setpoint, measured r/min and torque % per side, for a spreadsheet."""
+    import csv
+    w = csv.DictWriter(fh, DRIVE_COLUMNS, extrasaction="ignore")
+    w.writeheader()
+    for r in rows:
+        if r.get("k") == "tick":
+            w.writerow(r)
+
+
 def report(rows):
     """The run on a page: result, stops, forks, where AMCL disagreed, what went wrong."""
     head = next((r for r in rows if r.get("k") == "head"), {})
@@ -211,6 +272,24 @@ def report(rows):
             whys[why] = whys.get(why, 0) + 1
         lines += ["", f"inside speed zones ({len(zoned) * 0.02:.0f} s running):"]
         lines += [f"  {n * 0.02:6.1f} s  {why[:90]}" for why, n in sorted(whys.items(), key=lambda x: -x[1])]
+    drives = drives_summary(ticks)
+    if drives:
+        lines += ["", "drives while RUNNING (torque % of rated, r/min motor side, driver terms):",
+                  f"  {'side':6}{'tq peak':>9}{'tq p95':>8}{'>rated s':>10}{'rpm peak':>10}{'|cmd-act|':>11}"]
+        for side, d in drives.items():
+            lines.append(f"  {side:6}{_fmt(d['tq_peak'], '.1f'):>9}{_fmt(d['tq_p95'], '.1f'):>8}"
+                         f"{d['over_s']:>10.1f}{_fmt(d['rpm_peak'], '.0f'):>10}"
+                         f"{_fmt(d['rpm_err'], '.0f'):>11}")
+    power = power_summary(rows)
+    if power:
+        lines += ["", "drive supply (409Bh current, below 0 = into the battery bus; 409Dh energy used; "
+                      "40A4h voltage):",
+                  f"  {'side':6}{'A min':>8}{'A max':>8}{'rows<0':>8}{'rows':>6}{'Wh':>8}"
+                  f"{'V min':>8}{'V max':>8}"]
+        for side, d in power.items():
+            lines.append(f"  {side:6}{_fmt(d['cur_min']):>8}{_fmt(d['cur_max']):>8}{d['regen']:>8}"
+                         f"{d['n']:>6}{_fmt(d['wh'], '.2f'):>8}{_fmt(d.get('v_min'), '.1f'):>8}"
+                         f"{_fmt(d.get('v_max'), '.1f'):>8}")
     bad = [r for r in events if r.get("level") in ("warn", "error")]
     lines += ["", f"warnings and faults ({len(bad)}):"]
     lines += [f"  {r.get('text', '')[:150]}" for r in bad[:40]]

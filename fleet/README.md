@@ -53,9 +53,15 @@ tm.deadlocks()                                             # empty on this layou
 
 ## Before it drives a vehicle
 
-- **AGV side (`amr_station`)**: accept order updates (`vda_order.py` refuses `orderUpdateId != 0`
-  and treats every node as released), stop at the last released node, and publish map position
-  plus progress along the route in the VDA state. Station calling and MQTT are off on gvievo-ce.
+- **AGV side (`amr_station`)**: the branch is now based on gvievo-main (`991e8a7`, 2026-12-17). Two ways in:
+  - *Order updates*: `vda_order.py` still refuses `orderUpdateId != 0` and treats every node as
+    released. It must accept updates, stop at the last released node, and publish map position plus
+    progress along the route in the VDA state.
+  - *RELEASE zones* (new in gvievo-main, `amr_line/zones.py`, contract v1.6 section 13): the AGV
+    already requests a zone, waits for GRANTED, and releases it. The traffic manager could act as the
+    zone authority for the branch zones, the merges and the spur crossing, with no order-update change.
+    Zone size is then fixed by the zone table, not by the 6 m sections.
+  Station calling (MQTT) is enabled in the agv-01 profile of gvievo-main.
 - **Geometry**: `goodyear.POINTS` was traced from the proposal drawing (0.064 m/px). Replace it
   with coordinates from the site map; the section ids, routes and zones do not change.
 - **Pull-ins** must hold the whole train (5.3 m + 0.4 m) clear of the main line. The traced VMI

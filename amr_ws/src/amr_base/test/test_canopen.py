@@ -3,6 +3,7 @@ and the arm/disarm sequences against a scripted fake bus."""
 
 import math
 import struct
+import types
 
 import can
 import pytest
@@ -31,19 +32,24 @@ from amr_base.canopen import (
 
 def test_tpdo_steps_disable_remap_enable_and_pass_the_guard():
     steps = tpdo_configuration_steps(1, 20)
-    # Two PDOs, each: disable, count=0, 2 entries, count=2, type, inhibit, timer, enable.
-    assert len(steps) == 18
-    for pdo, (comm, mapping, cob) in enumerate(((0x1800, 0x1A00, 0x181), (0x1801, 0x1A01, 0x281))):
-        s = steps[pdo * 9 : pdo * 9 + 9]
+    # Each PDO: disable, count=0, its entries, count, type, inhibit, timer, enable.
+    # TPDO1 2 entries (9 steps), TPDO2 3 entries (10 steps: 6077h torque, 2026-12-03).
+    assert len(steps) == 19
+    at = 0
+    for comm, mapping, cob, n in ((0x1800, 0x1A00, 0x181, 2), (0x1801, 0x1A01, 0x281, 3)):
+        s = steps[at : at + 7 + n]
+        at += 7 + n
         assert s[0][:3] == (comm, 1, canopen.COB_DISABLED | cob)
         assert s[1][:3] == (mapping, 0, 0)
-        assert s[4][:3] == (mapping, 0, 2)
-        assert s[5][:3] == (comm, 2, 255)
-        assert s[6][:3] == (comm, 3, 200)  # inhibit 20 ms in 100 us units
-        assert s[7][:3] == (comm, 5, 20)
+        assert s[2 + n][:3] == (mapping, 0, n)
+        assert s[3 + n][:3] == (comm, 2, 255)
+        assert s[4 + n][:3] == (comm, 3, 200)  # inhibit 20 ms in 100 us units: torque jitter adds no frames
+        assert s[5 + n][:3] == (comm, 5, 20)
         assert s[-1][:3] == (comm, 1, cob)
-    mapped = {(v >> 16) for i, sub, v, _, _ in steps if 0x1A00 <= i <= 0x1A01 and sub}
-    assert mapped == {0x6041, 0x606C, 0x6064, 0x1001}
+    maps = [(i, sub, v >> 16, v & 0xFF) for i, sub, v, _, _ in steps if 0x1A00 <= i <= 0x1A01 and sub]
+    assert maps == [(0x1A00, 1, 0x6041, 16), (0x1A00, 2, 0x606C, 32),
+                    (0x1A01, 1, 0x6064, 32), (0x1A01, 2, 0x1001, 8), (0x1A01, 3, 0x6077, 16)]
+    assert sum(bits for *_x, bits in maps if _x[0] == 0x1A01) == 56, "TPDO2 is 7 bytes"
     for index, sub, value, _, _ in steps:
         guard.check(index, value, sub)  # would raise
     with pytest.raises(ValueError):
@@ -53,8 +59,9 @@ def test_tpdo_steps_disable_remap_enable_and_pass_the_guard():
 def test_tpdo_decoders_match_the_mapping_order():
     sw, rpm = decode_tpdo1(struct.pack("<Hi", 0x0637, -1200))
     assert (sw, rpm) == (0x0637, -1200)
-    pos, err = decode_tpdo2(struct.pack("<iB", -5, 0x81))
-    assert (pos, err) == (-5, 0x81)
+    assert decode_tpdo2(struct.pack("<iBh", -5, 0x81, -352)) == (-5, 0x81, -352)
+    # A drive still on the old 5-byte mapping keeps odometry; only the torque is unknown.
+    assert decode_tpdo2(struct.pack("<iB", -5, 0x81)) == (-5, 0x81, None)
     with pytest.raises(ValueError):
         decode_tpdo1(b"\x00\x00")
 
@@ -340,6 +347,25 @@ def test_wheel_feedback_is_valid_in_standby():
     pos = {n: canopen.WheelPosition() for n in (1, 2)}
     fb = canopen.wheel_feedback(link, now, 0.05, ((1, True), (2, False)), {1: True, 2: True}, pos)
     assert fb[1][2] and fb[2][2]
+
+
+def test_drive_effort_is_measured_rpm_and_torque_in_driver_terms_nan_when_stale():
+    link = _link(FakeBus(statusword=0x0237))
+    now = 1000.0
+    for n, rpm, tq in ((1, 1500, -352), (2, -1490, 417)):
+        link.telemetry[n].statusword, link.telemetry[n].rpm = 0x0237, rpm
+        link.telemetry[n].t_status = now
+        link._make_tpdo2(n)(types.SimpleNamespace(data=struct.pack("<iBh", 10, 0, tq)))
+        link.telemetry[n].t_position = now
+    eff = canopen.drive_effort(link, now, 0.05, (1, 2))
+    assert eff[1] == (1500.0, pytest.approx(-35.2)) and eff[2] == (-1490.0, pytest.approx(41.7))
+    # Diagnostics never hold a value: a stale frame, or a drive on the old mapping, reads NaN.
+    link.telemetry[1].t_position = now - 1.0
+    link._make_tpdo2(2)(types.SimpleNamespace(data=struct.pack("<iB", 10, 0)))
+    link.telemetry[2].t_status = now - 1.0
+    eff = canopen.drive_effort(link, now, 0.05, (1, 2))
+    assert eff[1][0] == 1500.0 and math.isnan(eff[1][1])
+    assert math.isnan(eff[2][0]) and math.isnan(eff[2][1])
 
 
 def test_preflight_refuses_a_fault_or_remote_clear():
@@ -636,3 +662,79 @@ def test_a_failed_power_off_takes_fault_semantics_not_just_the_state():
     bus.dead2 = True
     assert link.release() is False
     assert link.state == FAULT and link.t_fault is not None and "power-off incomplete" in link.fault_reason
+
+
+# ---------------------------------------------------------------- TPDO3 supply V/A (2026-12-17)
+
+
+class _Refuses1A02(FakeBus):
+    """Node 1 refuses every write to the TPDO3 mapping (1A02h), like a drive that cannot map it."""
+
+    def send(self, m):
+        sdo_download = 0x601 <= m.arbitration_id <= 0x67F and m.data[0] != 0x40
+        if sdo_download and m.arbitration_id == 0x601 and (m.data[1] | m.data[2] << 8) == 0x1A02:
+            self.sent.append(m)
+            self._reply(1, bytes([0x80, 0x02, 0x1A, m.data[3], 0x41, 0x00, 0x04, 0x06]))  # 0604 0041
+            return
+        super().send(m)
+
+
+def _tpdo3_writes(bus, node):
+    return [(i, s, v) for n, i, s, v in bus.writes if n == node and i in (0x1802, 0x1A02)]
+
+
+def test_supply_pdo_on_maps_tpdo3_inside_prepare_on_both_drives():
+    bus = FakeBus()
+    link = _link(bus)
+    link.supply_pdo_ms = 100
+    link.prepare(20, None, 0, 30.0, False, False)
+    assert link.state == STANDBY and link.supply_pdo_nodes == {1, 2}
+    for n in (1, 2):
+        w = _tpdo3_writes(bus, n)
+        assert w[0] == (0x1802, 1, 0x80000380 + n) and w[-1] == (0x1802, 1, 0x380 + n), "disable first, enable last"
+        assert (0x1A02, 1, 0x40A40010) in w and (0x1A02, 2, 0x409B0020) in w
+        assert (0x1802, 3, 1000) in w and (0x1802, 5, 100) in w, "inhibit = event timer = 100 ms"
+    # Mapped while pre-operational: after the NMT pre-op and before the NMT start of the drives.
+    nmt = [i for i, m in enumerate(bus.sent) if m.arbitration_id == 0]
+    first_1a02 = next(i for i, m in enumerate(bus.sent) if m.arbitration_id in (0x601, 0x602)
+                      and (m.data[1] | m.data[2] << 8) == 0x1A02)
+    starts = [i for i in nmt if bus.sent[i].data[0] == 0x01]
+    assert min(nmt) < first_1a02 < min(starts)
+
+
+def test_supply_pdo_off_disables_tpdo3_at_every_prepare():
+    bus = FakeBus()
+    link = _link(bus)
+    link.prepare(20, None, 0, 30.0, False, False)
+    for n in (1, 2):
+        assert _tpdo3_writes(bus, n) == [(0x1802, 1, 0x80000380 + n)], "only the disable, no mapping"
+    assert link.supply_pdo_nodes == set()
+
+
+def test_a_refused_tpdo3_mapping_still_arms_and_that_drive_stays_on_the_sdo_monitor():
+    bus = _Refuses1A02()
+    logs = []
+    link = DriveLink(Router(bus), {1: "left", 2: "right"}, {"accel": 2400, "decel": 3200}, log=logs.append)
+    link.supply_pdo_ms = 100
+    link.prepare(20, None, 0, 30.0, False, False)
+    assert link.state == STANDBY, "a diagnostic never fails the arm"
+    assert link.supply_pdo_nodes == {2}
+    assert _tpdo3_writes(bus, 1)[-1] == (0x1802, 1, 0x80000381), "the refused drive is left disabled"
+    assert any("node 1: TPDO3 supply setup refused" in s for s in logs)
+
+
+def test_tpdo3_frames_decode_through_the_router_and_go_nan_when_stale():
+    bus = FakeBus()
+    link = _link(bus)
+    link.supply_pdo_ms = 100
+    bus.rx.append(can.Message(arbitration_id=0x381, data=struct.pack("<hi", 513, -7250), is_extended_id=False))
+    bus.rx.append(can.Message(arbitration_id=0x382, data=b"\x01\x02", is_extended_id=False))  # short
+    link.router.pump(0.01)
+    t1, t2 = link.telemetry[1], link.telemetry[2]
+    assert (t1.supply_v, t1.supply_a, t1.supply_frames) == (51.3, -7.25, 1)
+    assert t2.supply_v is None and t2.supply_rejected == 1
+    assert link.supply(1, t1.t_supply + 0.39) == (51.3, -7.25), "fresh within four periods"
+    assert all(math.isnan(x) for x in link.supply(1, t1.t_supply + 0.41)), "stale: never held"
+    assert all(math.isnan(x) for x in link.supply(2, t1.t_supply)), "never received"
+    link.supply_pdo_ms = 0
+    assert all(math.isnan(x) for x in link.supply(1, t1.t_supply)), "off: a stray frame is not used"

@@ -33,7 +33,6 @@ MODULES = [
     "test_verify_bus",
     "test_imu",
     "test_rpdo",
-    "test_rfid",
     "test_dio",
     "test_lidar",
     "test_panel",
@@ -46,6 +45,7 @@ MODULES = [
     "test_fsio",
     "test_fsutil",
     "test_vehicles",
+    "test_supply_pdo",
 ]
 
 # 869 + 24 (2026-09-19): test_mls added with the restored read_mls.py decoders
@@ -179,13 +179,19 @@ MODULES = [
 #   without panel.estop_active_high and the retired panel.di_estop_ok key.
 # + 5 (2026-11-17, emergency-suite plan §9): test_config - panel.estop_signal_enabled false on agv-01,
 #   refused when missing / a string / 0, and true loads.
-# - 1 (2026-11-23, gvievo-ce kyb unit): no Manual Arm input (its "on di_auto" E-stop refusal went with it).
-# + 4 (2026-11-23, gvievo-ce): imu.max_bias_deg_s ported from gvievo-sub fbc69aa (test_config).
-# + 5 (2026-11-29, owner): test_config - speed-up ramp only softer (accel, jerk, high_ramp_up_s) and
-#   the start limit (start_limit_mps above NORMAL, negative start_limit_s) refused.
-# + 2 (2026-11-30, owner): test_config - curve_guard_window_m over 1 m and area_curve_kappa above
-#   curve_guard_kappa refused.
-EXPECTED_CHECKS = 1001
+# + 5 (2026-12-09, owner): test_mission - only_groups, the profile's tape_loc.site_groups (shared site mission).
+# + 4 (2026-12-10, owner): test_config - panel.start_hold_s.
+# + 2 (2026-12-10, owner): test_canmon - the energy counter 409Dh and the power round.
+# + 4 (2026-12-16, owner): test_config - dio.call_lamp (the rotary lamp pulses with the stop call).
+# - 113 (2026-12-16, owner: RFID removed): test_rfid gone (82); test_mission schema v3, the tag
+#   table, line-a and max_tag_gap_m gone (116 -> 84, the three v2 keys refused by name); test_config
+#   +1 (a retired rfid section is refused).
+# + 42 (2026-12-17): test_supply_pdo - TPDO3 supply V/A layout, steps, guard, decode, bench judge;
+#   canload exact frame bits (stuffing, CRC-15), load and projection, listen-only source checks.
+# + 10 (2026-12-17): can.supply_pdo_ms refusals (test_config 5); canmon.store_supply and the
+#   energy-only round (test_supply_pdo 5).
+# + 5 (2026-12-17): test_supply_pdo - the TPDO3 free check (factory default 4000 0380h + node is free).
+EXPECTED_CHECKS = 954
 
 
 # An exception on a helper thread only prints a traceback by default - the

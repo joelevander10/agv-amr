@@ -110,22 +110,31 @@ def _rows() -> tuple[Alarm, ...]:
           "Line hold cause 'sensor': no MLS sample for longer than SENSOR_TIMEOUT_S while running. "
           "A silent sensor used to end the run DONE wherever it stopped (unified plan WP-A3). On a "
           "marker run the resume names the distance driven blind."),
-        a("RFID_TAG_OVERDUE", WARN, "start_button", "Stopped: no station tag where one was expected",
-          "Check where the vehicle is on the route (a tag may have been missed), then press Start.",
-          "Line hold cause 'rfid_overdue' (unified plan WP-A7): the run drove further than the "
-          "mission's max_tag_gap_m without reading a tag of its table, so a stop or the U-turn "
-          "tag may have been driven past. Counted afresh from the Start."),
         a("TRACK_LOST", WARN, "start_button", "Stopped: the tape is not under the sensor",
           "Push the vehicle back onto the tape, then press Start.",
           "Line layer hold cause 'track': MLS reports no track for longer than the loss grace."),
-        a("RFID_LINK_LOST", WARN, "start_button", "Stopped: the RFID tag reader is not reporting",
-          "Check the reader and its cable; once it is back, check where the vehicle is, then press Start.",
-          "Line layer hold cause 'rfid': on a mission with tags the RFID stream broke while driving "
-          "(link down, reconnect, encounter buffer overrun), so a stop or the U-turn may have been "
-          "driven past. Never resumes by itself; Start is refused while the link is down."),
         a("TRACK_RATE_LOW", WARN, "engineer", "Stopped: the tape sensor is too slow",
           "Call the engineer: the tape sensor is not keeping up.",
           "Line hold cause 'rate': track_hz below the PID's rate gate (SDO fallback reads ~10 Hz)."),
+        a("TRIP_HELD_RESET", INFO, "start_button", "Stopped by Reset: the trip goes on",
+          "Press Start to continue the trip. To end it instead, hold Reset for 3 s (or End trip on Run).",
+          "Line layer hold cause 'operator' (manuals/trip-recovery-plan.md D1, 2026-12-09): a Reset during a "
+          "trip holds it and never ends it; Reset held 3 s under AUTO, or Run -> End trip, ends it."),
+        a("TRIP_HELD_MANUAL", WARN, "start_button", "Held: the selector went to MANUAL during the trip",
+          "Jog as needed, then AUTO and press Start. If Run shows 'position needed', use I am at there.",
+          "Line layer hold cause 'manual' (trip-recovery D3): the trip is kept. After the spell the position "
+          "is trusted for up to 2 m of wheel travel and 30 deg of turn; beyond that the trip needs I am at."),
+        a("TRIP_OFF_TAPE", WARN, "start_button",
+          "Stopped: the tape is not under the sensor (the trip is kept)",
+          "Put the vehicle back on the tape (MANUAL if needed), then AUTO and press Start.",
+          "Line layer hold cause 'off_tape' (trip-recovery R3): tape lost, a corner or a post-U-turn search "
+          "that did not find it. It was a FAULT that ended the trip."),
+        a("TRIP_POSITION_NEEDED", WARN, "operator", "Held: tell it where it is on the trip",
+          "Selector MANUAL, put the vehicle on the tape at a stop or junction of the trip, pick it under "
+          "Run -> Position (I am at), then AUTO and Start. Or end the trip.",
+          "Line layer hold cause 'relocate' (trip-recovery R3/R5): a wrong branch, a fork not seen, a U-turn "
+          "that could not go on, or a MANUAL spell too long to trust. I am at restarts the locator at the "
+          "point (checked against AMCL when READY) and the trip carries on from there."),
         a("AUTHORITY_LOST", WARN, "start_button", "Stopped: the vehicle lost permission to drive",
           "Put the selector back to AUTO and press Start.",
           "Line hold cause 'authority': lease/permit withdrawn or the selector left AUTO."),
@@ -282,7 +291,7 @@ def _rows() -> tuple[Alarm, ...]:
         a("IO_ISLAND_LOST", ERROR, "auto", "No link to the I/O island",
           "Check the I/O island's power and its network cable to the PC. It clears when it answers.",
           "DeviceHealth dio LOST/STALE: no successful Modbus scan of the DIO module (dio.ip) within "
-          "the panel's source age. DIO only since decision 23 (no RFID on the cable). The panel "
+          "the panel's source age. The panel "
           "image is invalid meanwhile: no motion authority (PANEL_STALE, PANEL_LINK_LOST)."),
         a("DIO_SCAN_RETRIED", INFO, "auto", "The I/O island link is flaky",
           "Nothing to do now. If it keeps showing, have the I/O island cable checked.",
@@ -345,7 +354,7 @@ def _rows() -> tuple[Alarm, ...]:
           "slowdown and the recovery ramp over 1 s. Paths and factors: amr_bringup/config/scanner_fields.yaml."),
         a("MARKERS_LOST", WARN, "start_button", "Stopped: the line sensor's markers are not reporting",
           "Check where the vehicle is (the home marker may have been passed), then press Start.",
-          "Line layer hold cause 'markers': a marker run (mission marker_run, no RFID) lost the MLS "
+          "Line layer hold cause 'markers': a marker run (mission marker_run) lost the MLS "
           "marker stream, or marker events, while driving, so the U-turn or home marker may have been "
           "driven past. Never resumes by itself; Start is refused while the stream is down."),
         a("POSITION_UNSURE", WARN, "start_button", "Stopped: not sure enough where it is on the tape",
@@ -358,6 +367,13 @@ def _rows() -> tuple[Alarm, ...]:
           "Line layer hold cause 'payload' (tracked plan 4, site D9/D10): a trip reached its U-turn with a "
           "release stop not served, so a trolley may still be attached. No sensor sees the trolley: the "
           "confirmation on Run → Calls is the record. Start alone does not pivot."),
+        a("ZONE_WAIT", INFO, "auto", "Waiting before the junctions for the other AGV",
+          "Nothing to do: it goes on by itself, after the warning horn, once the station lets it in. "
+          "If it waits long, check the station screen.",
+          "Line layer hold cause 'traffic' (contract v1.6 section 13): a station trip waits before the RELEASE "
+          "zone CLUSTER (the junctions from J-N to J-SPLIT) until the station grants it and the station link "
+          "is up. At ATT after START the stop stays open (ATT RUNNING). A grant revoked while inside also holds "
+          "here (ZONE_RELEASE_LOST): Reset ends that trip."),
         a("TROLLEY_AT_PIVOT", WARN, "start_button",
           "Stopped before the U-turn: a trolley is detected or unknown",
           "Check the trolley is off and clear, then press Start.",
@@ -417,13 +433,12 @@ def _rows() -> tuple[Alarm, ...]:
           "The state goes UNKNOWN and needs a full debounce to leave. The stop path is the FX3, not this."),
         a("AT_STATION", INFO, "start_button", "Parked at a station",
           "Press Start when the station work is done; it moves after the start delay.",
-          "Tape mission stop row (role always, or the job's destination): a measured stop over "
-          "stop_distance_m after the tag, then a LineState HOLD with cause 'station'. The Home "
-          "stop ends the run (DONE) instead."),
+          "A trip's machine stop (position engine): a measured stop over stop_distance_m, then a "
+          "LineState HOLD with cause 'station'. The Home stop ends the run (DONE) instead."),
         a("LINE_MISSION", INFO, "auto", "Tape mission event",
-          "Nothing to do; this records what the mission engine did with a tag.",
-          "amr_line.tape_run events: stops, passed destinations, speed toggles, branch orders, "
-          "U-turns, the run's result at Home. The text names the tag and the action."),
+          "Nothing to do; this records what the mission engine did.",
+          "amr_line.tape_run / site_run events: stops, speed changes, branch orders, U-turns, "
+          "the run's result at Home."),
         a("LINE_MARKER", INFO, "auto", "Track marker read",
           "Nothing to do; this records a marker code the line sensor read beside the tape.",
           "MLS marker codes (manuals/mls-marker-plan.md): the sensor decodes the code, drive_node "
@@ -595,8 +610,9 @@ def _rows() -> tuple[Alarm, ...]:
           "Nothing to do.", "Selector, Start/Reset edge or pendant change from panel_node."),
         a("CALL_ALARM", INFO, "auto", "The vehicle is calling at a stop",
           "Attach or release the trolleys, then press Start.",
-          "panel_node pulses the alarm horn (dio.alarm_on) while the line job holds for attach / "
-          "release (hold_policy.CALL_CAUSES) under AUTO; on/off pair per stop, dio.call_alarm_on_s/off_s."),
+          "panel_node pulses the alarm horn (dio.alarm_on) and the rotary lamp (dio.call_lamp) while "
+          "the line job holds for attach / release (hold_policy.CALL_CAUSES) under AUTO; on/off pair per "
+          "stop, dio.call_alarm_on_s/off_s."),
         a("BOOT_READY", INFO, "auto", "The vehicle is ready",
           "Nothing to do.", "End-of-boot report from the supervisor; the text lists anything missing."),
         a("RUN_SUMMARY", INFO, "auto", "A mission finished",
@@ -676,12 +692,16 @@ HOLD_CODES = {
     "sensor": "MLS_SILENT",
     "rate": "TRACK_RATE_LOW",
     "authority": "AUTHORITY_LOST",
-    "rfid": "RFID_LINK_LOST",
-    "rfid_overdue": "RFID_TAG_OVERDUE",
     "markers": "MARKERS_LOST",
     "position": "POSITION_UNSURE",
     "payload": "PAYLOAD_UNCONFIRMED",
     "trolley": "TROLLEY_AT_PIVOT",
+    "traffic": "ZONE_WAIT",  # contract v1.6 section 13
+    # trip recovery (manuals/trip-recovery-plan.md, 2026-12-09)
+    "operator": "TRIP_HELD_RESET",
+    "manual": "TRIP_HELD_MANUAL",
+    "off_tape": "TRIP_OFF_TAPE",
+    "relocate": "TRIP_POSITION_NEEDED",
 }
 
 

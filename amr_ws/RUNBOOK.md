@@ -15,7 +15,7 @@ The physical controls remain authoritative:
 
 - **MANUAL** permits bounded browser jog or a held commissioning plan.
 - **AUTO** permits a run only after a fresh physical **Start** edge. With `station.enabled` true,
-  and only then, an accepted station order also leaves HOME, once, through the 2 s horn.
+  and only then, an accepted station order also leaves HOME, once, through the 2.5 s horn.
 - E-stop and the FX3/STO chain remain the immediate physical stop path.
 - A stale panel, supervisor lease, drive state or command inhibits motion.
 
@@ -131,22 +131,20 @@ emergency.
 | Event | Follower | To continue |
 |---|---|---|
 | `station.enabled` only: an accepted station order at HOME, under AUTO | ARMED as for a Start, once; the torque wait is `station.order_torque_wait_s` | a refused or cancelled order stores nothing: the station may send again |
-| physical Start under AUTO from IDLE or DONE (2026-10-07: no Arm button) | ARMED if every prerequisite holds: the drives power up and the alarm horn sounds for `timing.auto_start_delay_s` (2 s), then RUNNING with the movement horn; otherwise stays IDLE, "Start refused: …" in the event log | fix the cause, press Start again (a refused press is dropped, never remembered) |
+| physical Start under AUTO from IDLE or DONE (2026-10-07: no Arm button) | ARMED if every prerequisite holds: the drives power up and the alarm horn sounds for `timing.auto_start_delay_s` (2.5 s) with the rotary lamp on, then RUNNING with the movement horn; otherwise stays IDLE, "Start refused: …" in the event log | fix the cause, press Start again (a refused press is dropped, never remembered) |
 | drives not powered within `timing.premove_timeout_s` (8 s) of a Start | back where the Start came from, "Start cancelled: drives did not power up" | release the E-stop, Reset the safety relay, Start |
 | selector leaves AUTO, or the supervisor withdraws LEASE_LINE | FAULT `authority` at once, not after the 0.5 s grace | Reset, Start |
 | Reset (any state but IDLE) | IDLE | Start |
 | field violated | HOLD `field` | resumes by itself 2 s after clear (`auto_resume_hold_s`) |
-| torque lost with the field clear — also while already held for `drives`/`rate`/`track` | HOLD `estop`, drives to standby | physical Start (the 2 s warning again) |
+| torque lost with the field clear — also while already held for `drives`/`rate`/`track` | HOLD `estop`, drives to standby | physical Start (the 2.5 s warning again) |
 | no fresh `/output_paths` (0.5 s) | Start refused ("protective field state unknown"); a torque loss counts as `estop` | scanner driver up |
 | tape samples under `line_min_track_hz` (profile), or fewer than 3 seen, or SDO | Start refused / HOLD `rate` | MLS TPDO stream (`nmt_starts` in diagnostics) |
 
 > **Branching (2026-10-08):** every run takes the LEFT track at every diverter and merge:
-> `branch_default` is `left` in both `missions/line-a.json` and `missions/empty.json` (plain
-> line following), with no branch-latch tags. The RIGHT trial flag is gone.
+> `branch_default` is `left` in `missions/empty.json` (plain line following). The RIGHT trial flag is gone.
 
-Speed: the tracked speeds and the MLS marker zones that grant HIGH are written once, in
-`manuals/rfid-tag-table.md` ("Speeds", "Speed zones"); the profile `autopilot` block holds
-the values. A warning field halves either. In the sim the launch passes
+Speed: the MLS marker zones grant HIGH (the mission's `high_zone`); the profile `autopilot`
+block holds the speed values. A warning field halves either. In the sim the launch passes
 `field_source:=assume_clear` (no scanner there); never on a vehicle.
 
 ## 2. Survey a map and give AMCL its position (`Mapping` page)
@@ -198,12 +196,12 @@ standby (CANopen up, wheel counts read, power stage off). Under **MANUAL** they 
 powered only while the **Manual Arm** switch (DI08) is on; jog pad, pendant, survey
 moves and commissioning moves do nothing with it off (Home shows Drives `OFF`,
 reason "Manual Arm (DI08) off"). Under **AUTO** they are powered by a run: every
-move after a Start first sounds the alarm horn for 2 s (tape and trackless alike),
+move after a Start first sounds the alarm horn for 2.5 s (tape and trackless alike),
 holds that wait for Start drop to standby, holds that clear by themselves keep power.
 
 **Stop call (2026-11-13, manuals/stop-call-alarm-plan.md).** Parked at a stop for attach /
 release (line hold `station`, `payload` or `trolley`) under AUTO, panel_node pulses the
-alarm horn (DO01) 1 s on / 2 s off until Start; the Start's 2 s warning follows continuous.
+alarm horn (DO01) and the rotary lamp (`dio.call_lamp`, DO02) 1 s on / 2 s off until Start; the Start's 2.5 s warning follows continuous, lamp on, and horn and lamp go on without a gap into the movement.
 MANUAL, Reset or a LineState older than 3 s silences it. Event `CALL_ALARM` logs each
 on/off. Tune or switch off with `dio.call_alarm_on_s` (0 = off) / `call_alarm_off_s`
 (0 = continuous) in the profile; a service restart applies it.
@@ -356,7 +354,7 @@ map**). Home's **Set position** button opens this tab.
    **Confirm** are greyed out while another map is in view, and a pose drawn on a
    map that is no longer the AMCL map is refused.
 2. At HOME press **At home** (the taught pose, also on the Home page), or on the vehicle's panel, selector
-   MANUAL, hold **Start and Reset together for 1 s** (2026-11-11; same checks, logged as "panel"): the AGV confirms by itself in
+   MANUAL, hold **Start and Reset together for 0.5 s** (2026-11-11; same checks, logged as "panel"): the AGV confirms by itself in
    about 3 to 6 s, and step 3 is only needed if it can't, in which case Home says why. Elsewhere press **Set initial
    pose on map**, press the vehicle's real position on the map, **drag towards the
    way it faces** and release; **Pose = survey mark** puts it on the map's floor
@@ -465,10 +463,9 @@ decodes them itself (SICK standard mode). Codes 1–3 are used: 30 mm, 60 mm, an
 from the track centre. The plan, the bench tests B0–B7 and the reasoning are in
 `manuals/mls-marker-plan.md`, and the layout drawing is
 `documentation/layout-reference/mls-marker-codes-standard.html`. Markers appear on Home
-beside the RFID tag and in the event log (`LINE_MARKER`). Since 2026-10-09 **the markers
-decide speed and RFID decides where to stop**: the mission's `high_zone` names an outer and an
-inner marker code (`line-a`: outer 2, inner 1), and that pair grants HIGH (`manuals/rfid-tag-table.md`,
-"Speed zones"). A zone marker counts only while RUNNING, line good and within 30 mm of the
+and in the event log (`LINE_MARKER`). Since 2026-10-09 **the markers decide speed**: the
+mission's `high_zone` names an outer and an inner marker code (`basic-high-*`: outer 2,
+inner 1), and that pair grants HIGH. A zone marker counts only while RUNNING, line good and within 30 mm of the
 tape centre; the marker stream going down or losing events drops to NORMAL. To run NORMAL
 only, pick a mission without a `high_zone` (plain line following, `basic-right`). No marker
 changes the run's state.
@@ -497,14 +494,14 @@ python3 -m agv_core.drivers.canbus.read_mls set-markers            # dry run; --
 
 ## Station calling (`station.enabled`, manuals/station-call-plan.md)
 
-Machine calls from the station PC over MQTT (broker `192.168.2.5:1883`). A subset of VDA5050 3.0.0, not compliant.
+Machine calls from the station PC over MQTT (broker `192.168.2.250:1883`). A subset of VDA5050 3.0.0, not compliant.
 **Default off:** no bridge is launched, no order path exists, hand trips run as before.
 
 - **Turn on:** set `tape_loc.live: true` and `station.enabled: true` in the profile, `validate.sh`, restart the service. Needs paho-mqtt (`alpha-setup.md` 5.2) and `$AMR_STATE_DIR/station-mqtt.json`, mode 600. The first real departure is the named approval in the plan's P9.
 - **Turn off:** `station.enabled: false`, restart. Rear lidar hardware has its own setting (`rear.source`).
 - **With no rear lidar fitted and it on:** trolley state is unknown, so every order and every hand trip from HOME is refused. There is no bypass on the vehicle.
 - **At HOME under AUTO, treat the vehicle as about to move.** Set the selector to MANUAL before working on or around it.
-- **At home** needs the selector in MANUAL. After a restart or any wheel movement at HOME: MANUAL, At home, confirm the scans align, AUTO, 5 s. Press it looking at the vehicle: heading is not measured. On the panel: MANUAL, hold Start + Reset together 1 s (each button pressed fresh; once per hold). Never under AUTO, where Start alone is a departure.
+- **At home** needs the selector in MANUAL. After a restart or any wheel movement at HOME: MANUAL, At home, confirm the scans align, AUTO, 5 s. Press it looking at the vehicle: heading is not measured. On the panel: MANUAL, hold Start + Reset together 0.5 s (each button pressed fresh; once per hold). Never under AUTO, where Start alone is a departure.
 - **Clear in FAULT** is refused: press Reset on the panel.
 - **Released and Trolleys off** are refused: the rear lidar decides.
 
@@ -569,7 +566,7 @@ engineer's note. Generated from `agv_core/alarms.py`.
 | Code | Level | Operator sees | Operator does | Engineer's note |
 |---|---|---|---|---|
 | `CAN_BUS_LOST` | error | No frames on the drive bus | Check the CAN cable and the drives' power. It clears when the bus answers again. | DeviceHealth can_bus LOST, or the correlator: both drives and the MLS track lost within 1 s (agv_core.health.classify), so the shared cause is the bus, its adapter or the 24 V to the drives, not three devices. The drive link itself faults on its own rules (DRIVE_SILENT). |
-| `IO_ISLAND_LOST` | error | No link to the I/O island | Check the I/O island's power and its network cable to the PC. It clears when it answers. | DeviceHealth dio LOST/STALE: no successful Modbus scan of the DIO module (dio.ip) within the panel's source age. DIO only since decision 23 (no RFID on the cable). The panel image is invalid meanwhile: no motion authority (PANEL_STALE, PANEL_LINK_LOST). |
+| `IO_ISLAND_LOST` | error | No link to the I/O island | Check the I/O island's power and its network cable to the PC. It clears when it answers. | DeviceHealth dio LOST/STALE: no successful Modbus scan of the DIO module (dio.ip) within the panel's source age. The panel image is invalid meanwhile: no motion authority (PANEL_STALE, PANEL_LINK_LOST). |
 | `MLS_OFFLINE` | error | The tape sensor is offline | Check the tape sensor's cable and power. It clears when the sensor answers again. | Correlator: the MLS track and the MLS gyro lost within 1 s, so it is the sensor (node 10), its cable or its supply, not the two readings. drive_node probes it every 5 s. |
 | `SCANNER_CONTAMINATED` | error | Stopped: the safety scanner's window is dirty | Clean the scanner's front cover with a soft clean cloth, then press Reset if asked. | The nanoScan3 reports a contamination ERROR ('Contamination error' True in the driver's State diagnostics): it has switched its OSSD pair off, so the protective field reads violated and the FX3 takes the torque. The detail names the scanner and its IP. If cleaning does not clear it, the optics cover may be scratched or the scanner needs its cover calibration: engineer. |
 | `SUPPLY_TOO_LOW` | error | The battery is too low to start a run | Charge the battery. A new run starts once the voltage is back above the limit. | Drive main supply at or below monitor.bus_v_trip_low (a placeholder until set from the BMS cut-off): a NEW run is refused. A run already going is not stopped by it; the drives' own undervoltage alarm is the backstop. Same detection latency as SUPPLY_LOW. |
@@ -596,7 +593,7 @@ engineer's note. Generated from `agv_core/alarms.py`.
 | `TROLLEY_UNKNOWN` | warn | Trolley state unknown | Call maintenance if it does not clear. | station.enabled: /amr/rear/trolley is stale, UNKNOWN or the rear lidar is not fitted. Every order, hand trip from HOME and Start at a trolley stop is refused. No bypass on the vehicle. |
 | `WEB_BUG` | warn | A page did not work | Reload the page. Save a report if it keeps happening. | Unhandled exception in the Flask app or the page script; the reference id is in the web log. |
 | `BOOT_READY` | info | The vehicle is ready | Nothing to do. | End-of-boot report from the supervisor; the text lists anything missing. |
-| `CALL_ALARM` | info | The vehicle is calling at a stop | Attach or release the trolleys, then press Start. | panel_node pulses the alarm horn (dio.alarm_on) while the line job holds for attach / release (hold_policy.CALL_CAUSES) under AUTO; on/off pair per stop, dio.call_alarm_on_s/off_s. |
+| `CALL_ALARM` | info | The vehicle is calling at a stop | Attach or release the trolleys, then press Start. | panel_node pulses the alarm horn (dio.alarm_on) and the rotary lamp (dio.call_lamp) while the line job holds for attach / release (hold_policy.CALL_CAUSES) under AUTO; on/off pair per stop, dio.call_alarm_on_s/off_s. |
 | `DEVICE_HEALTH` | info | A device link changed | Nothing to do. | event_recorder: a DeviceHealth row reached OK or ABSENT with no code standing before it (the first row of each device at start). |
 | `DIO_LINK_OK` | info | The control panel link is up | Nothing to do. | panel_node: DIO scans are current again; the panel re-baselines (no edge from a held button) before the image is valid. |
 | `DIO_SCAN_RETRIED` | info | The I/O island link is flaky | Nothing to do now. If it keeps showing, have the I/O island cable checked. | DeviceHealth dio DEGRADED: a scan failed and the immediate retry on a new socket saved it, or the link dropped, within the last 10 minutes (dio retries_10min / drops_10min). No stop came of it; a rising count is a connector going bad. |
@@ -606,7 +603,7 @@ engineer's note. Generated from `agv_core/alarms.py`.
 | `INHIBITED` | info | Motion is held by the supervisor | Wait for the mode change to finish. | Lease allowed = 0: a transaction, a save, STARTING, FAULT or STOPPING. |
 | `LINE_LOC` | info | Tape localization event | Nothing to do in shadow mode; a LOST or unexpected-fork entry is worth a look on the Teach page. | amr_line.tape_runtime (tracked plan 3, P1 shadow): where the locator would have stopped, ordered a junction or approached the U-turn, and whether its uncertainty allowed it; LOST and re-acquired; teach passes and stations. Nothing here changes motion yet. |
 | `LINE_MARKER` | info | Track marker read | Nothing to do; this records a marker code the line sensor read beside the tape. | MLS marker codes (manuals/mls-marker-plan.md): the sensor decodes the code, drive_node publishes /amr/line_marker, the line follower logs it. The mission's high-zone codes also set the speed (2026-10-09); no marker changes the run's state. Also logged: the marker stream going up or down, and markers lost on the topic (warn). |
-| `LINE_MISSION` | info | Tape mission event | Nothing to do; this records what the mission engine did with a tag. | amr_line.tape_run events: stops, passed destinations, speed toggles, branch orders, U-turns, the run's result at Home. The text names the tag and the action. |
+| `LINE_MISSION` | info | Tape mission event | Nothing to do; this records what the mission engine did. | amr_line.tape_run / site_run events: stops, speed changes, branch orders, U-turns, the run's result at Home. |
 | `MLS_FIELD_WEAK` | info | Weak tape signal under the line sensor | Nothing to do now; the engineer checks the tape where this keeps happening. | The MLS raised its magnetic-field event (2080h:04 = 1, manual 8.8): the field fell below the critical strength, so the unfiltered LCP is not within data-sheet spec. Worn, lifted or dirty tape, or the sensor too high. Only counted with a track under the sensor on the sample before; at most one per 2 s (the text counts the rest). History only, no motion change. Per-position record: ~/.amr/reports/tape_health (tools/tape_health_report.py). |
 | `MODE_CHANGE` | info | The vehicle changed mode | Nothing to do. | Supervisor FSM transition; the text carries from -> to. |
 | `MUX_SOURCE` | info | The vehicle is taking commands from somewhere else | Nothing to do. | Command-source edge in the mux (pendant, manual, follow, line...). |
@@ -620,6 +617,7 @@ engineer's note. Generated from `agv_core/alarms.py`.
 | `STATION_LINK_DOWN` | info | No link to the station | Check Wi-Fi and the station PC. The vehicle keeps working. | amr_station bridge: broker unreachable, wrong or too-open credentials (<state_dir>/station-mqtt.json, mode 600), or paho-mqtt missing. An order already running finishes: the job has no network input. The text gives the trip position. |
 | `STATION_LINK_UP` | info | Link to the station is back | Nothing to do. | amr_station bridge: connected again. The text gives how long it was down and the trip position. |
 | `WAITING_FOR_PREREQ` | info | Waiting: a sensor or the panel is not ready yet | Wait a moment. If it stays, look at the Alarms page. | Hold cause 'pending': a prerequisite went stale inside the grace window. |
+| `ZONE_WAIT` | info | Waiting before the junctions for the other AGV | Nothing to do: it goes on by itself, after the warning horn, once the station lets it in. If it waits long, check the station screen. | Line layer hold cause 'traffic' (contract v1.6 section 13): a station trip waits before the RELEASE zone CLUSTER (the junctions from J-N to J-SPLIT) until the station grants it and the station link is up. At ATT after START the stop stays open (ATT RUNNING). A grant revoked while inside also holds here (ZONE_RELEASE_LOST): Reset ends that trip. |
 
 ### Cleared by: start button
 
@@ -629,21 +627,22 @@ engineer's note. Generated from `agv_core/alarms.py`.
 | `DRIVES_NOT_READY` | warn | Stopped: the motors are not powered | MANUAL: switch Manual Arm (DI08) on. AUTO: press Start (after the cabinet's safety reset if the E-stop was used). | DriveStatus not operational while something wanted to move: the hold cause 'drives', or the mux gating a command. Since 2026-10-08 the drives are powered only on demand (DriveStatus.power_reason says why not). |
 | `ESTOP_HOLD` | warn | Stopped by the E-stop: press Start to continue | Make sure the area is clear, then press Start. The run continues where it stopped. | The run's 'estop' hold (owner policy, emergency plan §4: an emergency never ends a run). Shown once the emergency is NORMAL again; never resumes by itself. |
 | `LINE_PREREQ_LOST` | warn | Stopped: a condition for driving lapsed | Look at the reason shown; once it is fixed, press Start. | Line hold cause 'prereq': a prerequisite (panel, lease, drive report, protective field state) failed for longer than prereq_grace_s while running. Never resumes by itself. |
-| `MARKERS_LOST` | warn | Stopped: the line sensor's markers are not reporting | Check where the vehicle is (the home marker may have been passed), then press Start. | Line layer hold cause 'markers': a marker run (mission marker_run, no RFID) lost the MLS marker stream, or marker events, while driving, so the U-turn or home marker may have been driven past. Never resumes by itself; Start is refused while the stream is down. |
+| `MARKERS_LOST` | warn | Stopped: the line sensor's markers are not reporting | Check where the vehicle is (the home marker may have been passed), then press Start. | Line layer hold cause 'markers': a marker run (mission marker_run) lost the MLS marker stream, or marker events, while driving, so the U-turn or home marker may have been driven past. Never resumes by itself; Start is refused while the stream is down. |
 | `MLS_SILENT` | warn | Stopped: the tape sensor stopped reporting | Check the tape sensor and its cable; once it reports again, check where the vehicle is, then press Start. | Line hold cause 'sensor': no MLS sample for longer than SENSOR_TIMEOUT_S while running. A silent sensor used to end the run DONE wherever it stopped (unified plan WP-A3). On a marker run the resume names the distance driven blind. |
 | `PANEL_LINK_LOST` | warn | Stopped: the control panel link dropped | Check the panel and the I/O island; once the panel answers, press Start. | Hold cause 'panel': the I/O island reported its image invalid while the vehicle was armed or moving, so selector, Start and E-stop state were unknown. Held at once, not after the grace, and never read as the protective field. |
 | `PATH_BLOCKED` | warn | Stopped: the way ahead is blocked | Clear the route, then press Start. | Nav2 controller aborted the step (hold cause 'controller'); bounded retries, then FAULT. Waits for Start since 2026-10-28: only the protective field resumes by itself (owner decision, unified plan WP-A2). |
 | `PAYLOAD_UNCONFIRMED` | warn | Stopped before the U-turn: a release is not recorded | Check the trolley is released, confirm it on Run → Calls, then press Start. | Line layer hold cause 'payload' (tracked plan 4, site D9/D10): a trip reached its U-turn with a release stop not served, so a trolley may still be attached. No sensor sees the trolley: the confirmation on Run → Calls is the record. Start alone does not pivot. |
 | `POSITION_UNSURE` | warn | Stopped: not sure enough where it is on the tape | Check the AGV is clear of any released trolley, then press Start to pivot. | Line layer hold cause 'position' (tracked plan 4, 2026-11-06): before a mid-line U-turn with the tape locator's sigma over sigma_junction_m, once, so the operator's Start decides; or no locator on this trip's route (At home). AMCL no longer holds stops, orders or the tape end. |
-| `RFID_LINK_LOST` | warn | Stopped: the RFID tag reader is not reporting | Check the reader and its cable; once it is back, check where the vehicle is, then press Start. | Line layer hold cause 'rfid': on a mission with tags the RFID stream broke while driving (link down, reconnect, encounter buffer overrun), so a stop or the U-turn may have been driven past. Never resumes by itself; Start is refused while the link is down. |
-| `RFID_TAG_OVERDUE` | warn | Stopped: no station tag where one was expected | Check where the vehicle is on the route (a tag may have been missed), then press Start. | Line hold cause 'rfid_overdue' (unified plan WP-A7): the run drove further than the mission's max_tag_gap_m without reading a tag of its table, so a stop or the U-turn tag may have been driven past. Counted afresh from the Start. |
 | `SAFETY_CHAIN_STOP` | warn | Stopped: the safety circuit removed the drive power | Check around the vehicle (rear scanner, safety relay). Once it is clear, press Start. | Hold cause 'chain' (2026-11-16): the drives lost torque with the E-stop NOT pressed (DI09 clear on a fresh panel) and the front protective field clear - a rear OSSD or another Flexi Soft input. Never resumes by itself (station-call O8); becomes 'field' if the front field shows violated within 0.5 s (reported late), 'estop' if DI09 goes active. |
 | `SAFETY_RESET_NEEDED` | warn | Motors are off: the safety circuit needs a reset | Press the yellow Reset button on the cabinet. | Both drives in 'Switch on disabled' (statusword 0x1270): STO held by the FX3, arming retries every 2 s and succeeds the moment the chain closes. |
 | `TRACK_LOST` | warn | Stopped: the tape is not under the sensor | Push the vehicle back onto the tape, then press Start. | Line layer hold cause 'track': MLS reports no track for longer than the loss grace. |
+| `TRIP_HELD_MANUAL` | warn | Held: the selector went to MANUAL during the trip | Jog as needed, then AUTO and press Start. If Run shows 'position needed', use I am at there. | Line layer hold cause 'manual' (trip-recovery D3): the trip is kept. After the spell the position is trusted for up to 2 m of wheel travel and 30 deg of turn; beyond that the trip needs I am at. |
+| `TRIP_OFF_TAPE` | warn | Stopped: the tape is not under the sensor (the trip is kept) | Put the vehicle back on the tape (MANUAL if needed), then AUTO and press Start. | Line layer hold cause 'off_tape' (trip-recovery R3): tape lost, a corner or a post-U-turn search that did not find it. It was a FAULT that ended the trip. |
 | `TROLLEY_AT_PIVOT` | warn | Stopped before the U-turn: a trolley is detected or unknown | Check the trolley is off and clear, then press Start. | Line layer hold cause 'trolley' (station call plan O7, station.enabled only): a trip about to pivot with the rear lidar reading present or unknown. Start checks it again. A person in the zone reads as a trolley: this is not personnel protection. |
-| `AT_STATION` | info | Parked at a station | Press Start when the station work is done; it moves after the start delay. | Tape mission stop row (role always, or the job's destination): a measured stop over stop_distance_m after the tag, then a LineState HOLD with cause 'station'. The Home stop ends the run (DONE) instead. |
+| `AT_STATION` | info | Parked at a station | Press Start when the station work is done; it moves after the start delay. | A trip's machine stop (position engine): a measured stop over stop_distance_m, then a LineState HOLD with cause 'station'. The Home stop ends the run (DONE) instead. |
 | `START_REFUSED_NO_TROLLEY` | info | Start refused: no trolley detected | Hitch the trolley, then press Start. | station.enabled: a Start at ATT or ME-n needs the rear lidar to read a trolley. The press is dropped, not remembered. Check the zone calibration if a trolley is on (rear.* in the profile). |
 | `START_REFUSED_TROLLEY_ON` | info | Start refused: a trolley is still detected | Unhitch the trolley and move it clear, then press Start. | station.enabled: a Start at MW-n needs the rear lidar to read no trolley. Also refused while the trolley stands in the zone unhitched (plan O9). A person in the zone reads the same. |
+| `TRIP_HELD_RESET` | info | Stopped by Reset: the trip goes on | Press Start to continue the trip. To end it instead, hold Reset for 3 s (or End trip on Run). | Line layer hold cause 'operator' (manuals/trip-recovery-plan.md D1, 2026-12-09): a Reset during a trip holds it and never ends it; Reset held 3 s under AUTO, or Run -> End trip, ends it. |
 
 ### Cleared by: reset button
 
@@ -679,6 +678,7 @@ engineer's note. Generated from `agv_core/alarms.py`.
 | `SAVE_UNKNOWN_OUTCOME` | warn | The map may or may not have been saved | Check the Mapping page for a new revision before saving again. | The save RPC passed its deadline after the request was accepted; a late answer is ignored. |
 | `SURVEY_NOT_READY` | warn | The vehicle is not ready to survey | Fix what the Alarms page lists, then start the survey again. | mapping_session refused: sensor ages or mode preconditions not met. |
 | `SURVEY_START_REFUSED` | warn | The survey would not start | Fix what the Alarms page lists, then start the survey again. | mapping_session refused the start request. |
+| `TRIP_POSITION_NEEDED` | warn | Held: tell it where it is on the trip | Selector MANUAL, put the vehicle on the tape at a stop or junction of the trip, pick it under Run -> Position (I am at), then AUTO and Start. Or end the trip. | Line layer hold cause 'relocate' (trip-recovery R3/R5): a wrong branch, a fork not seen, a U-turn that could not go on, or a MANUAL spell too long to trust. I am at restarts the locator at the point (checked against AMCL when READY) and the trip carries on from there. |
 | `LOC_NOT_CONFIRMED` | info | Waiting for you to confirm the position | On the Mapping page (Position), check the scans line up with the map and press Confirm. | LocalizationState CHECKING with can_confirm true. |
 
 ### Cleared by: recover

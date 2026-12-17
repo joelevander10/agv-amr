@@ -73,11 +73,10 @@ class Adapter(Protocol):
     live: Any  # live.LiveStore; optional (hasattr): the demo serves no live view
     # tape layer (2026-10-02): clear moves nothing; only physical Start runs (no arm, 2026-10-07)
     def line_clear(self) -> tuple[bool, str]: ...
-    def line_mission(self, name: str, destination: str = "") -> tuple[bool, str]: ...
+    def line_mission(self, name: str) -> tuple[bool, str]: ...
     def line_branch(self, side: str) -> tuple[bool, str]: ...
     def line_speed(self, level: str) -> tuple[bool, str]: ...
     def line_uturn(self, force: bool) -> tuple[bool, str]: ...
-    def line_end(self) -> tuple[bool, str]: ...
     def line_continue(self, arm: bool) -> tuple[bool, str]: ...
     def line_teach(self, action: str, arg: str = "") -> tuple[bool, str]: ...
     def line_at_home(self) -> tuple[bool, str]: ...
@@ -134,7 +133,6 @@ def create_app(
     state_dir: str | None = None,  # None: agv_core.paths
     internet_probe: netcheck.InternetProbe | None = None,
     product: str | None = None,  # tape | slam | both; None = the profile's `tracked`
-    rfid_enabled: bool | None = None,  # None = the profile's rfid.enabled
 ) -> Flask:
     app = Flask(__name__, template_folder="templates", static_folder="static", static_url_path="/static")
     app.config["MAPS_DIR"] = os.path.expanduser(maps_dir)
@@ -168,18 +166,6 @@ def create_app(
 
     product = product or _product()
 
-    def _rfid_enabled() -> bool:
-        """The profile's rfid.enabled (owner 2026-11-16: RFID not used, false on both units). A
-        disabled reader is hidden, not shown as "link down". A dev box without a profile: on."""
-        try:
-            from agv_core import config  # noqa: PLC0415
-
-            return bool(config.RFID_ENABLED)
-        except Exception:  # noqa: BLE001
-            return True
-
-    rfid_enabled = _rfid_enabled() if rfid_enabled is None else bool(rfid_enabled)
-
     tracked_ok = product in ("tape", "both")
     trackless_ok = product in ("slam", "both")
 
@@ -190,8 +176,7 @@ def create_app(
         tab for the other product is not offered at all."""
         return {"role": _role(), "OPERATOR": rolemod.OPERATOR, "ENGINEER": rolemod.ENGINEER,
                 "product": product, "tracked_ok": tracked_ok, "trackless_ok": trackless_ok,
-                "fresh_s": alarmview.FRESH_S, "jog_consts": jog.page_constants(),
-                "rfid_enabled": rfid_enabled}
+                "fresh_s": alarmview.FRESH_S, "jog_consts": jog.page_constants()}
 
     def _banner() -> dict | None:
         try:
@@ -360,11 +345,10 @@ def create_app(
         _need(tracked_ok)
         from agv_core import mission as missions  # noqa: PLC0415
 
-        # Each mission's destination stops, so the page can offer them as a list
-        # rather than free text. A file that does not validate is listed with its
-        # error: selecting it is refused by the layer anyway, with the same words.
+        # A file that does not validate is listed with its error: selecting it is refused by
+        # the layer anyway, with the same words.
         # notes: each mission's branch and speed rule, "empty" included (the "none" entry).
-        names, dests, errors, notes = [], {}, {}, {}
+        names, errors, notes = [], {}, {}
         for n in missions.list_missions():
             try:
                 m = missions.load(n)
@@ -373,11 +357,8 @@ def create_app(
                 errors[n] = str(e)
             if m is not None:
                 notes[n] = missions.summary(m)
-            if n == "empty":
-                continue
-            names.append(n)
-            if m is not None:
-                dests[n] = missions.destinations(m)
+            if n != "empty":
+                names.append(n)
         # The site mission is a job only with the live position engine (tracked plan 4).
         try:
             from agv_core import config  # noqa: PLC0415
@@ -385,15 +366,10 @@ def create_app(
             if config.TAPE_LOC_LIVE:
                 site = config.TAPE_LOC_SITE_MISSION
                 names.append(site)
-                try:
-                    loop = missions.is_loop(missions.load_site(site))
-                except missions.MissionError:
-                    loop = False
-                notes[site] = ("a loop: each Start at HOME drives one lap, driven by position" if loop else
-                               "trips from machine calls (Run → Calls), driven by position; Start at HOME")
+                notes[site] = "trips from machine calls (Run → Calls), driven by position; Start at HOME"
         except Exception:  # noqa: BLE001 - a dev box without a profile
             pass
-        return jsonify({"missions": names, "destinations": dests, "errors": errors, "notes": notes})
+        return jsonify({"missions": names, "errors": errors, "notes": notes})
 
     @app.post("/api/line/mission")
     def api_line_mission():
@@ -401,7 +377,7 @@ def create_app(
         d, err = _body()
         if err:
             return err
-        return _call(adapter.line_mission, str(d.get("name", "") or ""), str(d.get("destination", "") or ""))
+        return _call(adapter.line_mission, str(d.get("name", "") or ""))
 
     @app.post("/api/line/clear")
     def api_line_clear():
@@ -417,7 +393,7 @@ def create_app(
         _need(tracked_ok)
         from agv_core import mission as missions  # noqa: PLC0415
 
-        live = calling = False
+        live = calling = dev_box = False
         try:
             from agv_core import config  # noqa: PLC0415
 
@@ -425,10 +401,13 @@ def create_app(
             live = bool(getattr(config, "TAPE_LOC_LIVE", False))
             calling = bool(getattr(config, "STATION_ENABLED", False))
         except Exception:  # noqa: BLE001 - a dev box without a profile
+            dev_box = True
             names = missions.list_site_missions()
             name = names[0] if names else ""
         try:
             m = missions.load_site(name)
+            if not dev_box:
+                m = missions.only_groups(m, getattr(config, "TAPE_LOC_SITE_GROUPS", None))
         except missions.MissionError as e:
             return jsonify({"mission": name, "circuits": [], "stations": [], "points": [], "machines": {},
                             "live": live, "calling": calling, "error": str(e)})
@@ -442,8 +421,7 @@ def create_app(
         return jsonify({"mission": m["MISSION_NAME"], "circuits": sorted(m["CIRCUITS"]),
                         "stations": [m["HOME"], *[s for s in m["STATIONS"] if s != m["HOME"]]],
                         "points": list(m["POINTS"]), "machines": machines, "trip_calls": m["TRIP_CALLS"],
-                        "home": m["HOME"], "loop": missions.is_loop(m), "live": live, "calling": calling,
-                        "error": ""})
+                        "home": m["HOME"], "live": live, "calling": calling, "error": ""})
 
     @app.get("/api/line/graph")
     def api_line_graph():
@@ -500,16 +478,6 @@ def create_app(
             return _result(False, "force must be true or false", 422)
         return _call(adapter.line_uturn, force)
 
-    # End lap (loop teach lap, 2026-11-25): a measured stop, the run is complete. It only ends a
-    # running guided run; it never starts or resumes one.
-    @app.post("/api/line/end")
-    def api_line_end():
-        _need(tracked_ok)
-        denied = _engineer_only("End lap needs")
-        if denied:
-            return denied
-        return _call(adapter.line_end)
-
     # And "continue this run on the next Start" after a "track lost" end. Moves nothing.
     @app.post("/api/line/continue")
     def api_line_continue():
@@ -540,7 +508,11 @@ def create_app(
     # releases (before the U-turn) or the trolleys off at HOME. They form and record a trip, and
     # none of them starts one: a trip formed here leaves HOME only on AUTO + the physical Start.
     # Station orders never come through this API (manuals/station-call-plan.md). Operator and engineer.
-    TRIP_ACTIONS = ("call", "cancel", "confirm_released", "confirm_off", "status")
+    # release_zone (contract v1.6 13.6, any operator): a RELEASE zone still held from before a restart, or a
+    # home-bound grant, once the AGV is clear. It moves nothing.
+    # targets / at / end: I am at and End trip (manuals/trip-recovery-plan.md R2, R5)
+    TRIP_ACTIONS = ("call", "cancel", "confirm_released", "confirm_off", "release_zone", "status",
+                    "targets", "at", "end")
 
     @app.post("/api/line/trip")
     def api_line_trip():
@@ -553,7 +525,9 @@ def create_app(
             return _result(False, f"action must be one of {', '.join(TRIP_ACTIONS)}", 422)
         if action in ("call", "cancel") and not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", arg):
             return _result(False, "arg must be a machine name", 422)
-        return _call(adapter.line_trip, action, arg if action in ("call", "cancel") else "")
+        if action == "at" and not re.fullmatch(r"[A-Za-z0-9_ ()#-]{1,40}", arg):
+            return _result(False, "arg must be a stop, junction or U-turn of the trip", 422)
+        return _call(adapter.line_trip, action, arg if action in ("call", "cancel", "at") else "")
 
     @app.post("/api/line/at_home")
     def api_line_at_home():
@@ -669,6 +643,11 @@ def create_app(
         adapter.emit("warn", "WEB_BUG", f"{where}: {what}")
         return jsonify({"ok": True})
 
+    def _start_hold_s() -> float:
+        from agv_core import config  # noqa: PLC0415
+
+        return float(getattr(config, "PANEL_START_HOLD_S", 0.0))
+
     @app.get("/api/alarms")
     def api_alarms():
         """What is standing against the vehicle, worst first, with the action for each,
@@ -677,8 +656,9 @@ def create_app(
         st = adapter.state()
         rows = standing.apply(alarmview.standing(st), time.time())
         position = alarmview.home_position(st)
+        tile = alarmview.home_tile(st, rows, position, _start_hold_s())
         return jsonify({"alarms": rows, "headline": alarmview.headline(st, rows), "position": position,
-                        "tile": alarmview.home_tile(st, rows, position)})
+                        "tile": tile, "trip": alarmview.trip_view(st, rows, tile, _start_hold_s())})
 
     @app.get("/api/events")
     def api_events():

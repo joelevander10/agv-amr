@@ -16,7 +16,17 @@ PDO layout (spec §3.2: statusword + velocity + position do not fit one frame):
 
     RPDO1  0x200+n  6040h controlword u16 | 60FFh target velocity i32   (PC -> drive, 50 Hz)
     TPDO1  0x180+n  6041h statusword  u16 | 606Ch velocity actual i32   (drive -> PC, event timer)
-    TPDO2  0x280+n  6064h position    i32 | 1001h error register u8     (drive -> PC, event timer)
+    TPDO2  0x280+n  6064h position    i32 | 1001h error register u8 | 6077h torque i16 (event timer)
+    TPDO3  0x380+n  40A4h supply V    i16 | 409Bh supply current i32     (profile can.supply_pdo_ms)
+
+TPDO3 (2026-12-17, supply-tpdo3-plan.md) is diagnostics only; its layout lives in
+agv_core.drivers.canbus.supply_pdo. can.supply_pdo_ms 0 disables it at every prepare(). Its
+setup is NON-FATAL: a drive that refuses the mapping still arms, and its supply values then come
+from the slow SDO monitor as before.
+
+6077h (2026-12-03) is diagnostics only: torque actual in 0.1 % of rated torque, logged on line
+runs. It rides TPDO2 rather than a frame of its own: the bus is 125 kbit/s, and two more bytes
+on a frame already sent each period cost far less than a third frame per drive.
 
 TPDOs are transmission type 255 with an event timer, so the drive pushes them
 at a fixed period whether or not the value changed, and an inhibit time equal
@@ -44,6 +54,7 @@ from agv_core import kinematics  # noqa: E402
 from agv_core.drivers.canbus import (
     guard,  # repo module
     rpdo,  # noqa: E402
+    supply_pdo,
 )
 from agv_core.drivers.canbus.alarms import decode_emcy, decode_nmt  # noqa: E402
 from agv_core.drivers.canbus.cia301 import (  # noqa: E402
@@ -55,6 +66,7 @@ from agv_core.drivers.canbus.cia301 import (  # noqa: E402
     TPDO2_COB_BASE,
     TPDO2_COMM,
     TPDO2_MAP,
+    TPDO3_COB_BASE,
     TRANSMISSION_ASYNC,
 )
 from agv_core.drivers.canbus.cia301 import NMT_STATE_OPERATIONAL as NMT_OPERATIONAL  # noqa: E402
@@ -81,13 +93,15 @@ MAP_STATUSWORD = (0x6041 << 16) | 0x0010
 MAP_VELOCITY_ACTUAL = (0x606C << 16) | 0x0020
 MAP_POSITION_ACTUAL = (0x6064 << 16) | 0x0020
 MAP_ERROR_REGISTER = (0x1001 << 16) | 0x0008
+MAP_TORQUE_ACTUAL = (0x6077 << 16) | 0x0010
 
 _TPDO1 = struct.Struct("<Hi")  # statusword, velocity r/min
 _TPDO2 = struct.Struct("<iB")  # position counts, error register
+_TORQUE = struct.Struct("<h")  # 6077h after them, 0.1 % rated torque
 
 
 def tpdo_configuration_steps(node: int, period_ms: int) -> list[tuple[int, int, int, int, str]]:
-    """The SDO writes that put statusword+velocity on TPDO1 and position+error on TPDO2.
+    """The SDO writes that put statusword+velocity on TPDO1 and position+error+torque on TPDO2.
 
     Same disable → remap → enable ordering rpdo.configuration_steps uses (BLV-R
     manual §4.7.1). Returned as data so it can be checked against the deny-list
@@ -98,7 +112,8 @@ def tpdo_configuration_steps(node: int, period_ms: int) -> list[tuple[int, int, 
     steps = []
     for comm, mapping, cob_base, entries, label in (
         (TPDO1_COMM, TPDO1_MAP, TPDO1_COB_BASE, (MAP_STATUSWORD, MAP_VELOCITY_ACTUAL), "TPDO1"),
-        (TPDO2_COMM, TPDO2_MAP, TPDO2_COB_BASE, (MAP_POSITION_ACTUAL, MAP_ERROR_REGISTER), "TPDO2"),
+        (TPDO2_COMM, TPDO2_MAP, TPDO2_COB_BASE, (MAP_POSITION_ACTUAL, MAP_ERROR_REGISTER, MAP_TORQUE_ACTUAL),
+         "TPDO2"),
     ):
         cob = cob_base + node
         steps.append((comm, 1, COB_DISABLED | cob, 4, f"disable {label} before remapping"))
@@ -124,11 +139,17 @@ def decode_tpdo1(data: bytes) -> tuple[int, int]:
     return _TPDO1.unpack_from(bytes(data), 0)
 
 
-def decode_tpdo2(data: bytes) -> tuple[int, int]:
-    """TPDO2 payload -> (position actual counts, error register)."""
+def decode_tpdo2(data: bytes) -> tuple[int, int, int | None]:
+    """TPDO2 payload -> (position actual counts, error register, torque 0.1 % or None).
+
+    A 5-byte frame (a drive still on the old mapping) is accepted with torque None: odometry
+    never depends on the diagnostic field."""
+    data = bytes(data)
     if len(data) < _TPDO2.size:
         raise ValueError(f"TPDO2 payload is {_TPDO2.size} bytes, got {len(data)}")
-    return _TPDO2.unpack_from(bytes(data), 0)
+    pos, err = _TPDO2.unpack_from(data, 0)
+    tq = _TORQUE.unpack_from(data, _TPDO2.size)[0] if len(data) >= _TPDO2.size + _TORQUE.size else None
+    return pos, err, tq
 
 
 def heartbeat_consumer_value(producer_node: int, timeout_ms: int) -> int:
@@ -431,6 +452,12 @@ class DriveTelemetry:
     rpm: int | None = None
     position: int | None = None
     error_register: int | None = None
+    torque: int | None = None  # 6077h, 0.1 % rated torque, driver terms; None = not mapped
+    supply_v: float | None = None  # TPDO3 40A4h, volts; None = no TPDO3 yet
+    supply_a: float | None = None  # TPDO3 409Bh, amps; below 0 = into the battery bus
+    t_supply: float | None = None  # monotonic receive time of the last TPDO3
+    supply_frames: int = 0  # TPDO3 frames received (the rate check in diagnostics)
+    supply_rejected: int = 0  # TPDO3 frames too short to decode
     t_status: float | None = None  # monotonic receive time of the last TPDO1
     t_position: float | None = None  # ... TPDO2
     t_alive: float | None = None  # any frame or SDO reply from this node
@@ -491,6 +518,9 @@ class DriveLink:
     applied: tuple[int, int] | None = None
     pc_guard_nodes: set = field(default_factory=set)  # 1016h written on these; cleared on disarm
     heartbeat_ms: int = 0  # 1017h last asked for (enable_heartbeat); prepare() writes it again
+    # TPDO3 supply V/A period (profile can.supply_pdo_ms); 0 = off, disabled at every prepare().
+    supply_pdo_ms: int = 0
+    supply_pdo_nodes: set = field(default_factory=set)  # nodes whose TPDO3 setup succeeded
     idle_errors: int = 0  # the idle hook (IMU poll) raised; counted, never re-raised (WP-B2)
     last_idle_error: str = ""
     # PC heartbeat kept alive INSIDE blocking arm/disarm transactions (R05): the
@@ -564,6 +594,7 @@ class DriveLink:
             self.telemetry[nid] = DriveTelemetry()
             self.router.add(TPDO1_COB_BASE + nid, self._make_tpdo1(nid))
             self.router.add(TPDO2_COB_BASE + nid, self._make_tpdo2(nid))
+            self.router.add(TPDO3_COB_BASE + nid, self._make_tpdo3(nid))
             self.router.add(0x080 + nid, self._make_emcy(nid))
             self.router.add(HEARTBEAT_COB_BASE + nid, self._make_heartbeat(nid))
 
@@ -580,10 +611,23 @@ class DriveLink:
 
     def _make_tpdo2(self, nid):
         def on(m):
-            pos, err = decode_tpdo2(m.data)
+            pos, err, tq = decode_tpdo2(m.data)
             t = self.telemetry[nid]
-            t.position, t.error_register = pos, err
+            t.position, t.error_register, t.torque = pos, err, tq
             t.t_position = t.t_alive = time.monotonic()
+
+        return on
+
+    def _make_tpdo3(self, nid):
+        def on(m):
+            t = self.telemetry[nid]
+            try:
+                t.supply_v, t.supply_a = supply_pdo.decode(m.data)
+            except ValueError:
+                t.supply_rejected += 1
+                return
+            t.supply_frames += 1
+            t.t_supply = t.t_alive = time.monotonic()
 
         return on
 
@@ -773,6 +817,44 @@ class DriveLink:
             for index, sub, value, size, what in tpdo_configuration_steps(nid, feedback_period_ms):
                 self.write(nid, index, sub, value, size, what)
 
+    def configure_supply_pdo(self) -> None:
+        """TPDO3 (supply V/A) at supply_pdo_ms, or disabled when 0. Pre-operational only.
+
+        NON-FATAL, like enable_heartbeat: a diagnostic must not stop the vehicle arming. A node
+        that refuses any step gets the disable step (best effort) and stays on the SDO monitor.
+        Disabling when off matters: the mapping survives until a power cycle, so a drive mapped by
+        an earlier run or a bench trial would keep sending."""
+        self.supply_pdo_nodes = set()
+        for nid in self.nodes:
+            steps = (supply_pdo.configuration_steps(nid, self.supply_pdo_ms) if self.supply_pdo_ms
+                     else supply_pdo.disable_steps(nid))
+            try:
+                for index, sub, value, size, what in steps:
+                    self.write(nid, index, sub, value, size, what)
+            except Exception as e:  # noqa: BLE001 - diagnostics only, never fails the arm
+                self.log(f"node {nid}: TPDO3 supply {'setup' if self.supply_pdo_ms else 'disable'} "
+                         f"refused ({e}); supply values stay on the SDO monitor")
+                if self.supply_pdo_ms:
+                    try:
+                        for index, sub, value, size, what in supply_pdo.disable_steps(nid):
+                            self.write(nid, index, sub, value, size, what)
+                    except Exception as e2:  # noqa: BLE001
+                        self.log(f"node {nid}: TPDO3 disable after the refusal failed too ({e2})")
+                continue
+            if self.supply_pdo_ms:
+                self.supply_pdo_nodes.add(nid)
+        if self.supply_pdo_ms:
+            on = sorted(self.supply_pdo_nodes)
+            self.log(f"TPDO3 supply V/A every {self.supply_pdo_ms} ms on nodes {on}")
+
+    def supply(self, nid: int, now: float) -> tuple[float, float]:
+        """(volts, amps) from TPDO3 when its last frame is at most four periods old, else NaNs."""
+        t = self.telemetry[nid]
+        if (not self.supply_pdo_ms or t.t_supply is None or t.supply_v is None
+                or not 0.0 <= now - t.t_supply <= 4.0 * self.supply_pdo_ms / 1000.0):
+            return math.nan, math.nan
+        return t.supply_v, t.supply_a
+
     def _sdo_write_tuple(self, bus, node, index, sub, value, size):
         try:
             self.write(node, index, sub, value, size, "RPDO1 setup")
@@ -897,6 +979,7 @@ class DriveLink:
             for nid in self.nodes:
                 self.nmt(0x80, nid)
             self.configure_pdos(feedback_period_ms)
+            self.configure_supply_pdo()  # non-fatal: a refusal is logged per node
             if pc_node is not None and pc_loss_ms:
                 self.set_pc_loss_guard(pc_node, pc_loss_ms)
             self.enable_heartbeat(self.heartbeat_ms)  # non-fatal: a refusal is logged per node
@@ -1333,6 +1416,20 @@ def wheel_feedback(
             chk.update(now, p.step if p.joined else None, p.step_dt, vel, link.state == ARMED)
             valid = valid and not chk.implausible
         out[n] = (pos, vel, valid)
+    return out
+
+
+def drive_effort(link: DriveLink, now: float, max_age: float, nodes) -> dict:
+    """Per node (motor r/min from 606Ch, torque actual % from 6077h) in DRIVER terms, the same
+    terms as the setpoints the line follower logs; NaN when the frame carrying it is not fresh or
+    the drive does not send it. Diagnostics for the run logs: nothing decides on these."""
+    out = {}
+    for n in nodes:
+        t = link.telemetry[n]
+        status_ok, position_ok = link.feedback_fresh(n, now, max_age)
+        rpm = float(t.rpm) if status_ok and t.rpm is not None else math.nan
+        tq = t.torque * 0.1 if position_ok and t.torque is not None else math.nan
+        out[n] = (rpm, tq)
     return out
 
 

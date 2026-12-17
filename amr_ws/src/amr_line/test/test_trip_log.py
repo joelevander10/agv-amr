@@ -99,12 +99,54 @@ def test_old_logs_are_pruned_and_latest_finds_the_newest(tmp_path):
     assert len(names) == 2 and tl.latest(str(tmp_path)).endswith(names[-1])
 
 
+def test_the_drives_summary_and_csv():
+    import io
+    t = [{"k": "tick", "t": i * 0.02, "job": "RUNNING", "left": 1000.0, "rpm_l": 990, "tq_l": float(i),
+          "right": -1000.0, "rpm_r": -1000, "tq_r": -110.0} for i in range(101)]
+    t.append({"k": "tick", "t": 9.0, "job": "HOLD", "left": 0.0, "rpm_l": 0, "tq_l": 400.0})
+    d = tl.drives_summary(t)
+    assert d["left"]["tq_peak"] == 100.0 and d["left"]["tq_p95"] == 95.0 and d["left"]["over_s"] == 0.0
+    assert d["left"]["rpm_err"] == 10.0 and d["left"]["rpm_peak"] == 990, "HOLD ticks are not counted"
+    assert d["right"]["tq_peak"] == 110.0 and abs(d["right"]["over_s"] - 101 * 0.02) < 1e-9
+    assert d["right"]["rpm_err"] == 0.0
+    assert tl.drives_summary([{"k": "tick", "job": "RUNNING", "left": 1.0}]) == {}, "an older log: no section"
+    assert "drives while" not in tl.report([{"k": "tick", "t": 0.0, "job": "RUNNING", "left": 1.0}])
+    out = io.StringIO()
+    tl.drives_csv(t + [{"k": "amcl", "t": 1.0}], out)
+    lines = out.getvalue().splitlines()
+    assert lines[0] == ",".join(tl.DRIVE_COLUMNS) and len(lines) == 1 + len(t)
+
+
+def test_the_power_summary():
+    rows = [{"k": "power", "t": float(i), "cur_l": c, "cur_r": None, "wh_l": w, "wh_r": r, "v_l": v}
+            for i, (c, w, r, v) in enumerate([(1.5, 10.0, 9.0, 51.2), (-0.4, 10.5, 9.5, 52.4),
+                                              (2.0, 11.25, 0.1, 49.8)])]
+    d = tl.power_summary(rows + [{"k": "tick", "t": 0.0}])
+    assert d["left"] == {"n": 3, "cur_min": -0.4, "cur_max": 2.0, "regen": 1, "wh": 1.25,
+                         "v_min": 49.8, "v_max": 52.4}
+    assert d["right"]["n"] == 0 and d["right"]["wh"] is None, "the counter restarted: no figure"
+    assert d["right"]["v_min"] is None, "no voltage read on that side"
+    assert "49.8" in tl.report(rows), "the sag is in the report"
+    old = [{k: v for k, v in r.items() if k != "v_l"} for r in rows]
+    assert tl.power_summary(old)["left"]["v_min"] is None, "a log from before 2026-12-17"
+    assert "drive supply" in tl.report(rows)
+    assert tl.power_summary([{"k": "tick"}]) == {} and "drive supply" not in tl.report([]), "an older log"
+
+
+def test_a_drive_status_reading_is_none_when_not_read_or_not_built():
+    from amr_line.line_follow_node import LineFollowNode as N
+    m = types.SimpleNamespace(left_cur_a=-0.12345, right_cur_a=float("nan"))
+    assert [N._reading(m, f) for f in ("left_cur_a", "right_cur_a", "left_energy_wh")] == [-0.123, None, None]
+
+
 def test_the_report_tool_runs(tmp_path):
     a_run(tmp_path).close()
     tool = str(ROOT / "tools" / "trip_report.py")
-    out = subprocess.run([sys.executable, tool, "--state-dir", str(tmp_path)],
+    csv_path = tmp_path / "drives.csv"
+    out = subprocess.run([sys.executable, tool, "--state-dir", str(tmp_path), "--drives", str(csv_path)],
                          capture_output=True, text=True, check=True).stdout
     assert "J-SPLIT" in out
+    assert csv_path.read_text().startswith("t,job,S,left,rpm_l,tq_l")
 
 
 def node_over(world, log):
@@ -119,8 +161,12 @@ def node_over(world, log):
     n = types.SimpleNamespace(
         job=world.job, triplog=log, tapeloc=rt, reader=types.SimpleNamespace(sensor=world.tape),
         _generation=1,
-        _wheels=types.SimpleNamespace(left_vel_rad_s=0.5, right_vel_rad_s=0.5), _tl_route=None,
-        _tl_forks=tl.ForkCursor(),
+        _wheels=types.SimpleNamespace(left_vel_rad_s=0.5, right_vel_rad_s=0.5, left_motor_rpm=1200.4,
+                                      right_motor_rpm=-1199.6, left_torque_pct=35.27,
+                                      right_torque_pct=float("nan")),
+        _wheels_t=0.0, wheels_fresh=float("inf"), _tl_route=None,
+        _tl_forks=tl.ForkCursor(), _drives_fresh=lambda now: True, _tl_power=None,
+        _power={"cur_l": 1.25, "cur_r": -0.5, "v_l": 51.3, "v_r": None, "wh_l": 3.0, "wh_r": None},
         _tl_tick=0, _tl_ready=None, _tl_failed=False, get_logger=lambda: types.SimpleNamespace(
             error=lambda m: pytest.fail(m), warn=lambda m: pytest.fail(m)))
     n.running = 0
@@ -128,6 +174,7 @@ def node_over(world, log):
     n._trip_log_begin = lambda: N._trip_log_begin(n)
     n._trip_log_safe = lambda fn, *a: N._trip_log_safe(n, fn, *a)
     n._trip_log_row = lambda *a: N._trip_log_row(n, *a)
+    n._effort = lambda now: N._effort(n, now)
     real = world.job.tick
 
     def tick(i):
@@ -164,6 +211,12 @@ def test_the_node_logs_a_whole_trip_every_fork_and_the_end(tmp_path):
     assert sum(r["job"] == "RUNNING" for r in ticks) == n.running, "RUNNING has every tick"
     assert {r["auto"] for r in ticks} == {True} and {r["link"] for r in ticks} and "field_clear" in ticks[0]
     assert all(r["field_clear"] is not None for r in ticks)
+    # The drives' measured values ride every tick; a NaN (not sent, not fresh) is written as null.
+    assert {(r["rpm_l"], r["rpm_r"], r["tq_l"], r["tq_r"]) for r in ticks} == {(1200, -1200, 35.3, None)}
+    assert "drives while RUNNING" in tl.report(rows)
+    # The supply readings are a row of their own, only when one changes.
+    assert [(r["cur_l"], r["cur_r"], r["v_l"], r["v_r"], r["wh_l"], r["wh_r"])
+            for r in rows if r["k"] == "power"] == [(1.25, -0.5, 51.3, None, 3.0, None)]
     assert "J-C" in tl.report(rows) and "armed" not in tl.fork_detail(rows, "J-C").split("\n")[0]
 
 

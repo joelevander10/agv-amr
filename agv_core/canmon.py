@@ -43,6 +43,8 @@ OBJECTS = [
     (0x40A3, "inv_v", "Inverter voltage", "i16", 0.1, "V", SHOULD),
     # Negative current IS the regeneration case - the plan's F-05.
     (0x409B, "cur_a", "Main supply current", "i32", 0.001, "A", SHOULD),
+    # Counts up (UINT32); per trip it is the last reading minus the first (2026-12-10).
+    (0x409D, "energy_wh", "Energy consumption", "u32", 0.001, "Wh", SHOULD),
     (0x406B, "torque", "Torque monitor", "i16", 0.1, "%", SHOULD),
     # Rising load factor at constant duty = drivetrain drag, a dragging brake,
     # or a failing bearing. Good predictive signal.
@@ -65,6 +67,24 @@ OBJECTS = [
 ]
 
 OBJECT_BY_KEY = {o[1]: o for o in OBJECTS}
+
+# The second, short round-robin while moving: a full sweep then takes over 20 s, too slow to see
+# the supply current reverse under braking. Three current readings to one of the energy counter.
+POWER_OBJECTS = [OBJECT_BY_KEY[k] for k in ("cur_a", "cur_a", "cur_a", "energy_wh")]
+# With TPDO3 live on every drive (supply-tpdo3-plan.md) the current comes by PDO at 10 Hz, and the
+# power round keeps only the energy counter, which TPDO3 has no room for.
+ENERGY_OBJECTS = [OBJECT_BY_KEY["energy_wh"]]
+
+
+def store_supply(poller, node, volts, amps):
+    """A TPDO3 reading into the monitor's store as bus_v / cur_a, in the objects' raw units, so
+    snapshot() thresholds, the supply event and DriveStatus see it like an SDO read. NaN or None
+    is skipped: a missing PDO value never overwrites a real SDO one."""
+    for key, value in (("bus_v", volts), ("cur_a", amps)):
+        if value is None or value != value:
+            continue
+        scale = OBJECT_BY_KEY[key][4]
+        poller.store(node, key, int(round(value / scale)))
 
 
 def _decode(ctype, payload):

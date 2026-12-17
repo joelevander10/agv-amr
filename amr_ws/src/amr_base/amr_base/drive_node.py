@@ -236,6 +236,15 @@ class DriveNode(LeanNode):
         )
         self._gate_reason: str | None = None
         self._mon = canmon.MonitorPoller(config.NODES) if config.MONITOR_ENABLED else None
+        self._mon_power = canmon.MonitorPoller(config.NODES, canmon.POWER_OBJECTS)
+        # TPDO3 live on every drive: the power round reads only the energy counter (supply-tpdo3-plan)
+        self._mon_energy = canmon.MonitorPoller(config.NODES, canmon.ENERGY_OBJECTS)
+        if self._mon is not None:
+            self._mon_power.values = self._mon.values  # one set of readings, three cursors
+            self._mon_energy.values = self._mon.values
+        self._supply_seen: dict[int, tuple[float, int]] = {}  # node -> (t, frames) at the last diag
+        self._supply_hz: dict[int, float] = {}
+        self._mon_power_turn = False
         # Shutdown to a standby drive left in Switch on disabled after an E-stop Reset (E5, sto_rearm)
         self._rearm = sto_rearm.StoRearm()
         self._mon_periods = (
@@ -412,6 +421,7 @@ class DriveNode(LeanNode):
             return
         router = canopen.Router(raw)
         link = canopen.DriveLink(router, self.nodes, self.ramp, log=self._log)
+        link.supply_pdo_ms = int(config.CAN_SUPPLY_PDO_MS)  # TPDO3 supply V/A, 0 = off (prepare())
         if self.pc_loss_ms:  # heartbeat kept alive inside blocking arm/disarm sequences too
             link.pc_node, link.pc_heartbeat_s = self.pc_node, self.pc_hb_s
         self._log(f"bus up on {how} at {config.CAN_BITRATE // 1000} kbps, profile {config.PROFILE_NAME}")
@@ -648,6 +658,7 @@ class DriveNode(LeanNode):
 
             if now - t_status >= 0.1:
                 t_status = now
+                self._supply_to_monitor(link, now)
                 self._publish_status(link, imu)
                 if self._pp_due(link, now):
                     self._publish_pp(link, now)
@@ -655,9 +666,14 @@ class DriveNode(LeanNode):
 
             if self._mon is not None and link.state != canopen.DISARMED:
                 moving = link.applied is not None and link.applied != (0, 0)
-                if now - t_mon >= self._mon_periods[1 if moving else 0]:
+                # Moving: one supply-current/energy read halfway between two sweep reads, so the
+                # sweep keeps its rate and no two reads share an iteration.
+                if now - t_mon >= (self._mon_periods[1] / 2 if moving else self._mon_periods[0]):
                     t_mon = now
-                    self._monitor_slot(link)
+                    self._mon_power_turn = moving and not self._mon_power_turn
+                    pdo_all = bool(link.supply_pdo_nodes) and link.supply_pdo_nodes == set(self.nodes)
+                    power = self._mon_energy if pdo_all else self._mon_power
+                    self._monitor_slot(link, power if self._mon_power_turn else self._mon)
             if now - t_diag >= 1.0:
                 t_diag = now
                 self._count_subscribers()
@@ -942,6 +958,10 @@ class DriveNode(LeanNode):
             m.left_counts, m.right_counts = int(tl.position), int(tr.position)
             m.counts_valid = bool(m.left_valid and m.right_valid)
         m.counts_per_wheel_rev = float(scale.counts_per_wheel_rev or 0.0) if scale else 0.0
+        if hasattr(m, "left_torque_pct"):  # 2026-12-03: needs the rebuilt amr_interfaces
+            eff = canopen.drive_effort(link, now, max_age, (config.LEFT, config.RIGHT))
+            (m.left_motor_rpm, m.left_torque_pct), (m.right_motor_rpm, m.right_torque_pct) = (
+                eff[config.LEFT], eff[config.RIGHT])
         self._safe_publish(self._pub_wheels, m)
         if self._wheels_ui.due(now):
             self._safe_publish(self._pub_wheels_ui, m)
@@ -1010,7 +1030,11 @@ class DriveNode(LeanNode):
         if hasattr(m, "turning"):  # WP-C7: the motion lamp's source (panel_node), set in _publish_wheels
             m.turning = bool(getattr(self, "_turning", False))
         if hasattr(m, "left_bus_v"):  # WP-P7: the monitor's latest 40A4h reading, NaN = not read
-            m.left_bus_v, m.right_bus_v = self._bus_v(config.LEFT), self._bus_v(config.RIGHT)
+            m.left_bus_v, m.right_bus_v = (self._mon_value(n, "bus_v") for n in (config.LEFT, config.RIGHT))
+        if hasattr(m, "left_cur_a"):  # 2026-12-10: needs the rebuilt amr_interfaces
+            for side, n in (("left", config.LEFT), ("right", config.RIGHT)):
+                setattr(m, f"{side}_cur_a", self._mon_value(n, "cur_a"))
+                setattr(m, f"{side}_energy_wh", self._mon_value(n, "energy_wh"))
         self._safe_publish(self._pub_status, m)
         # Latched CANopen alarms and the operational edge, as operator events. Both are
         # edge-guarded by _edge, so this 10 Hz path emits only on a change.
@@ -1029,10 +1053,28 @@ class DriveNode(LeanNode):
             why = f" ({snap['reason']})" if snap["reason"] else ""
             self._log(f"drives {snap['state']}{why}, imu {snap['mode']}")
 
-    def _bus_v(self, nid: int) -> float:
-        """The monitor's latest bus voltage for a drive (V), NaN when not read (monitor off, no answer)."""
+    def _supply_to_monitor(self, link, now: float) -> None:
+        """Fresh TPDO3 supply V/A into the monitor store (10 Hz, before DriveStatus), so every
+        reader of bus_v / cur_a gets the PDO value while it flows and the SDO one otherwise."""
+        if self._mon is None or not link.supply_pdo_nodes:
+            return
+        for nid in link.supply_pdo_nodes:
+            canmon.store_supply(self._mon, nid, *link.supply(nid, now))
+
+    def _supply_rate(self, link, nid: int, now: float) -> float | None:
+        """TPDO3 frames/s since the last diagnostics call (1 Hz), None on the first call."""
+        frames = link.telemetry[nid].supply_frames
+        prev = self._supply_seen.get(nid)
+        self._supply_seen[nid] = (now, frames)
+        if prev is None or now <= prev[0]:
+            return None
+        self._supply_hz[nid] = (frames - prev[1]) / (now - prev[0])
+        return self._supply_hz[nid]
+
+    def _mon_value(self, nid: int, key: str) -> float:
+        """The monitor's latest reading of a canmon key, NaN when not read (monitor off, no answer)."""
         vals = self._mon.values.get(nid) if self._mon is not None else None
-        v = ((vals or {}).get("bus_v") or {}).get("value")
+        v = ((vals or {}).get(key) or {}).get("value")
         return float("nan") if v is None else float(v)
 
     def _publish_health(self, link, imu, now: float) -> None:
@@ -1052,12 +1094,13 @@ class DriveNode(LeanNode):
             health_pub.gyro_row(now, up_s, imu, self.imu_enabled, self._imu_t),
         ])
 
-    def _monitor_slot(self, link) -> None:
+    def _monitor_slot(self, link, poller) -> None:
         """One object, one node, one SDO round trip (~2-4 ms); see canmon.MonitorPoller.step."""
         # idle=False: the loop already opened this iteration's sensor slot (WP-B1 d).
-        self._mon.step(lambda nid, idx: link.read(nid, idx, 0, timeout=0.05, idle=False))
-        self._bus_stats["monitor_reads"] = self._mon.reads
-        self._bus_stats["sdo_timeouts"] = self._mon.timeouts
+        poller.step(lambda nid, idx: link.read(nid, idx, 0, timeout=0.05, idle=False))
+        pollers = (self._mon, self._mon_power, self._mon_energy)
+        self._bus_stats["monitor_reads"] = sum(p_.reads for p_ in pollers)
+        self._bus_stats["sdo_timeouts"] = sum(p_.timeouts for p_ in pollers)
 
     def _edge(self, slot: str, what: tuple[str, int, str] | None) -> None:
         """Emit an operator event only when `slot` CHANGES (edges, never per tick). `what` is
@@ -1119,6 +1162,20 @@ class DriveNode(LeanNode):
                 KeyValue(key="boot_up_age_s",
                          value="" if t.t_boot is None else f"{time.monotonic() - t.t_boot:.1f}"),
             ]
+            # TPDO3 supply V/A (supply-tpdo3-plan.md): age and rate. A rate over twice the period's
+            # means the inhibit time is not holding and the bus is flooding: WARN, report only.
+            if link.supply_pdo_ms:
+                hz = self._supply_rate(link, nid, time.monotonic())
+                want = 1000.0 / link.supply_pdo_ms
+                kv += [
+                    KeyValue(key="tpdo3", value="on" if nid in link.supply_pdo_nodes else "refused"),
+                    KeyValue(key="tpdo3_age_s",
+                             value="" if t.t_supply is None else f"{time.monotonic() - t.t_supply:.3f}"),
+                    KeyValue(key="tpdo3_hz", value="" if hz is None else f"{hz:.1f}"),
+                    KeyValue(key="tpdo3_rejected", value=str(t.supply_rejected)),
+                ]
+                if hz is not None and hz > 2.0 * want and worst == DiagnosticStatus.OK:
+                    worst = DiagnosticStatus.WARN
             if t.alarm:
                 kv.append(
                     # decode_emcy's key is 'name' ('text' never existed: H-P0-5 item 5)
@@ -1160,6 +1217,7 @@ class DriveNode(LeanNode):
             KeyValue(key="sdo_timeouts", value=str(self._bus_stats["sdo_timeouts"])),
             KeyValue(key="require_supervisor", value=str(self._gate.require_supervisor)),
             KeyValue(key="feedback_hz", value=f"{1000.0 / self.feedback_ms:.0f}"),
+            KeyValue(key="supply_pdo_ms", value=str(link.supply_pdo_ms)),
             KeyValue(key="pc_loss_ms", value=str(self.pc_loss_ms)),
             KeyValue(key="setpoint_gate", value=self._gate_reason or "open"),
             KeyValue(key="nonfinite_cmds", value=str(self._bad_cmds)),

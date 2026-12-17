@@ -77,10 +77,15 @@ drivers.ramp
     raising this without re-checking traction is a different kind of mistake.
 
 
-panel: no Manual Arm input (gvievo-ce, kyb unit, owner 2026-11-23)
-    There is no arm input any more: under MANUAL the drives are powered whenever the panel
-    image is valid and there is no emergency (amr_base/arm_policy.py). The pendant's arm
-    switch on DI09 is still wired but is not read. Under AUTO power follows the run.
+panel.di_manual_arm
+    The Manual Arm input (DI08 on agv-01). Under MANUAL the drives are powered
+    only while this input is HIGH; LOW leaves them in standby (CANopen up,
+    encoders read, power stage off), so a jog, a pendant press, a survey move
+    or a commissioning pp move does nothing until it is switched on. Under
+    AUTO it is ignored: power follows the run (amr_base/arm_policy.py).
+
+    It replaces manual_auto_arm (the selector in MANUAL was itself the arm
+    command, 2026-10-08): the drives are no longer powered while idle.
 
     *** Power is not motion. *** A powered manual vehicle holds zero; every
     millimetre still needs a jog HELD (a stream older than 0.2 s is zero). And nothing here can
@@ -89,15 +94,12 @@ panel: no Manual Arm input (gvievo-ce, kyb unit, owner 2026-11-23)
 
 panel.estop_signal_enabled
     Whether the PC reads the E-stop signal at all (emergency-suite plan §9, owner 2026-11-17).
-    gvievo-ce (kyb unit): true, checked 2026-11-23 (DI08 HIGH released, LOW pressed, no dips in
-    20 s). false: the E-stop input is not read; PanelState.emergency stays NORMAL and the hold labels fall back to
+    false: DI09 is not read; PanelState.emergency stays NORMAL and the hold labels fall back to
     the torque guess ("E-stop / safety chain"), as before Part B. Set on agv-01's first run of the
     new code, when DI09 read LOW with the E-stop pressed. The keys below stay required and
     validated either way (the channel stays reserved). Turn it on per unit after the check in §9.4.
 
 panel.di_estop / estop_active_high / estop_confirm_scans / estop_reset_timeout_s
-    gvievo-ce (kyb unit, 2026-11-23): Q3 is on DI08, ON = released, so di_estop 8 and
-    estop_active_high false. The text below is the gvievo-main unit's history.
     E-stop signal (emergency-suite plan Part B, 2026-11-16): Flexi Soft Q3 on DI09. Owner
     2026-11-16: HIGH = E-stop triggered, LOW / no signal = normal (estop_active_high true), and
     the signal is INFORMATIONAL, not a safety function - a broken wire reads normal. Unlatched
@@ -114,9 +116,7 @@ panel.di_estop / estop_active_high / estop_confirm_scans / estop_reset_timeout_s
 
     estop_confirm_scans: the signal must read active this many consecutive valid scans before
     the PC calls it an emergency (kyb, 2026-11-02: one-scan Q3 test pulses tripped it). Capped
-    at 2.0 s of scans (2026-11-29, owner: agv-01 30 scans = 1.5 s, after a 1.0 s false DI08 drop
-    mid-corner with the safety chain closed and the drives still armed). Clearing needs
-    debounce_scans. This filters only the PC's picture: STO is
+    at 0.2 s of scans. Clearing needs debounce_scans. This filters only the PC's picture: STO is
     the Flexi Soft's, in hardware, and nothing here delays it.
 
     estop_reset_timeout_s: after a Reset with the signal clear, how long the drives may stay in
@@ -127,36 +127,6 @@ timing.loop_period_s
     The 50 Hz bus loop in drive_node. Statusword, velocity, position and the error
     register arrive on drive TPDO1/TPDO2 (amr_base.canopen), so the loop carries no
     blocking telemetry poll.
-
-rfid.*  (Chafon CF821, UHF EPC Gen2, TCP 2022)
-    CF821 protocol captured from this unit on 2026-10-08 and CRC-verified; the
-    framing and command codes are in agv_core/drivers/rfid.py. The reader streams tags on
-    its own because its WorkMode is "active" - nothing we send starts it. The
-    driver only ever QUERIES the reader (device info, parameters, heartbeat);
-    reader settings are changed with the vendor tool, never from this code.
-
-    tag_len is how many trailing EPC bytes form the tag id. Our tags carry a
-    4-byte EPC and the route tables use the last 2 ("0020").
-
-    ignore_tags discards ids before they become encounters. It used to hold
-    "3130", an artifact of fixed-length framing chewing the device-info reply;
-    length + CRC framing cannot produce it, so the list is normally empty.
-
-rfid.heartbeat_s / heartbeat_timeout_s
-    heartbeat_s > 0 sends the 0x0050 "online" query that often. Once the reader
-    has answered one on a connection, a gap longer than heartbeat_timeout_s
-    drops and reconnects the link - that is how a reader wedged behind a live
-    TCP stack becomes rfid_comms_lost. A reader that never answers is reported
-    once and not asked again. Ships 0 (off) until a bench run confirms the query
-    does not interrupt active-mode streaming.
-
-rfid.expect_work_mode / expect_region / expect_power_dbm
-    What the reader is SUPPOSED to be configured as. The driver reads the real
-    values (0x0072) on every connect and raises a warning event per mismatch -
-    a swapped or factory-reset unit shows up on the dashboard. Never a stop.
-    work mode 0 answer / 1 active / 2 trigger; region 0 custom / 1 US / 2 Korea /
-    3 EU / 4 Japan / 5 Malaysia / 6 EU3 / 7-8 China. The unit shipped on US
-    (902.75-927.25 MHz); Indonesia permits 920-923 MHz, which needs region 0.
 
 timing.driver_timeout_s
     How long a drive's feedback may be missing before it is declared silent and
@@ -175,6 +145,13 @@ can.heartbeat_ms
     Must be under half timing.driver_timeout_s or one missed heartbeat reads as
     a dead driver; _validate() enforces that. 0 leaves the drive's own setting
     alone.
+
+can.supply_pdo_ms
+    TPDO3 period (2026-12-17, supply-tpdo3-plan.md): each drive pushes its main supply
+    voltage (40A4h) and current (409Bh) every this many ms, for the trip log. 0 = off: TPDO3
+    is disabled at every arm and both values come from the slow SDO monitor. Otherwise
+    20..60000; 100 costs about 1.6 % of the 125 kbit/s bus (agv_core.drivers.canbus.canload).
+    Diagnostics only: a drive that refuses the mapping still arms.
 
 freshness.*  (unified plan WP-A10, 2026-10-28; values unchanged from the ROS defaults)
     How old an input may be before it counts as absent. The GATE limits are the mux's
@@ -275,12 +252,17 @@ dio.call_alarm_on_s / call_alarm_off_s
     and is continuous, so the operator hears the press taken. A field occupied keeps the
     alarm continuous over the pulse. MANUAL, a Reset or a LineState older than 3 s ends it.
     on_s 0 switches the call off; off_s 0 makes it continuous. Not a safety function.
+    The dio.call_lamp outputs (the rotary lamp, 2026-12-16) pulse on the same beat; they are
+    motion_on outputs too, so the lamp is on while the motors turn, in the call's on phase and in
+    the pre-move warning.
 
 timing.auto_start_delay_s
     The pre-move warning (2026-10-08): every move that follows an operator's
     Start under AUTO - a run from Home, a station departure, a resume after an
-    E-stop or an RFID hold - first powers the drives and sounds the ALARM horn
-    for at least this long, then switches to the movement horn and moves. Tape
+    E-stop or a field hold - first powers the drives and sounds the ALARM horn
+    for at least this long, then switches to the movement horn and moves. The
+    rotary lamp (dio.call_lamp) is on from the Start on, and neither it nor the
+    horn drops out before the wheels turn (panel_io.Departure, 2026-12-16). Tape
     (LineState ARMED) and trackless (RunState.premove) alike. A Reset, a
     selector move or a lapsed prerequisite during it cancels the start.
     Holds that resume by themselves (protective field, controller abort) keep
@@ -365,6 +347,10 @@ station.*  (manuals/station-call-plan.md)
       order_torque_wait_s  how long an order's warning waits for torque. A PLACEHOLDER until
                   measured on the vehicle (plan P8). Above auto_start_delay_s, at most
                   premove_timeout_s
+      zone_set_id, zone_front_m, zone_tail_m, zone_lead_m  (optional; contract v1.6 section 13)
+                  the RELEASE zone CLUSTER: the zone set's id; the AGV's front ahead of its centre
+                  (0.6 m, a 1.2 m AGV); the last trolley's tail behind its centre (4.8 m: two
+                  1.7 m trolleys on 0.4 m bars); how far before the zone a moving AGV asks (10 m)
 
 rear.*  (manuals/station-call-plan.md section 11)
     The rear lidar: "none" until fitted, "scanner" launches its driver and amr_base.trolley_node.
@@ -399,7 +385,6 @@ imu.max_bias_deg_s
     as motion the wheels did not report and /imu/data stays unpublished until a window fits.
     Optional, 0.3 when absent (about 5x unit 1's MLS bias). Unit 2's MLS sits at +0.35..+0.38
     deg/s still (1101 windows, 2026-11-18), so agv-02 sets 0.6. Range 0.05..2.0.
-    gvievo-ce (kyb unit, 2026-11-23): its MLS reads -0.32..-0.34 deg/s standing still, so agv-01 sets 0.5.
 
 can.channel / can.adapter_serial
     The SocketCAN interface to prefer, and which CANable2 to accept on the USB
@@ -499,8 +484,8 @@ _SCHEMA = {
         "corner_lead_s":       ("CORNER_LEAD_S", float),
         # Tracked speeds (2026-10-08, tracked-speed-plan-1): auto_rpm is NORMAL, the
         # default and the corner speed; HIGH = auto_rpm x auto_high_ratio, granted only
-        # inside an MLS marker zone (mission high_zone, amr_line.speed_zone; RFID only
-        # stops, 2026-10-09). AUTO_HIGH_RPM is derived.
+        # inside an MLS marker zone (mission high_zone, amr_line.speed_zone). AUTO_HIGH_RPM
+        # is derived.
         # k_ratio/kd are the NORMAL (corner) gains, high_k_ratio/high_kd the HIGH
         # (straight) gains; the follower interpolates between them on its own speed.
         "auto_high_ratio":     ("AUTO_HIGH_RATIO", float),
@@ -513,29 +498,10 @@ _SCHEMA = {
         "high_ramp_s":         ("HIGH_RAMP_S", float),
         "curve_guard_kappa":   ("CURVE_GUARD_KAPPA", float),
         "curve_guard_e_mm":    ("CURVE_GUARD_E_MM", float),
-        # 2026-11-30 (owner): the guard trips only after its limit held this far of travel (was a
-        # fixed 0.05 m): a weave on straight tape peaks for less, a real corner lasts longer.
-        "curve_guard_window_m": ("CURVE_GUARD_WINDOW_M", float),
-        # 2026-11-30: the curvature that keeps tape out of a map speed area (trip_route.area_ranges),
-        # apart from curve_guard_kappa so raising the guard limit does not move any zone.
-        "area_curve_kappa":    ("AREA_CURVE_KAPPA", float),
-        # The RFID speed toggle tags and their lockout moved to the mission's tag
-        # table (2026-10-08, agv_core.mission v2), and the toggle itself became the
-        # mission's high zone (v2.1), cued by MLS markers since v2.2 (2026-10-09).
+        # The speed toggle is the mission's high zone, cued by MLS markers (2026-10-09).
         # gain_blend_s went with the slow zone's gains.
         "ramp_accel_rpm_s":    ("RAMP_ACCEL_RPM_S", float),
         "ramp_jerk_rpm_s2":    ("RAMP_JERK_RPM_S2", float),
-        # Speeding up (2026-11-29, owner): its own softer ramp. ramp_accel_rpm_s / ramp_jerk_rpm_s2
-        # above stay the slow-down ramp; high_ramp_up_s spreads NORMAL -> HIGH (high_ramp_s stays
-        # HIGH -> NORMAL and the trip envelope's deceleration). Equal values = the old single ramp.
-        "ramp_up_accel_rpm_s": ("RAMP_UP_ACCEL_RPM_S", float),
-        "ramp_up_jerk_rpm_s2": ("RAMP_UP_JERK_RPM_S2", float),
-        "high_ramp_up_s":      ("HIGH_RAMP_UP_S", float),
-        # Start limit (2026-11-29, owner): for start_limit_s after the wheels start moving in AUTO -
-        # every RUNNING entry (Start, every resume incl. after a safety stop, a field auto-resume, a
-        # departure) - the line ceiling is at most start_limit_mps. start_limit_s 0 = off.
-        "start_limit_mps":     ("START_LIMIT_MPS", float),
-        "start_limit_s":       ("START_LIMIT_S", float),
         "sensor_max_mm":       ("SENSOR_MAX_MM", float),
         "sensor_max_step_mm":  ("SENSOR_MAX_STEP_MM", float),
         "line_loss_grace_m":   ("LINE_LOSS_GRACE_M", float),
@@ -560,24 +526,6 @@ _SCHEMA = {
     },
     "drivers": {
         # "ramp" is a nested dict; handled separately in _read_ramp().
-    },
-    "rfid": {
-        "enabled":            ("RFID_ENABLED", bool),
-        "ip":                 ("RFID_IP", str),
-        "port":               ("RFID_PORT", int),
-        "interface":          ("RFID_INTERFACE", str),
-        "tag_len":            ("RFID_TAG_LEN", int),
-        "ignore_tags":        ("RFID_IGNORE_TAGS", list),
-        "recv_timeout_s":     ("RFID_RECV_TIMEOUT_S", float),
-        "silent_warn_s":      ("RFID_SILENT_WARN_S", float),  # no reader since 2026-10-25 (lean D82)
-        "reconnect_period_s": ("RFID_RECONNECT_PERIOD_S", float),
-        "tag_hold_s":         ("RFID_TAG_HOLD_S", float),  # no reader since 2026-10-25 (lean D82)
-        "tag_clear_s":        ("RFID_TAG_CLEAR_S", float),
-        "heartbeat_s":        ("RFID_HEARTBEAT_S", float),
-        "heartbeat_timeout_s": ("RFID_HEARTBEAT_TIMEOUT_S", float),
-        "expect_work_mode":   ("RFID_EXPECT_WORK_MODE", int),
-        "expect_region":      ("RFID_EXPECT_REGION", int),
-        "expect_power_dbm":   ("RFID_EXPECT_POWER_DBM", int),
     },
     "dio": {
         "enabled":            ("DIO_ENABLED", bool),
@@ -628,8 +576,12 @@ _SCHEMA = {
         "di_start":       ("PANEL_DI_START", int),
         "di_auto":        ("PANEL_DI_AUTO", int),
         "auto_when_on":   ("PANEL_AUTO_WHEN_ON", bool),
+        "di_manual_arm":  ("PANEL_DI_MANUAL_ARM", int),
         "debounce_scans": ("PANEL_DEBOUNCE_SCANS", int),
         "coincidence_hold_s": ("PANEL_COINCIDENCE_HOLD_S", float),
+        # Start must stay pressed this long after its debounced edge before it counts (0 = the
+        # edge alone). Noise and mispresses (owner 2026-12-09); see amr_base.panel_io.
+        "start_hold_s":   ("PANEL_START_HOLD_S", float),
         # E-stop signal, Flexi Soft Q3 (emergency-suite plan Part B; HIGH = pressed, owner 2026-11-16)
         # false = DI09 is not read (emergency-suite plan §9, owner 2026-11-17)
         "estop_signal_enabled": ("PANEL_ESTOP_SIGNAL_ENABLED", bool),
@@ -654,6 +606,7 @@ _SCHEMA = {
         "channel":        ("CAN_CHANNEL", str),
         "adapter_serial": ("CAN_ADAPTER_SERIAL", str),
         "heartbeat_ms":   ("CAN_HEARTBEAT_MS", int),
+        "supply_pdo_ms":  ("CAN_SUPPLY_PDO_MS", int),
         "left_node":      ("LEFT", int),
         "right_node":     ("RIGHT", int),
         "sensor_node":    ("SENSOR_NODE", int),
@@ -691,6 +644,9 @@ _SCHEMA = {
         "lost_fault_s":       ("TAPE_LOC_LOST_FAULT_S", float),
         "amcl_params":        ("TAPE_LOC_AMCL_PARAMS", str),
         "site_mission":       ("TAPE_LOC_SITE_MISSION", str),
+        # Optional, [] when absent (_OPTIONAL_KEYS): the site mission's groups this vehicle runs.
+        # A shared mission holds the whole site; [] = every group (agv_core.mission.only_groups).
+        "site_groups":        ("TAPE_LOC_SITE_GROUPS", list),
         "shadow_circuit":     ("TAPE_LOC_SHADOW_CIRCUIT", str),
         # The LINE layer's readiness monitor: an AMCL correction (map->odom jump) beyond this
         # drops READY. 0.15 m (the NAVIGATION default) tripped on every lap on the MRU trunk
@@ -721,6 +677,11 @@ _SCHEMA = {
         # Runs with no trolley before the rear scanner exists (owner's decision, 2026-11-06). Optional,
         # false when absent: FollowJob reads it, see job.py.
         "no_trolley_run":      ("STATION_NO_TROLLEY_RUN", bool),
+        # Contract v1.6 section 13, the CLUSTER RELEASE zone. Optional, see _OPTIONAL_KEYS.
+        "zone_set_id":         ("STATION_ZONE_SET_ID", str),
+        "zone_front_m":        ("STATION_ZONE_FRONT_M", float),
+        "zone_tail_m":         ("STATION_ZONE_TAIL_M", float),
+        "zone_lead_m":         ("STATION_ZONE_LEAD_M", float),
     },
     "rear": {
         "source":             ("REAR_SOURCE", str),
@@ -793,7 +754,10 @@ _SCHEMA = {
 }
 
 # The one exception to "missing keys are fatal": a temporary run mode that is off unless a profile says so.
-_OPTIONAL_KEYS = {"station": {"no_trolley_run": False}, "imu": {"max_bias_deg_s": 0.3}}
+_OPTIONAL_KEYS = {"station": {"no_trolley_run": False, "zone_set_id": "SITE103-TRAFFIC-1",
+                             "zone_front_m": 0.6, "zone_tail_m": 4.8, "zone_lead_m": 10.0},
+                 "imu": {"max_bias_deg_s": 0.3},
+                 "tape_loc": {"site_groups": []}}
 _TOP_LEVEL_SCALARS = {"profile_name": ("PROFILE_NAME", str), "tracked": ("TRACKED", bool)}
 _NULLABLE_TOP_LEVEL = {"tracked"}
 
@@ -869,6 +833,7 @@ def _read_do_list(raw, count, where):
                  field is violated or warning field 1 or 2 is occupied.
       movement_horn  the motion_on channels that ARE the movement horn (DO00): off while
                  the alarm horn sounds, so a field switches the sound (2026-10-07).
+      call_lamp  the motion_on channels that also pulse with the stop call (rotary lamp, 2026-12-16).
     """
     _int_list(raw, where, "DO channel numbers")
     if len(set(raw)) != len(raw):
@@ -1001,7 +966,7 @@ def _parse(doc):
         if section == "drivers":
             allowed.add("ramp")
         if section == "dio":
-            allowed |= {"di_names", "do_names", "motion_on", "alarm_on", "movement_horn"}
+            allowed |= {"di_names", "do_names", "motion_on", "alarm_on", "movement_horn", "call_lamp"}
         if section == "lidar":
             allowed |= {"zone_bytes"}
         if section == "mls":
@@ -1037,6 +1002,8 @@ def _parse(doc):
         doc["dio"]["alarm_on"], ns["DIO_NUM_DO"], "dio.alarm_on")
     ns["DIO_MOVEMENT_HORN"] = _read_do_list(
         doc["dio"]["movement_horn"], ns["DIO_NUM_DO"], "dio.movement_horn")
+    ns["DIO_CALL_LAMP"] = _read_do_list(
+        doc["dio"]["call_lamp"], ns["DIO_NUM_DO"], "dio.call_lamp")
     ns["LIDAR_ZONE_BYTES"] = _read_zone_bytes(
         doc["lidar"]["zone_bytes"], "lidar.zone_bytes")
     ns["MLS_MARKER_CODES"] = _read_marker_codes(
@@ -1057,7 +1024,7 @@ def _derive(ns):
     # Wheel rad/s per motor r/min (before any invert flag): 2*pi/60 through the gearhead.
     ns["WHEEL_RAD_S_PER_MOTOR_RPM"] = 2.0 * math.pi / 60.0 / ns["GEAR_RATIO"]  # 3.49066e-3
     ns["MAX_SPEED_MPS"] = ns["MOTOR_MAX_RPM"] * ns["MPS_PER_RPM"]  # 1.2566 m/s
-    # HIGH follows NORMAL (the junction slow zone and the RFID toggle are retired).
+    # HIGH follows NORMAL (the junction slow zone is retired).
     ns["AUTO_HIGH_RPM"] = ns["AUTO_RPM"] * ns["AUTO_HIGH_RATIO"]
     ns["AUTO_PLUS_RPM"] = ns["AUTO_RPM"] * ns["AUTO_PLUS_RATIO"]
 
@@ -1205,6 +1172,9 @@ def _validate(ns):
           f"can.heartbeat_ms ({g('CAN_HEARTBEAT_MS')}) must be under half "
           f"timing.driver_timeout_s ({g('DRIVER_TIMEOUT_S')} s), or a single "
           f"missed heartbeat reads as a dead driver")
+    # TPDO3 (supply V/A): never faster than the 20 ms feedback frames it would outrank the SDOs with.
+    check(g("CAN_SUPPLY_PDO_MS") == 0 or 20 <= g("CAN_SUPPLY_PDO_MS") <= 60000,
+          f"can.supply_pdo_ms ({g('CAN_SUPPLY_PDO_MS')}) must be 0 (off) or 20..60000")
     check(g("MON_DRV_WARN_C") < g("MON_DRV_TRIP_C"),
           "monitor.driver_temp_warn_c must be below driver_temp_trip_c")
     check(g("MON_MTR_WARN_C") < g("MON_MTR_TRIP_C"),
@@ -1258,7 +1228,8 @@ def _validate(ns):
 
     # -- panel ------------------------------------------------------------
     chans = {"di_reset": g("PANEL_DI_RESET"), "di_start": g("PANEL_DI_START"),
-             "di_auto": g("PANEL_DI_AUTO"), "di_estop": g("PANEL_DI_ESTOP")}
+             "di_auto": g("PANEL_DI_AUTO"), "di_manual_arm": g("PANEL_DI_MANUAL_ARM"),
+             "di_estop": g("PANEL_DI_ESTOP")}
     for key, ch in chans.items():
         check(0 <= ch < g("DIO_NUM_DI"),
               f"panel.{key} ({ch}) must be a channel in 0..{g('DIO_NUM_DI') - 1}")
@@ -1269,21 +1240,22 @@ def _validate(ns):
           f"panel channels must be distinct, got {chans}")
     if g("PENDANT_ENABLED"):
         jog = {g("PENDANT_DI_FWD"), g("PENDANT_DI_RVS"), g("PENDANT_DI_LEFT"), g("PENDANT_DI_RIGHT")}
+        check(g("PANEL_DI_MANUAL_ARM") not in jog,
+              f"panel.di_manual_arm ({g('PANEL_DI_MANUAL_ARM')}) is a pendant channel: "
+              "every jog press would also power the drives")
         check(g("PANEL_DI_ESTOP") not in jog,
               f"panel.di_estop ({g('PANEL_DI_ESTOP')}) is a pendant channel")
     # E-stop signal (Flexi Soft Q3, emergency-suite plan Part B): a sourcing output reads only in
-    # the COM1 group, DI08-DI0F (DI07 is COM0; unified plan Z, ex WP-Y1).
+    # the COM1 group, DI09-DI0F (DI07 is COM0, DI08 Manual Arm; unified plan Z, ex WP-Y1).
     # Required while the panel is read: there is no "no E-stop input" setting.
-    # gvievo-ce (kyb unit): Q3 lands on DI08 here (ON = released, so estop_active_high false) and
-    # the arm input is DI09; DI08 is in the COM1 group too, so 8..15 is accepted.
-    check(not g("PANEL_ENABLED") or 8 <= g("PANEL_DI_ESTOP") <= 15,
-          f"panel.di_estop ({g('PANEL_DI_ESTOP')}) must be a COM1 input DI08-DI0F (8..15) "
+    check(not g("PANEL_ENABLED") or 9 <= g("PANEL_DI_ESTOP") <= 15,
+          f"panel.di_estop ({g('PANEL_DI_ESTOP')}) must be a COM1 input DI09-DI0F (9..15) "
           "while panel.enabled: Q3 sources 24 V, which COM0 (DI00-DI07) does not read")
     # The confirm filter delays only the PC's picture (never the Flexi Soft's STO): cap it so a
-    # real press is still named within 2.0 s (2026-11-29, owner: was 0.2 s).
+    # real press is still seen within 0.2 s.
     check(1 <= g("PANEL_ESTOP_CONFIRM_SCANS")
-          and g("PANEL_ESTOP_CONFIRM_SCANS") * g("DIO_SCAN_PERIOD_S") <= 2.0 + 1e-9,
-          "panel.estop_confirm_scans must be >= 1 and at most 2.0 s of DIO scans")
+          and g("PANEL_ESTOP_CONFIRM_SCANS") * g("DIO_SCAN_PERIOD_S") <= 0.2 + 1e-9,
+          "panel.estop_confirm_scans must be >= 1 and at most 0.2 s of DIO scans")
     check(0.5 <= g("PANEL_ESTOP_RESET_TIMEOUT_S") <= 30.0,
           "panel.estop_reset_timeout_s must be in 0.5..30 s")
     check(g("PANEL_DEBOUNCE_SCANS") >= 1, "panel.debounce_scans must be >= 1")
@@ -1292,6 +1264,9 @@ def _validate(ns):
     # box. Such a coincidence is held back this long before it is believed (0 disables).
     check(0.0 <= g("PANEL_COINCIDENCE_HOLD_S") <= 5.0,
           "panel.coincidence_hold_s must be in 0..5 s")
+    # Above 2 s it nears the Reset-held-3 s End trip and operators stop trusting the button.
+    check(0.0 <= g("PANEL_START_HOLD_S") <= 2.0,
+          "panel.start_hold_s must be in 0..2 s")
     # The panel is read out of the DI image; without the scan there is nothing
     # to read, and the buttons would be silently dead.
     check(not g("PANEL_ENABLED") or g("DIO_ENABLED"),
@@ -1303,6 +1278,8 @@ def _validate(ns):
           "dio.movement_horn must be among dio.motion_on (it is a motion output that yields to the alarm)")
     check(not set(g("DIO_MOTION_ON")) & set(g("DIO_ALARM_ON")),
           "dio.motion_on and dio.alarm_on share a channel: one coil, two owners")
+    check(set(g("DIO_CALL_LAMP")) <= set(g("DIO_MOTION_ON")) - set(g("DIO_MOVEMENT_HORN")),
+          "dio.call_lamp must be among dio.motion_on and not a movement horn (it is the motion lamp)")
     check(0.0 <= g("DIO_CALL_ALARM_ON_S") <= 10.0,
           "dio.call_alarm_on_s must be in 0..10 s (0 = no stop call)")
     check(0.0 <= g("DIO_CALL_ALARM_OFF_S") <= 10.0,
@@ -1326,8 +1303,6 @@ def _validate(ns):
           "pendant.enabled is true while dio.enabled is false - the pendant is "
           "read from the DI image, so its buttons would never respond")
 
-    check(0 < g("RFID_TAG_CLEAR_S") <= 5, "rfid.tag_clear_s must be in (0, 5] seconds")
-
     # -- tracked AUTO speeds (2026-10-08): NORMAL = auto_rpm (0.50 m/s), HIGH = NORMAL x
     # auto_high_ratio (agv-01 1.79 -> 2850 r/min, 0.90 m/s since 2026-11-17) inside an MLS
     # marker zone only. Raising either is a speed-cap change: README status table, and the
@@ -1343,22 +1318,8 @@ def _validate(ns):
     check(g("HIGH_K_RATIO") > 0 and g("HIGH_KD") >= 0,
           "autopilot: need high_k_ratio > 0 and high_kd >= 0")
     check(0.5 <= g("HIGH_RAMP_S") <= 10, "autopilot.high_ramp_s must be in [0.5, 10] s")
-    # The speed-up ramp may only be gentler than the slow-down one, never harder.
-    check(0 < g("RAMP_UP_ACCEL_RPM_S") <= g("RAMP_ACCEL_RPM_S"),
-          "autopilot.ramp_up_accel_rpm_s must be in (0, ramp_accel_rpm_s]")
-    check(0 < g("RAMP_UP_JERK_RPM_S2") <= g("RAMP_JERK_RPM_S2"),
-          "autopilot.ramp_up_jerk_rpm_s2 must be in (0, ramp_jerk_rpm_s2]")
-    check(g("HIGH_RAMP_S") <= g("HIGH_RAMP_UP_S") <= 10,
-          "autopilot.high_ramp_up_s must be in [high_ramp_s, 10] s")
-    check(0 <= g("START_LIMIT_S") <= 30, "autopilot.start_limit_s must be in [0, 30] s (0 = off)")
-    check(0 < g("START_LIMIT_MPS") * g("RPM_PER_MPS") <= g("AUTO_RPM"),
-          "autopilot.start_limit_mps must be in (0, auto_rpm as m/s]: it only ever lowers the speed")
     check(0 < g("CURVE_GUARD_KAPPA") <= 2,
           "autopilot.curve_guard_kappa must be in (0, 2] 1/m")
-    check(0 < g("CURVE_GUARD_WINDOW_M") <= 1.0,
-          "autopilot.curve_guard_window_m must be in (0, 1] m")
-    check(0 < g("AREA_CURVE_KAPPA") <= g("CURVE_GUARD_KAPPA"),
-          "autopilot.area_curve_kappa must be in (0, curve_guard_kappa]: a zone may not reach tape the guard calls a curve")
     check(0 < g("CURVE_GUARD_E_MM") < g("SENSOR_MAX_MM"),
           "autopilot.curve_guard_e_mm must be in (0, sensor_max_mm)")
     check(0 < g("U_TURN_MIN_DEG") < g("U_TURN_MAX_DEG") <= 270,
@@ -1424,34 +1385,6 @@ def _validate(ns):
           f"timing.premove_timeout_s ({g('PREMOVE_TIMEOUT_S')} s) must exceed "
           f"auto_start_delay_s ({g('AUTO_START_DELAY_S')} s) and be at most 30 s")
 
-    # -- rfid -------------------------------------------------------------
-    check(1 <= g("RFID_PORT") <= 65535, "rfid.port must be in 1..65535")
-    # The tag id is the LAST tag_len bytes of the EPC; an EPC is at most 12 bytes
-    # here (96-bit), and our tags carry 4.
-    check(1 <= g("RFID_TAG_LEN") <= 12, "rfid.tag_len must be in 1..12 bytes")
-    for t in g("RFID_IGNORE_TAGS"):
-        try:
-            bytes.fromhex(t)
-        except ValueError:
-            check(False, f"rfid.ignore_tags: {t!r} is not hex")
-        check(len(t) == 2 * g("RFID_TAG_LEN"),
-              f"rfid.ignore_tags: {t!r} must be {2 * g('RFID_TAG_LEN')} hex "
-              f"chars to match tag_len")
-    check(g("RFID_RECV_TIMEOUT_S") > 0, "rfid.recv_timeout_s must be > 0")
-    check(g("RFID_HEARTBEAT_S") >= 0, "rfid.heartbeat_s must be >= 0 (0 = off)")
-    # The timeout has to cover at least one period, or a healthy reader answering
-    # on time is dropped as dead.
-    check(g("RFID_HEARTBEAT_TIMEOUT_S") > g("RFID_HEARTBEAT_S"),
-          "rfid.heartbeat_timeout_s must exceed heartbeat_s")
-    check(g("RFID_EXPECT_WORK_MODE") in (0, 1, 2),
-          "rfid.expect_work_mode must be 0 (answer), 1 (active) or 2 (trigger)")
-    check(0 <= g("RFID_EXPECT_REGION") <= 8, "rfid.expect_region must be in 0..8")
-    check(0 <= g("RFID_EXPECT_POWER_DBM") <= 30, "rfid.expect_power_dbm must be in 0..30 dBm")
-    check(g("RFID_SILENT_WARN_S") > g("RFID_RECV_TIMEOUT_S"),
-          "rfid.silent_warn_s must exceed recv_timeout_s")
-    check(g("RFID_RECONNECT_PERIOD_S") > 0,
-          "rfid.reconnect_period_s must be > 0")
-    check(g("RFID_TAG_HOLD_S") > 0, "rfid.tag_hold_s must be > 0")
     return ns
 
 
@@ -1508,6 +1441,11 @@ def _check_station(g, check):
           f"station.serial_number {g('STATION_SERIAL_NUMBER')!r} must follow profile_name "
           f"{g('PROFILE_NAME')!r} ({want!r})")
     check(5.0 <= g("STATION_SETTLE_S") <= 60.0, "station.settle_s must be in [5, 60] s")
+    check(bool(re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", g("STATION_ZONE_SET_ID"))),
+          f"station.zone_set_id must be a plain id, got {g('STATION_ZONE_SET_ID')!r}")
+    check(0.0 <= g("STATION_ZONE_FRONT_M") <= 2.0, "station.zone_front_m must be in [0, 2] m")
+    check(0.5 <= g("STATION_ZONE_TAIL_M") <= 15.0, "station.zone_tail_m must be in [0.5, 15] m")
+    check(2.0 <= g("STATION_ZONE_LEAD_M") <= 30.0, "station.zone_lead_m must be in [2, 30] m")
     check(15.0 <= g("STATION_HOLDOFF_S") <= 300.0, "station.holdoff_s must be in [15, 300] s")
     check(g("AUTO_START_DELAY_S") < g("STATION_ORDER_TORQUE_WAIT_S") <= g("PREMOVE_TIMEOUT_S"),
           f"station.order_torque_wait_s ({g('STATION_ORDER_TORQUE_WAIT_S')} s) must exceed "
@@ -1813,6 +1751,11 @@ def describe():
             mh = g["DIO_MOVEMENT_HORN"]
             rows.append(_row(section, "movement_horn", "DIO_MOVEMENT_HORN", mh, notes,
                              text=(" \u00b7 ".join(f"DO{c:02d}" for c in mh) + " off while the alarm horn sounds") if mh else "none",
+                             unit=""))
+            cl = g["DIO_CALL_LAMP"]
+            rows.append(_row(section, "call_lamp", "DIO_CALL_LAMP", cl, notes,
+                             text=(" \u00b7 ".join(f"DO{c:02d}" for c in cl)
+                                   + " pulses with the stop call") if cl else "none",
                              unit=""))
         if section == "mls":
             rows.append(_row(section, "marker_codes", "MLS_MARKER_CODES",

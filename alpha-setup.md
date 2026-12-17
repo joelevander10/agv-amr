@@ -192,15 +192,6 @@ two wired LANs never carry a default route — a third would blackhole traffic.
 
 ### Devices on the vehicle whose addresses are configured *on the device*, not on the PC
 
-> **gvievo-ce branch (kyb unit, host `gvipc-ce`, 2026-11-23).** Wired ports on this unit: **enp1s0**
-> = Modbus I/O island at `192.168.1.40` (host `192.168.1.100/24`), **enp2s0** = nanoScan3
-> `192.168.3.10` (host `192.168.3.1/24`), **enp3s0** = empty (GLS621 removed). No RFID reader.
-> CAN: drivers 1/2, MLSE 10 (line + gyro; tape product, no MQTT). Panel: DI00 Start, DI01 Reset, DI0A MANUAL/AUTO
-> (ON = MANUAL; moved from DI02 2026-11-26), DI03–06 pendant, DI08 E-stop OK from Q3 (HIGH = released); no Manual Arm
-> input (MANUAL always armed unless an emergency); DO0 movement horn, DO1 alarm horn. Full map:
-> `documentation/electrical/01-schematic/io-mapping.md` section 4. The rows below are the
-> gvievo-main unit's.
-
 | Device | Setting | Tool |
 |---|---|---|
 | Oriental Motor BLV-R ×2 | CANopen node IDs 1 (left) / 2 (right), 125 kbps, `1016h` volatile | MEXE02 over USB |
@@ -752,9 +743,7 @@ them with RUNBOOK section 5, in this order (from `cd ~/agv_can/amr_ws`):
 4. **CPU thermal caps** (fanless N97, 24 h duty): `install.sh` installs `cpu-freq-cap.service`
    (turbo on, ceiling 2.2 GHz) and `cpu-power-limit.service` (PL2 25 W → 15 W; PL1 stays 12 W).
    At stock (3.6 GHz, PL2 25 W) unit 1 reached 100 °C and throttled 86 times in 2 h
-   (2026-10-02). Enable both once; they are safe while the vehicle runs.
-   **gvievo-ce (kyb unit, i3-N300, 8 cores, active fan, 2026-11-23):** ceiling 3.0 GHz and PL2
-   20 W (PL1 stays at the firmware's 15 W); the checks below read `3000000` on all 8 and `20000000`.
+   (2026-10-02). Enable both once; they are safe while the vehicle runs:
 
    ```bash
    sudo systemctl enable --now cpu-power-limit cpu-freq-cap

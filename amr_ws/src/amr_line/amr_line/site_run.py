@@ -3,7 +3,7 @@
 SiteRun is a TapeRun (same surface for FollowJob: scan, steer, advance, stop, uturn_req and the
 U-turn calls, speed, events, fault), so the job's measured stop, U-turn pivot, kink pivot,
 post-U-turn search, holds and pre-move warning are the ones every run uses. What changes is
-WHO decides: not RFID tags or marker strips, but the distance S along the trip's route
+WHO decides: not marker strips, but the distance S along the trip's route
 (amr_line.trip_route) from the locator, handed in each tick (locate()).
 
     stop       at S_stop - stop_distance_m: the measured stop over what is left (F1, F2), at any
@@ -25,8 +25,10 @@ WHO decides: not RFID tags or marker strips, but the distance S along the trip's
     speed      NORMAL = the site's cruise_mps. HIGH (or NORMAL+, 2026-11-11) inside a zone [S_a, S_b)
                - where the route runs inside a speed area drawn on the map (trip_route.area_ranges) -
                only while sigma is within sigma_junction_m (F4, no latching), under an envelope that
-               is back at the cruise by every stop, U-turn and junction fork ahead, and at a zone's
-               end at the speed of what follows it (the cruise, or NORMAL+ after HIGH) (F6)
+               is back at the cruise by every stop, U-turn and junction fork ahead (but a junction
+               its circuit item marks keep_speed, 2026-11-24: passed at the zone's speed, the order
+               and its ForkWatch as ever), and at a zone's end at the speed of what follows it (the
+               cruise, or NORMAL+ after HIGH) (F6)
     wrong      the locator's wrong-branch latch: FAULT
 
 AMCL corrects S and has no veto (tape_locator): doubt widens an order's window and is logged at a
@@ -120,10 +122,21 @@ class ForkWatch:
                 "kept": self.kept, "other": self.other, "single": single, "ticks": self.ticks}
 
 
+# The display calls it turning this close before a U-turn point (a release stop is 0.02 m before its own).
+UTURN_NEAR_M = 0.5
+
+
 class SiteRun(TapeRun):
-    def __init__(self, site, trip, route, params, stop_distance_m=None):
-        super().__init__(None)                      # no tags, no marker zone, no marker run
+    def __init__(self, site, trip, route, params, stop_distance_m=None, zones=None, order_id=""):
+        super().__init__(None)                      # no marker zone, no marker run
         self.site, self.trip, self.route, self.p = site, trip, route, params
+        # RELEASE zones (contract v1.6 section 13): only on a station order (zones and order_id given);
+        # local trips never ask (owner, F). zc is the job's ZoneClient: it outlives this trip.
+        self.zc = zones if (zones is not None and order_id) else None
+        self.order_id = order_id
+        self.rz = [dict(z, rid=None, done=False) for z in getattr(route, "release_zones", ())] \
+            if self.zc is not None else []
+        self._now = 0.0
         self.name = site["MISSION_NAME"]
         self.stop_distance_m = site["STOP_DISTANCE_M"] if stop_distance_m is None else stop_distance_m
         self.cruise = site["CRUISE_MPS"] * vehicle.RPM_PER_MPS
@@ -136,6 +149,7 @@ class SiteRun(TapeRun):
         self.trolley = None                         # station calling: the lidar's word; None = off
         self.phase = "out"
         self._next = 0                              # route.events cursor
+        self._skip = set()                          # event indices I am at put behind the AGV (reseat)
         self._ceiling = self.cruise
         self.high_why = ""                          # why not HIGH inside a zone, for the log
         self._high = False
@@ -155,11 +169,16 @@ class SiteRun(TapeRun):
         self._multi_now = False
         self.decisions = []                         # (S, sigma, text): the trip's log
         # (S, r/min): where the envelope must be down to what speed. A zone's end is a point only
-        # down to the zone that starts there, if any (HIGH -> NORMAL+ on one straight).
+        # down to the zone that starts there, if any (HIGH -> NORMAL+ on one straight). A junction
+        # its circuit item marks keep_speed is no point at all (2026-11-24, agv_core.mission).
+        keep = set((site["CIRCUITS"].get(route.circuit) or {}).get("keep_speed", ()))
         self._slow = sorted(
             [(e["S"] - self.stop_distance_m, self.cruise) for e in route.events if e["kind"] == "stop"]
             + [(self._trigger(e), self.cruise) for e in route.events if e["kind"] == "uturn"]
-            + [(n["S_fork"], self.cruise) for n in route.nodes if n["kind"] == "junction"]
+            + [(n["S_fork"], self.cruise) for n in route.nodes
+               if n["kind"] == "junction" and f"{n['id']}:{n['order']}" not in keep]
+            # A RELEASE zone's edge: the cruise there, so a gate stop is a measured one (13.6).
+            + [(z["S_in"] - trip_route.GATE_MARGIN_M, self.cruise) for z in self.rz]
             + [(b, self._after_zone(b)) for _a, b, _z, _k in route.zones])
         self.events.append((INFO, f"trip {trip.describe()}: {len(route.stops) - 1} stops, "
                                   f"{sum(1 for e in route.events if e['kind'] == 'order')} orders"
@@ -200,14 +219,6 @@ class SiteRun(TapeRun):
             self._decide(f"HOLD {cause}: {why}", WARN)
 
     # -- surface FollowJob reads -----------------------------------------------------------
-    @property
-    def needs_link(self):
-        return False
-
-    @property
-    def active(self):
-        return True
-
     @property
     def cruise_rpm(self):
         return self._ceiling
@@ -261,9 +272,70 @@ class SiteRun(TapeRun):
     def result(self):
         return self.trip.result()
 
+    # -- I am at (manuals/trip-recovery-plan.md R5/R6, owner 2026-12-09) -----------------------
+    def relocate_targets(self):
+        """[{"id", "S", "kind"}] in route order: the trip's stops (HOME only as the end), its junctions and
+        its U-turn. A name the route meets twice (a junction out and back) gets " (out)" / " (back)"."""
+        r = self.route
+        pts = [(s["id"], s["S"], "stop") for s in r.stops[1:]]
+        pts += [(n["id"], n["S"], n["kind"]) for n in r.nodes]
+        if r.uturn is not None:
+            pts.append((r.uturn["id"], r.uturn["S"], "uturn"))
+        seen, uniq = set(), []
+        for ident, S, kind in sorted(pts, key=lambda p: p[1]):
+            key = (ident, round(S, 3))
+            if key not in seen:
+                seen.add(key)
+                uniq.append((ident, S, kind))
+        u_S = r.uturn["S"] if r.uturn is not None else None
+        count = {}
+        for ident, _S, _k in uniq:
+            count[ident] = count.get(ident, 0) + 1
+        out, k_of = [], {}
+        for ident, S, kind in uniq:
+            label = ident
+            if count[ident] > 1:
+                k_of[ident] = k_of.get(ident, 0) + 1
+                label = (f"{ident} ({'out' if S <= u_S else 'back'})" if u_S is not None
+                         else f"{ident} #{k_of[ident]}")
+            out.append({"id": label, "S": float(S), "kind": kind})
+        return out
+
+    def reseat(self, S):
+        """Carry on from S (I am at): what lies behind S is never acted on, what lies ahead is met as
+        if driven up to it. Nothing is served: a stop the AGV stands at is met again (its measured stop
+        snaps there) and its Start serves it. Half-done orders, fork watches, a stop or a U-turn in
+        progress are dropped; the phase follows S against the U-turn."""
+        r = self.route
+        u = r.uturn
+        self.phase = "back" if (u is not None and S > u["S"] + STOP_SNAP_M) else "out"
+
+        def behind(e):
+            return e["S_fork"] <= S if e["kind"] == "order" else e["S"] < S - STOP_SNAP_M
+
+        events = r.events
+        k = next((n for n, e in enumerate(events) if not behind(e)), len(events))
+        missed = [e["id"] for e in events[self._next:k] if e["kind"] == "stop"
+                  and e["id"] not in self.trip.served]
+        self._next = k
+        self._skip = {n for n in range(k, len(events)) if behind(events[n])}
+        self.stop = None
+        self.uturn = self.uturn_req = None
+        self.fault = None
+        self.hold_req = None
+        self._creeping = self._armed = self._pivot_held = None
+        self._early_fork = False
+        self._watches = []
+        self._fork_last, self._fork_codes, self._chain_odo = None, set(), None
+        self._overruled = None
+        self._blocked, self._high = None, False
+        self.branch.order(branch.STRAIGHT)
+        self._decide(f"I am at: carried on from S {S:.2f} m ({self.phase})"
+                     + (f"; passed, not served: {', '.join(missed)}" if missed else ""),
+                     WARN if missed else INFO)
+
     # -- the tick ------------------------------------------------------------------------------
-    def depart(self, now, rfid, resumed_tag=None):
-        self.sync(rfid)
+    def depart(self, now, resumed_tag=None):
         st = self.stop
         if st is not None and st.get("role") in ("station", "attach"):
             self.trip.serve(st["tag"])
@@ -275,8 +347,9 @@ class SiteRun(TapeRun):
         if nxt is not None:
             self.events.append((INFO, f"next: {nxt['kind']} {nxt['id']} at S {nxt['S']:.2f} m"))
 
-    def scan(self, now, rfid, driving, follower):
-        self.sync(rfid)
+    def scan(self, now, driving, follower):
+        self._now = now
+        self._zone_tick()
         loc = self.loc or {}
         wb = loc.get("wrong_branch")
         if wb and self.fault is None:
@@ -289,18 +362,17 @@ class SiteRun(TapeRun):
                                  f"{loc['wrong_node']}", WARN)
             else:
                 self.fault = f"{wb}; MANUAL, jog back to the junction, Reset, Start"
-                return []
+                return
         self._speed()
         if driving and self.stop is None and self.uturn_req is None and self.hold_req is None:
             self._order_check()
             if self.fault is None:
                 self._events(follower)
-        return []
 
-    def steer(self, sensor, tags, followed_mm):
+    def steer(self, sensor, followed_mm):
         s = sensor or {}
         self._multi_now = s.get("nlcp") in branch.MULTI_NLCP
-        out = super().steer(sensor, tags, followed_mm)
+        out = super().steer(sensor, followed_mm)
         e = self._armed
         if e is not None and ("then" in e or "after" in e) and self.fault is None:
             self._chain_tick(e, s.get("nlcp"), s.get("tracks"))
@@ -388,8 +460,18 @@ class SiteRun(TapeRun):
         if S is None:
             self._hold("position", self._loc_why(self.p.sigma_junction_m))
             return
+        # A RELEASE zone ahead that may not be entered: a measured stop before its edge (13.6). Checked
+        # before the events: it is a stop like any other, one at a time.
+        g = self.zone_ahead(self._now, trip_route.GATE_MARGIN_M + self.stop_distance_m + 0.05)
+        if g is not None:
+            self._begin_stop_at({"id": f"zone {g['zone']}", "S": g["S_in"] - trip_route.GATE_MARGIN_M,
+                                 "role": "traffic"}, follower, "traffic")
+            return
         while self._next < len(self.route.events):
             e = self.route.events[self._next]
+            if self._next in self._skip:
+                self._next += 1                     # behind the AGV since I am at: never acted on
+                continue
             if e["kind"] == "order":
                 if not self._order_due(e, S) or not self._arm(e):
                     return
@@ -519,6 +601,12 @@ class SiteRun(TapeRun):
         role = st["role"]
         if role in ("home", "station"):
             return role
+        if role == "traffic":
+            z = self.zone_ahead(self._now, trip_route.GATE_MARGIN_M + 1.0)
+            if z is None:
+                self.stop = None
+                return "go"                     # granted while stopping: the job warns, then goes
+            return ("traffic", self.zone_why(z))
         ok, why = self.trip.may_pivot()
         if not ok:
             return ("payload", f"{why}: no U-turn; confirm the release on Run → Calls or go back "
@@ -532,6 +620,79 @@ class SiteRun(TapeRun):
         else:
             self._turn(e, stopping=False)
         return "pivot"
+
+    # -- RELEASE zones (contract v1.6 section 13) -----------------------------------------------
+    def _zone_tick(self):
+        """Ask on the move at S_ask; release a crossing once the last trolley is out (S_out). A home-bound
+        crossing is released by the job, when the trolleys are off at HOME (13.5)."""
+        S = self.S
+        if self.zc is None or S is None:
+            return
+        for z in self.rz:
+            if z["done"]:
+                continue
+            if z["rid"] is None and z["ask_at"] is None and S >= z["S_ask"]:
+                self._zone_ask(z)
+            if z["rid"] and not z["home"] and S >= z["S_out"] and self.zc.granted(z["rid"]):
+                self.zc.release(z["rid"], "tail_clear")
+                z["done"] = True
+                self._decide(f"left zone {z['zone']}: the last trolley is clear, released ({z['rid']})")
+
+    def _zone_ask(self, z):
+        z["rid"] = self.zc.request(self.order_id, z["zone"], z["home"])
+        self._decide(f"asked for zone {z['zone']} ({z['rid']})" + (", home-bound" if z["home"] else ""))
+
+    def zone_ask_at(self, tag):
+        """START at a stop: ask for each zone its departure leads into ("the first START at ATT", 13.2)."""
+        for z in self.rz:
+            if not z["done"] and z["rid"] is None and z["ask_at"] == tag:
+                self._zone_ask(z)
+
+    def zone_ahead(self, now, reach):
+        """The first crossing still ahead whose edge is within `reach` m and that may not be entered now
+        (not GRANTED, or the station link down: 13.6), or None. Asks at once if it has not asked yet."""
+        S = self.S
+        if self.zc is None or S is None:
+            return None
+        for z in self.rz:
+            if z["done"] or S > z["S_in"]:
+                continue                        # behind us, or already entered
+            if z["S_in"] - S > reach:
+                return None                     # in route order: nothing closer
+            if z["rid"] is None:
+                self._zone_ask(z)
+            return None if self.zc.may_enter(z["rid"], now) else z
+        return None
+
+    def zone_why(self, z):
+        rid = z["rid"]
+        st = self.zc.status(rid) if rid else ""
+        if self.zc.error[1] == rid and rid:
+            return f"zone {z['zone']}: the station REJECTED the request ({rid}); Reset ends the trip"
+        if st == "GRANTED":
+            return f"zone {z['zone']} granted, but the station link is down: waiting for it"
+        if rid and self.zc.queued(rid):
+            return f"waiting for zone {z['zone']}: queued (the other AGV is in it)"
+        return f"waiting for zone {z['zone']}: asked, no answer from the station yet"
+
+    def zone_where(self, rid):
+        """"inside", "outside" or "none" (not this trip's), for a REVOKED (13.7)."""
+        z = next((z for z in self.rz if z["rid"] == rid), None)
+        S = self.S
+        if z is None or z["done"]:
+            return "none"
+        if S is None:
+            return "inside"                     # not knowing where it is, take the careful case
+        return "inside" if S >= z["S_in"] and (z["home"] or S <= z["S_out"]) else "outside"
+
+    def zone_rerequest(self, rid):
+        """REVOKED before entering: drop the id; the next tick asks again with the next n (13.7)."""
+        for z in self.rz:
+            if z["rid"] == rid:
+                z["rid"] = None
+                if z["ask_at"] is not None:
+                    z["ask_at"] = None
+                    z["S_ask"] = -math.inf      # it already left that stop: ask now
 
     # -- U-turns -----------------------------------------------------------------------------
     def _tape_end_approach(self, e, follower):
@@ -660,6 +821,24 @@ class SiteRun(TapeRun):
         self._high = ceiling > cruise + 1.0
 
     # -- display ---------------------------------------------------------------------------
+    def serving(self):
+        """(stop id, at it, U-turn) for the machine operator's view: the stop being made or left, else
+        the next one; whether it is being made; and the U-turn's direction when it comes straight after
+        that stop, or (not at a stop) when the AGV is turning. "" for none."""
+        st = self.stop or {}
+        ahead = [e for n, e in enumerate(self.route.events)
+                 if n >= self._next and n not in self._skip and e["kind"] in ("stop", "uturn")]
+        at = st.get("role") == "station"
+        sid = st["tag"] if at else next((e["id"] for e in ahead if e["kind"] == "stop"), "")
+        turns_next = bool(ahead) and ahead[0]["kind"] == "uturn"
+        if at:
+            turn = turns_next
+        else:
+            turn = bool((self.uturn_snapshot() or {}).get("active")) or st.get("role") == "uturn" or (
+                turns_next and self.S is not None and ahead[0]["S"] - self.S < UTURN_NEAR_M)
+        u = self.trip.uturn() if turn else None
+        return sid, at, (u["direction"] if u else "")
+
     def where(self):
         S = self.S
         return f"S {S:.2f} m ({self.route.where(S)})" if S is not None else "an unknown position"

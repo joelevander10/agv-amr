@@ -185,8 +185,11 @@ def test_config_profile():
 
     refuses("duplicate CAN node IDs are refused",
             lambda d: d["can"].update(sensor_node=2), "distinct")
-    refuses("a non-boolean rfid.enabled is refused",
-            lambda d: d["rfid"].update(enabled=1), "true/false")
+    refuses("a non-boolean dio.enabled is refused",
+            lambda d: d["dio"].update(enabled=1), "true/false")
+    # 2026-12-16: RFID removed. A profile still carrying the block is from before that.
+    refuses("a retired rfid section is refused",
+            lambda d: d.update({"rfid": {"enabled": False}}), "unknown top-level")
 
     refuses("a driver timeout inside two heartbeats is refused",
             lambda d: d["timing"].update(driver_timeout_s=0.1),
@@ -203,24 +206,25 @@ def test_config_profile():
     refuses("an empty can.channel is refused",
             lambda d: d["can"].update(channel=""), "can.channel")
 
-    # dio.motion_on: gvievo-ce (kyb unit, 2026-11-23) switches only DO00 (movement) and DO01 (alarm).
-    check("DO00 follows the motors", config.DIO_MOTION_ON == [0], str(config.DIO_MOTION_ON))
+    # dio.motion_on (2026-10-02): DO00 and DO08 on while the motors turn.
+    check("DO00, DO02 (rotary lamp) and DO08 follow the motors", config.DIO_MOTION_ON == [0, 2, 8],
+          str(config.DIO_MOTION_ON))
     check("DO01 is the alarm horn", config.DIO_ALARM_ON == [1], str(config.DIO_ALARM_ON))
     check("DO00 is the movement horn", config.DIO_MOVEMENT_HORN == [0], str(config.DIO_MOVEMENT_HORN))
-    # Drive power, gvievo-ce (owner 2026-11-23): no Manual Arm input; MANUAL is armed unless an emergency.
-    check("there is no Manual Arm input", not hasattr(config, "PANEL_DI_MANUAL_ARM"))
-    refuses("a leftover panel.di_manual_arm is refused",
-            lambda d: d["panel"].update(di_manual_arm=9), "unknown key")
-    refuses("an E-stop input shared with a pendant button is refused",
-            lambda d: d["panel"].update(di_estop=d["pendant"]["di_fwd"]), "pendant channel")
+    # Drive power (2026-10-08): under MANUAL the drives are powered only while DI08 is HIGH.
+    check("DI08 is the Manual Arm input", config.PANEL_DI_MANUAL_ARM == 8, str(config.PANEL_DI_MANUAL_ARM))
+    refuses("a Manual Arm input shared with a panel button is refused",
+            lambda d: d["panel"].update(di_manual_arm=d["panel"]["di_start"]), "distinct")
+    refuses("a Manual Arm input on a pendant channel is refused",
+            lambda d: d["panel"].update(di_manual_arm=d["pendant"]["di_fwd"]), "pendant channel")
     refuses("the retired panel.manual_auto_arm is refused",
             lambda d: d["panel"].update(manual_auto_arm=True), "unknown key")
-    # E-stop signal, gvievo-ce (kyb unit, 2026-11-23): Flexi Soft Q3 on DI08, HIGH = released, so
-    # active LOW. COM1 only (DI08-DI0F): DI07 is COM0.
-    check("DI08 is the E-stop input, active LOW",
-          config.PANEL_DI_ESTOP == 8 and not config.PANEL_ESTOP_ACTIVE_HIGH,
+    # Emergency suite Part B E1 (2026-11-16): DI09 is the Flexi Soft's Q3, the E-stop signal, HIGH =
+    # pressed (owner 2026-11-16, informational). COM1 only (DI09-DI0F): DI07 is COM0, DI08 Manual Arm.
+    check("DI09 is the E-stop input, active HIGH",
+          config.PANEL_DI_ESTOP == 9 and config.PANEL_ESTOP_ACTIVE_HIGH,
           f"{config.PANEL_DI_ESTOP} {config.PANEL_ESTOP_ACTIVE_HIGH}")
-    for other in ("di_reset", "di_start", "di_auto"):
+    for other in ("di_reset", "di_start", "di_auto", "di_manual_arm"):
         refuses(f"an E-stop input on panel.{other} is refused",
                 lambda d, o=other: d["panel"].update(di_estop=d["panel"][o]), "distinct")
     refuses("an E-stop input on a pendant channel is refused",
@@ -231,9 +235,9 @@ def test_config_profile():
             lambda d: d["panel"].update(di_estop=99), "di_estop")
     refuses("a profile without panel.di_estop is refused",
             lambda d: d["panel"].pop("di_estop"), "missing key")
-    # gvievo-ce (2026-11-23): the signal is read on this unit (press LOW / release HIGH checked).
-    check("the E-stop signal is read (panel.estop_signal_enabled true)",
-          config.PANEL_ESTOP_SIGNAL_ENABLED is True, str(config.PANEL_ESTOP_SIGNAL_ENABLED))
+    # Emergency-suite plan §9 (owner 2026-11-17): the signal is bypassed on both units for now.
+    check("the E-stop signal is bypassed (panel.estop_signal_enabled false)",
+          config.PANEL_ESTOP_SIGNAL_ENABLED is False, str(config.PANEL_ESTOP_SIGNAL_ENABLED))
     refuses("a profile without panel.estop_signal_enabled is refused",
             lambda d: d["panel"].pop("estop_signal_enabled"), "missing key")
     refuses("panel.estop_signal_enabled as a string is refused",
@@ -248,12 +252,21 @@ def test_config_profile():
             lambda d: d["panel"].update(di_estop_ok=9), "unknown key")
     refuses("an E-stop confirm filter of 0 scans is refused",
             lambda d: d["panel"].update(estop_confirm_scans=0), "estop_confirm_scans")
-    refuses("an E-stop confirm filter over 2.0 s of scans is refused",
-            lambda d: d["panel"].update(estop_confirm_scans=41), "estop_confirm_scans")
+    refuses("an E-stop confirm filter over 0.2 s of scans is refused",
+            lambda d: d["panel"].update(estop_confirm_scans=5), "estop_confirm_scans")
     refuses("a reset timeout under 0.5 s is refused",
             lambda d: d["panel"].update(estop_reset_timeout_s=0.2), "estop_reset_timeout_s")
     refuses("a reset timeout over 30 s is refused",
             lambda d: d["panel"].update(estop_reset_timeout_s=31.0), "estop_reset_timeout_s")
+    # Start hold (owner 2026-12-09): noise and mispresses never start a move.
+    refuses("a profile without panel.start_hold_s is refused",
+            lambda d: d["panel"].pop("start_hold_s"), "missing key")
+    refuses("a negative Start hold is refused",
+            lambda d: d["panel"].update(start_hold_s=-0.1), "start_hold_s")
+    refuses("a Start hold over 2 s is refused",
+            lambda d: d["panel"].update(start_hold_s=2.5), "start_hold_s")
+    check("a Start hold of 0 (the edge alone) loads",
+          load_with(lambda d: d["panel"].update(start_hold_s=0.0)) is None, "refused")
     # Line sensor (mls-marker-plan, 2026-10-09): markers off until the bench passes.
     # 2026-10-23: markers are always on; no profile switch, so no MLS_MARKERS name either.
     check("the MLS is expected on variant 3 with codes 1-3, markers always on",
@@ -282,10 +295,10 @@ def test_config_profile():
     # runs (2026-10-23); thresholds provisional until P0.
     # 2026-10-25 (operator): station limit loosened 0.025 -> 0.05 m (2 sigma = the whole +-10 cm) to
     # cut `position` holds; a stop's own error now comes on top, accepted.
-    # gvievo-ce (kyb unit, tape product like gvievo-main): tape localization on, shadow (live false)
-    # until this site is taught - the same bring-up as agv-02.
-    check("tape localization runs in shadow on the tape product, its station limit fits +-10 cm",
-          config.TAPE_LOC_ENABLED is True and config.TAPE_LOC_LIVE is False and config.TRACKED is None
+    # 2026-12-10 (owner): the shared site-103 mission, cut to AGV-1's own groups (MRU, BTU).
+    check("tape localization runs site-103-shared-agv1 (MRU, BTU) and its station limit fits +-10 cm",
+          config.TAPE_LOC_ENABLED is True and config.TAPE_LOC_SITE_MISSION == "site-103-shared-agv1"
+          and list(config.TAPE_LOC_SITE_GROUPS) == ["MRU", "BTU"]
           and 2 * config.TAPE_LOC_SIGMA_STATION_M <= 0.10
           and config.TAPE_LOC_AMCL_PARAMS in ("default", "lean"),
           f"{config.TAPE_LOC_ENABLED} {config.TAPE_LOC_SITE_MISSION} {config.TAPE_LOC_SIGMA_STATION_M}")
@@ -341,8 +354,8 @@ def test_config_profile():
             lambda d: d["station"].update(manufacturer="gvi/x"), "station.manufacturer")
     refuses("a serial number that does not match the profile name is refused",
             lambda d: d["station"].update(serial_number="agv2"), "station.serial_number")
-    check("station calling is off until this site is set up (gvievo-ce)",
-          config.STATION_ENABLED is False and config.STATION_NO_TROLLEY_RUN is False)
+    check("the live profile runs station calling with no trolley (owner, 2026-11-06)",
+          config.STATION_ENABLED is True and config.STATION_NO_TROLLEY_RUN is True)
     no_key = copy.deepcopy(base)
     no_key["station"].pop("no_trolley_run")
     tmp = tempfile.mkdtemp()
@@ -357,9 +370,8 @@ def test_config_profile():
         shutil.rmtree(tmp, ignore_errors=True)
         config.load()
     # imu.max_bias_deg_s (2026-11-18): optional, 0.3 when absent; unit 2's MLS gyro sits at ~0.37.
-    # gvievo-ce (2026-11-23): the kyb unit's MLS gyro reads -0.32..-0.34 deg/s standing still, so 0.5.
-    check("imu.max_bias_deg_s is 0.5 on the kyb unit (agv-01)",
-          config.IMU_MAX_BIAS_DEG_S == 0.5, config.IMU_MAX_BIAS_DEG_S)
+    check("imu.max_bias_deg_s is 0.3 when the profile leaves it out (agv-01)",
+          config.IMU_MAX_BIAS_DEG_S == 0.3, config.IMU_MAX_BIAS_DEG_S)
     refuses("a gyro bias limit outside 0.05..2.0 deg/s is refused",
             lambda d: d["imu"].update(max_bias_deg_s=5.0), "imu.max_bias_deg_s")
     refuses("a gyro bias limit that is not a number is refused",
@@ -412,7 +424,16 @@ def test_config_profile():
             lambda d: d["timing"].update(premove_timeout_s=d["timing"]["auto_start_delay_s"]),
             "premove_timeout_s")
     refuses("a movement horn that is not a motion output is refused",
-            lambda d: d["dio"].update(movement_horn=[2]), "among dio.motion_on")
+            lambda d: d["dio"].update(movement_horn=[3]), "among dio.motion_on")
+    # The rotary lamp pulses with the stop call (owner 2026-12-16).
+    check("DO02 (rotary lamp) pulses with the stop call", config.DIO_CALL_LAMP == [2],
+          str(config.DIO_CALL_LAMP))
+    refuses("a call lamp that is not a motion output is refused",
+            lambda d: d["dio"].update(call_lamp=[3]), "dio.call_lamp")
+    refuses("the movement horn as a call lamp is refused",
+            lambda d: d["dio"].update(call_lamp=[0]), "dio.call_lamp")
+    refuses("a profile without dio.call_lamp is refused",
+            lambda d: d["dio"].pop("call_lamp"), "missing key")
     refuses("one channel as both a motion and an alarm output is refused",
             lambda d: d["dio"].update(motion_on=[0, 1], alarm_on=[1]), "share a channel")
     # The stop call (manuals/stop-call-alarm-plan.md, 2026-11-13).
@@ -498,27 +519,8 @@ def test_config_profile():
             lambda d: d["autopilot"].update(auto_high_ratio=1.7, auto_plus_ratio=1.7), "auto_plus_ratio")
     refuses("a curve guard error limit beyond the sensor range is refused",
             lambda d: d["autopilot"].update(curve_guard_e_mm=150.0), "curve_guard_e_mm")
-    refuses("a curve guard window over 1 m is refused",
-            lambda d: d["autopilot"].update(curve_guard_window_m=1.5), "curve_guard_window_m")
-    refuses("an area curve limit above the guard's is refused",
-            lambda d: d["autopilot"].update(area_curve_kappa=d["autopilot"]["curve_guard_kappa"] + 0.1),
-            "area_curve_kappa")
     refuses("a zero high ramp is refused",
             lambda d: d["autopilot"].update(high_ramp_s=0.0), "high_ramp_s")
-    # 2026-11-29: the speed-up ramp only softer than the slow-down one; the start limit only lowers.
-    refuses("a speed-up accel above ramp_accel_rpm_s is refused",
-            lambda d: d["autopilot"].update(ramp_up_accel_rpm_s=d["autopilot"]["ramp_accel_rpm_s"] + 1),
-            "ramp_up_accel_rpm_s")
-    refuses("a speed-up jerk above ramp_jerk_rpm_s2 is refused",
-            lambda d: d["autopilot"].update(ramp_up_jerk_rpm_s2=d["autopilot"]["ramp_jerk_rpm_s2"] + 1),
-            "ramp_up_jerk_rpm_s2")
-    refuses("high_ramp_up_s below high_ramp_s is refused",
-            lambda d: d["autopilot"].update(high_ramp_up_s=d["autopilot"]["high_ramp_s"] - 0.1),
-            "high_ramp_up_s")
-    refuses("a start limit above NORMAL is refused",
-            lambda d: d["autopilot"].update(start_limit_mps=0.6), "start_limit_mps")
-    refuses("a negative start_limit_s is refused",
-            lambda d: d["autopilot"].update(start_limit_s=-1.0), "start_limit_s")
     refuses("a U-turn window with min >= max is refused",
             lambda d: d["autopilot"].update(u_turn_min_deg=230.0), "u_turn_min_deg")
     refuses("a gyro U-turn gate past 180 deg is refused",
@@ -537,6 +539,16 @@ def test_config_profile():
     refuses("a PC heartbeat at half the loss window is refused", fr(pc_heartbeat_ms=250), "pc_heartbeat_ms")
     refuses("a driver timeout under three TPDO periods is refused", fr(feedback_hz=4.0), "three TPDO")
     refuses("a missing freshness key is refused", lambda d: d["freshness"].pop("field_s"), "missing key")
+
+    # can.supply_pdo_ms (2026-12-17, supply-tpdo3-plan.md): 0 = off, else 20..60000 ms.
+    refuses("a TPDO3 period under 20 ms is refused",
+            lambda d: d["can"].update(supply_pdo_ms=10), "can.supply_pdo_ms")
+    refuses("a negative TPDO3 period is refused",
+            lambda d: d["can"].update(supply_pdo_ms=-1), "can.supply_pdo_ms")
+    refuses("a TPDO3 period past the 16-bit event timer is refused",
+            lambda d: d["can"].update(supply_pdo_ms=70000), "can.supply_pdo_ms")
+    refuses("a missing can.supply_pdo_ms is refused", lambda d: d["can"].pop("supply_pdo_ms"), "missing key")
+    check("can.supply_pdo_ms 100 loads", load_with(lambda d: d["can"].update(supply_pdo_ms=100)) is None)
 
     # A rejected profile must leave the live one untouched - this is what makes
     # load() safe to call again later from a reload endpoint.
@@ -604,11 +616,8 @@ def test_params_view():
     for sec, key in (("drivers", "ramp.auto.accel"), ("dio", "di_names"),
                      ("lidar", "zone_bytes")):
         check(f"the nested {sec}.{key} is displayed", f"{sec}.{key}" in rows)
-    # The junction table moved into the "rfid rules" block, grouped with every
-    # other kind of thing a tag can mean rather than standing on its own.
-    # The RFID rule table went with tape following - see config.describe().
-    check("no retired rule table is still rendered",
-          not any(s["name"] == "rfid rules" for s in sections))
+    check("no retired section is still rendered",
+          not any(s["name"] in ("rfid", "rfid rules") for s in sections))
 
     derived = {r["key"] for s in sections if s["name"] == "derived"
                for r in s["rows"]}
@@ -642,13 +651,13 @@ def test_params_view():
     # true/false, not Python's True/False - the page is read next to the JSON
     # file it describes, and the two must be the same word.
     check("booleans render as JSON does",
-          rows["rfid.enabled"]["value"] in ("true", "false"),
-          rows["rfid.enabled"]["value"])
+          rows["dio.enabled"]["value"] in ("true", "false"),
+          rows["dio.enabled"]["value"])
     check("a whole float drops its .0",
           rows["vehicle.motor_max_rpm"]["value"] == "4000",
           rows["vehicle.motor_max_rpm"]["value"])
-    # An empty value is a SETTING here (rfid.ignore_tags empty means nothing is
-    # discarded), so it must never render as a blank cell.
+    # An empty value is a SETTING here (an empty list means "none"), so it must
+    # never render as a blank cell.
     check("no cell is blank", all(r["value"] for s in sections
                                   for r in s["rows"]))
 
@@ -672,11 +681,11 @@ def test_tuning_notes_are_parsed_not_restated():
 
     # A heading naming several keys has to reach all of them, or the second and
     # third key look undocumented while their paragraph exists.
-    for key in ("rfid.heartbeat_s", "rfid.heartbeat_timeout_s"):
-        check(f"{key} carries the shared heartbeat note", key in notes)
+    for key in ("dio.call_alarm_on_s", "dio.call_alarm_off_s"):
+        check(f"{key} carries the shared call alarm note", key in notes)
     check("a key named without its section still resolves",
           "vehicle.invert_right" in notes)
-    check("a section-wide note is kept as such", "rfid.*" in notes)
+    check("a section-wide note is kept as such", "imu.*" in notes)
 
     # Attachment, not just parsing: the note has to land on the row.
     rows = rows_by_path(config.describe())
@@ -685,7 +694,7 @@ def test_tuning_notes_are_parsed_not_restated():
     check("a nested ramp row inherits the drivers.ramp note",
           "6083h" in (rows["drivers.ramp.auto.accel"]["note"] or ""))
     check("a section note reaches a row that has none of its own",
-          "CF821" in (rows["rfid.ip"]["note"] or ""))
+          "yaw-rate gyro" in (rows["imu.enabled"]["note"] or ""))
 
     # Parsing must never be able to take the page down: a docstring rewritten
     # into prose yields no notes, not an exception.

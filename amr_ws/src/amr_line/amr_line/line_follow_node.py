@@ -1,7 +1,7 @@
 """line_follow_node (dual-product plan, Increment 1): magnetic-tape following.
 
     /amr/line/clear      Trigger            abort a running follow (back to IDLE)
-    /amr/line/mission    SelectMission      the next run's job: mission + destination
+    /amr/line/mission    SelectMission      the next run's job: the mission
     /amr/line_state      LineState          latched, on change + 1 Hz
     /amr/line_cmd        Twist              body command while following,
                                             to the mux's LINE source
@@ -15,7 +15,7 @@ tape_loc.live; with tape_loc.live the site mission is the job and trips drive fr
 (amr_line.site_run).
 
 With station.enabled only (manuals/station-call-plan.md), and none of it created otherwise:
-    /amr/line/order        LineTeach    the MQTT bridge's depart / cancel; latches one request
+    /amr/line/order        LineTeach    the MQTT bridge's depart / cancel / end; latches one request
     /amr/line/order_state  OrderState   latched, on change + 1 Hz
     /amr/rear/trolley      TrolleyState (in) the rear lidar; older than the field's freshness = unknown
 
@@ -75,16 +75,15 @@ from amr_interfaces.msg import (
     ModeState,
     MuxState,
     PanelState,
-    StationDetection,
     WheelStates,
 )
 from amr_interfaces.srv import LineTeach, SelectMission
 from amr_line import (
     autopilot,
+    end_combo,
     flight_recorder,
     home_combo,
     position_confirm,
-    rfid_intake,
     runtime,
     tape_health,
     tick_rate,
@@ -147,7 +146,6 @@ class LineFollowNode(LeanNode):
         self.declare_parameter("field_source", "scanner")
         self.declare_parameter("field_fresh_s", vehicle_config.FRESH_FIELD_S)  # /output_paths: every scan
         # Mission engine inputs (2026-10-02)
-        self.declare_parameter("rfid_fresh_s", 1.5)  # heartbeat is 2 Hz
         self.declare_parameter("wheels_fresh_s", 0.1)
         self.declare_parameter("still_wheel_rad_s", 0.02)
         # Speed engine inputs (tracked-speed-plan-1, 2026-10-08): the curve guard's yaw
@@ -217,20 +215,20 @@ class LineFollowNode(LeanNode):
         self._start_edge_t = None
         self._reset_edge = False
         self._home_combo = home_combo.HomeCombo()
+        self._end_press = end_combo.EndPress()
         self._lease = None
         self._lease_t = None
         self._drives_t = None
         self._torque_off_msg = False
         self._drive_link, self._drives_operational = "", False
         self._supply_v = ()  # (left, right) bus voltage, None = not read (WP-P7)
+        self._power: dict = {}  # the drives' supply current and energy, for the trip log
+        self._tl_power = None   # ...as last written to it
         self._field_clear: bool | None = None  # last /output_paths verdict
         self._field_t: float | None = None     # ...and when it arrived (monotonic)
         self._t_last = time.monotonic()
         self._published_zero = True
-        # RFID: the encounter stream rebuilt as the driver's snapshot shape.
-        self.rfid_fresh = float(self.get_parameter("rfid_fresh_s").value)
-        self.rfid_in = rfid_intake.RfidIntake(self.rfid_fresh)
-        # MLS markers (mls-marker-plan 6): the same snapshot shape, rebuilt from /amr/line_marker.
+        # MLS markers (mls-marker-plan 6): the snapshot shape, rebuilt from /amr/line_marker.
         self._marker_t: float | None = None
         self._marker_status = {"ok": False, "status": "no marker data", "generation": None, "base": 0}
         self._marker_events: collections.deque = collections.deque(maxlen=64)
@@ -253,8 +251,7 @@ class LineFollowNode(LeanNode):
         self.create_subscription(ControlLease, "/amr/control_lease", self._on_lease, RELIABLE_1)
         self.create_subscription(ModeState, "/amr/mode_state", self._on_mode, LATCHED)
         self.create_subscription(DriveStatus, "/drives/status", self._on_drives, RELIABLE_1)
-        # Every RFID encounter and every marker is a message; a replay is never new.
-        self.create_subscription(StationDetection, "/amr/rfid", self._on_rfid, EVENT_STREAM)
+        # Every marker is a message; a replay is never new.
         self.create_subscription(MarkerEvent, "/amr/line_marker", self._on_marker, EVENT_STREAM)
         self.create_subscription(WheelStates, "/wheel_states", self._on_wheels, SENSOR)
         # /imu/data is subscribed in _rate_tick, outside IDLE/DONE/FAULT only (WP-C6).
@@ -342,10 +339,6 @@ class LineFollowNode(LeanNode):
                                 lambda req, res, act=act: self._trigger(
                                     f"forced U-turn {act}",
                                     lambda: self.job.force_u_turn(act == "force"), res))
-        # End lap (loop teach lap, 2026-11-25): a measured stop and the run is DONE. It only ends the
-        # running job; it never starts or resumes a run.
-        self.create_service(Trigger, "/amr/line/end/here",
-                            lambda req, res: self._trigger("end lap", self.job.end_lap, res))
         # And "continue this run on the next Start" after a "track lost" end (2026-10-24).
         for act in ("arm", "cancel"):
             self.create_service(Trigger, f"/amr/line/continue/{act}",
@@ -377,7 +370,7 @@ class LineFollowNode(LeanNode):
         p = self.get_parameter
         name = str(vehicle_config.TAPE_LOC_SITE_MISSION)
         try:
-            site = mission.load_site(name)
+            site = mission.load_vehicle_site(vehicle_config)
         except mission.MissionError as e:
             self.get_logger().error(f"tape localization unavailable: {e}")
             return None
@@ -408,7 +401,8 @@ class LineFollowNode(LeanNode):
             return
         from amr_line import tape_locator  # noqa: PLC0415
 
-        self.job.configure_site(tape_locator.Params.from_profile(vehicle_config), rt.compile_trip)
+        self.job.configure_site(tape_locator.Params.from_profile(vehicle_config), rt.compile_trip,
+                                zones_fn=rt.zones)
         ok, msg = self.job.set_mission(rt.m)
         self.get_logger().info(f"position engine live: {msg}" if ok else f"position engine: {msg}")
 
@@ -422,6 +416,17 @@ class LineFollowNode(LeanNode):
             res.ok, res.message = self.job.confirm_released()
         elif action == "confirm_off":
             res.ok, res.message = self.job.confirm_off()
+        elif action == "release_zone":
+            res.ok, res.message = self.job.release_zone()      # contract v1.6 13.6, any operator
+        elif action == "targets":
+            # I am at: the trip's points as "id@S" in route order, for Run -> Position
+            pts = self.job.relocate_targets()
+            res.ok = bool(pts)
+            res.message = " | ".join(f"{p['id']}@{p['S']:.2f}" for p in pts) if pts else "no trip"
+        elif action == "at":
+            res.ok, res.message = self._relocate(arg)
+        elif action == "end":
+            res.ok, res.message = self._end_trip("Run page: End trip")
         elif action == "status":
             st = self.job.trip_status()
             res.ok = self.job.site is not None
@@ -429,8 +434,8 @@ class LineFollowNode(LeanNode):
                 if res.ok else "no site mission is the job (tape_loc.live false, or another mission selected)"
         else:
             res.ok, res.message = False, f"unknown trip action {action!r}: call, cancel, confirm_released, " \
-                                         f"confirm_off, status"
-        if action != "status":
+                                         f"confirm_off, release_zone, targets, at, end, status"
+        if action not in ("status", "targets"):
             self.get_logger().info(f"trip {action} {arg}: {res.message}")
             self._event("LINE_MISSION", f"trip {action} {arg}: {res.message}".replace("  ", " "),
                         Event.INFO if res.ok else Event.WARN)
@@ -450,6 +455,17 @@ class LineFollowNode(LeanNode):
         from amr_interfaces.msg import OrderState, TrolleyState  # noqa: PLC0415
 
         self._OrderState, self._TrolleyState = OrderState, TrolleyState
+        # RELEASE zones (contract v1.6 section 13): the client and its grant file outlive every trip.
+        from amr_line import zones as zmod  # noqa: PLC0415
+        self.job.zones = zmod.ZoneClient(self._state_dir, vehicle_config.STATION_ZONE_SET_ID)
+        for level, text in self.job.zones.log:
+            (self.get_logger().warning if level == "warn" else self.get_logger().info)(text)
+        self.job.zones.log.clear()
+        if "zone_capable" not in OrderState.get_fields_and_field_types():
+            # A stale amr_interfaces build: the zone fields would be dropped silently and the station would
+            # never see a request. Loud; the AGV still holds before every zone (fails closed).
+            self.get_logger().error("OrderState has no zone fields: rebuild amr_interfaces (contract v1.6); "
+                                    "until then every RELEASE zone holds the AGV")
         self.create_subscription(TrolleyState, "/amr/rear/trolley", self._on_trolley, RELIABLE_1)
         self._order_pub = self.create_publisher(OrderState, "/amr/line/order_state", LATCHED)
         self.create_service(LineTeach, "/amr/line/order", self._srv_order)
@@ -481,8 +497,18 @@ class LineFollowNode(LeanNode):
             res.ok, res.message = self.job.order_request(parts[0], parts[1])
         elif action == "cancel" and len(parts) == 2:
             res.ok, res.message = self.job.order_cancel(parts[0], parts[1])
+        elif action == "end" and len(parts) == 2:
+            res.ok, res.message = self.job.order_end(parts[0], parts[1])    # section 14: stands still only
+        elif action == "zone" and parts == ["link", "up"]:
+            # The bridge's heartbeat while its MQTT link is up (contract v1.6 13.6). Not logged: 1 Hz.
+            res.ok, res.message = self.job.zone_link(time.monotonic())
+            return res
+        elif action == "zone" and len(parts) == 2:
+            res.ok, res.message = self.job.zone_response(parts[0], parts[1])     # 13.3, 13.7
         else:
-            res.ok, res.message = False, "order: depart <orderId> <machine> | cancel <orderId> <actionId>"
+            res.ok, res.message = False, ("order: depart <orderId> <machine> | cancel <orderId> <actionId> | "
+                                          "end <orderId> <actionId> | "
+                                          "zone <requestId> <grantType> | zone link up")
         if res.ok:
             self._wake()  # the job acts on it in the next tick: <= one fast period away (WP-C6)
         self.get_logger().info(f"order {action} {req.arg}: {res.message}")
@@ -593,12 +619,16 @@ class LineFollowNode(LeanNode):
         now = time.monotonic()
         counts, _per_rev, still = self._wheel_inputs(now)
         why = ""
-        if not self.job.idle_for_position():
-            # It would wipe the locator of a held trip.
+        if counts is not None and not still:
+            why = "At home refused: the wheels are moving"
+        elif not self.job.idle_for_position() and self._at_home_ends_trip():
+            # 2026-12-16: a held trip, the selector at MANUAL, a person at the vehicle saying it is at
+            # HOME. The trip ends (TRIP_ABORTED, as End trip) and At home goes on. Ending only stops.
+            self._end_trip(f"At home{': ' + how if how else ''}")
+        if not why and not self.job.idle_for_position():
+            # It would wipe the locator of a running trip.
             why = f"At home refused: the job is {lj.STATE_NAMES[self.job.state]}" + (
                 ", with a trip" if self.job.trip is not None else "")
-        elif counts is not None and not still:
-            why = "At home refused: the wheels are moving"
         if why:
             why += f" ({how})" if how else ""
             self._event("LINE_LOC", why, Event.WARN)
@@ -612,6 +642,12 @@ class LineFollowNode(LeanNode):
         self._event("LINE_LOC", msg, Event.INFO if ok else Event.WARN)
         self._publish_state()
         return ok, msg
+
+    def _at_home_ends_trip(self) -> bool:
+        """At home may end the trip: one is under way and HOLD (not RUNNING, not in a Start's warning),
+        with the selector at MANUAL on a fresh panel image, calling on or off."""
+        j = self.job
+        return j.state == lj.HOLD and j._trip_under_way() and self._manual_on_fresh_panel()
 
     def _publish_seed(self, pose) -> None:
         """The taught HOME on /initialpose: the monitor starts checking again."""
@@ -695,12 +731,40 @@ class LineFollowNode(LeanNode):
             self._reset_edge = True
         if m.start_edge or m.reset_edge:
             self._wake()
-        # At home from the panel (amr_line.home_combo): Start + Reset held 1 s under MANUAL. Older
+        # At home from the panel (amr_line.home_combo): Start + Reset held 0.5 s under MANUAL. Older
         # amr_interfaces without the levels: never.
         start_held, reset_held = bool(getattr(m, "start_held", False)), bool(getattr(m, "reset_held", False))
-        if self._home_combo.tick(now, bool(m.valid), bool(m.mode_auto), start_held, reset_held,
-                                 bool(m.start_edge), bool(m.reset_edge)):
+        if self._home_combo.tick(now, bool(m.valid), bool(m.mode_auto), start_held, reset_held):
             self._at_home(f"panel: Start + Reset held {home_combo.HOLD_S:g} s")
+        # End trip from the panel (trip-recovery D2): Reset alone held 3 s under AUTO.
+        if self._end_press.tick(now, bool(m.valid), bool(m.mode_auto), start_held, reset_held,
+                                bool(m.reset_edge)):
+            self._end_trip(f"panel: Reset held {end_combo.END_HOLD_S:g} s")
+
+    def _end_trip(self, how):
+        ok, msg = self.job.end_trip(how)
+        if ok:
+            self._publish_cmd(0.0, 0.0)
+        self.get_logger().info(f"end trip ({how}): {msg}")
+        self._event("LINE_MISSION", f"end trip ({how}): {msg}", Event.WARN if ok else Event.INFO)
+        self._publish_state()
+        return ok, msg
+
+    def _relocate(self, label):
+        """I am at <label> (trip-recovery R5): the job checks the hold, the selector, the wheels and the
+        tape; the locator checks AMCL and restarts at the point; the trip carries on from there."""
+        if self.tapeloc is None:
+            return False, "tape localization unavailable"
+        ok, why, target = self.job.relocate_check(label)
+        if not ok:
+            return False, why
+        ok, msg, seed = self.tapeloc.relocate(target["S"], target["id"], self.job.tape.route.ident)
+        if not ok:
+            return False, msg
+        self.job.relocated(target, msg)
+        if seed is not None:
+            self._publish_seed(seed)
+        return True, msg
 
     def _on_lease(self, m: ControlLease) -> None:
         # Replayed or reordered leases never move authority backwards.
@@ -708,11 +772,6 @@ class LineFollowNode(LeanNode):
         if gating.lease_stale(self._lease, m.instance, gen, seq, monotonic_generation=True):
             return
         self._lease, self._lease_t = m, time.monotonic()
-
-    def _on_rfid(self, m: StationDetection) -> None:
-        self.rfid_in.on_message(time.monotonic(), bool(m.heartbeat), str(m.rfid_tag), m.encounter_seq,
-                                m.generation, bool(m.comms_ok), float(m.tag_age_s),
-                                bool(getattr(m, "work_mode_mismatch", False)))
 
     def _on_marker(self, m: MarkerEvent) -> None:
         gen = int(m.generation)
@@ -739,10 +798,6 @@ class LineFollowNode(LeanNode):
         st["encounters"] = list(self._marker_events)
         return st
 
-    def _rfid(self, now: float) -> dict:
-        """agv_core.drivers.rfid snapshot shape. A silent node is a link that is down."""
-        return self.rfid_in.snapshot(now)
-
     def _on_wheels(self, m: WheelStates) -> None:
         self._wheels, self._wheels_t = m, time.monotonic()
 
@@ -751,6 +806,21 @@ class LineFollowNode(LeanNode):
 
     def _on_mux(self, m: MuxState) -> None:
         self._mux_scale, self._mux_t = float(m.speed_scale), time.monotonic()
+
+    def _effort(self, now: float) -> dict:
+        """The drives' measured motor r/min and torque % (driver terms, like the setpoints) from a
+        FRESH /wheel_states, for the run logs: {rpm_l, rpm_r, tq_l, tq_r}, None where unknown."""
+        w = self._wheels
+        fresh = w is not None and self._wheels_t is not None and now - self._wheels_t <= self.wheels_fresh
+        out = {}
+        for key, field in (("rpm_l", "left_motor_rpm"), ("rpm_r", "right_motor_rpm"),
+                           ("tq_l", "left_torque_pct"), ("tq_r", "right_torque_pct")):
+            v = float(getattr(w, field, math.nan)) if fresh else math.nan
+            if not math.isfinite(v):
+                out[key] = None
+            else:
+                out[key] = int(round(v)) if key.startswith("rpm") else round(v, 1)
+        return out
 
     def _wheel_twist(self, now: float):
         """(v, wz) of a FRESH, valid /wheel_states from the drives' own velocities (606Ch), or
@@ -798,7 +868,20 @@ class LineFollowNode(LeanNode):
         # WP-P7: the bus voltage (DriveStatus.left/right_bus_v, appended 2026-11-16). NaN = not read;
         # 0 = a publisher that does not set it (an older drive_node, the sim): no reading either.
         self._supply_v = tuple(lj.bus_volts(getattr(m, k, None)) for k in ("left_bus_v", "right_bus_v"))
+        self._power = {k: self._reading(m, f) for k, f in self._POWER_FIELDS}
         self._drives_t = time.monotonic()
+
+    # The trip log's `power` rows (2026-12-10): A and Wh per drive off /drives/status; V since
+    # 2026-12-17 (supply-tpdo3-plan.md). With TPDO3 on, A and V change at 10 Hz and so do the rows.
+    _POWER_FIELDS = (("cur_l", "left_cur_a"), ("cur_r", "right_cur_a"),
+                     ("v_l", "left_bus_v"), ("v_r", "right_bus_v"),
+                     ("wh_l", "left_energy_wh"), ("wh_r", "right_energy_wh"))
+
+    @staticmethod
+    def _reading(m, field):
+        """A DriveStatus float rounded for the log; None when NaN or on an amr_interfaces without it."""
+        v = float(getattr(m, field, math.nan))
+        return round(v, 3) if math.isfinite(v) else None
 
     def _on_output_paths(self, m) -> None:
         clear = drive_state.field_clear(getattr(m, "status", None), self.field_index, self.field_active)
@@ -864,7 +947,6 @@ class LineFollowNode(LeanNode):
             # A stale report says nothing about the link: "" and None are "unknown".
             drive_link=self._drive_link if self._drives_fresh(now) else "",
             drives_operational=self._drives_operational if self._drives_fresh(now) else None,
-            rfid=self._rfid(now),
             markers=self._markers(now),
             counts=counts,
             counts_per_rev=per_rev,
@@ -881,11 +963,6 @@ class LineFollowNode(LeanNode):
             # guess stands): also for a PanelState built before the field, and while the E-stop
             # signal is bypassed (panel.estop_signal_enabled false, emergency-suite plan §9).
             emergency=emergency.reading(self._panel, panel_ok),
-            lease_emergency=bool(
-                authority is not None
-                and not (allowed & ControlLease.LINE)
-                and self._lease.inhibit_reason == emergency.LEASE_REASON
-            ),
             supply_v=getattr(self, "_supply_v", ()) if self._drives_fresh(now) else (),
         )
 
@@ -937,7 +1014,7 @@ class LineFollowNode(LeanNode):
         except mission.MissionError as e:
             res.ok, res.message = False, f"mission {name!r} refused: {e}"
         else:
-            res.ok, res.message = self.job.set_mission(doc, (req.destination or "").strip())
+            res.ok, res.message = self.job.set_mission(doc)
         self.get_logger().info(f"mission: {res.message}")
         self._publish_state()
         return res
@@ -1027,12 +1104,14 @@ class LineFollowNode(LeanNode):
         d = self.job.diag or {}
         u = self.job.tape.uturn_snapshot() or {}
         state = self.job.state
+        e = self._effort(now)
         self.flight.add(
             t=f"{now:.3f}", job=lj.STATE_NAMES[state], engine=d.get("state", ""),
             nlcp=sensor.get("nlcp"), level=sensor.get("track_level"),
             tracks_mm=" ".join(str(t.get("pos_mm")) for t in sensor.get("tracks") or ()),
             has_track=d.get("has_track"), e_used_mm=d.get("e_used"),
             v_base_rpm=f"{d.get('v_base', 0.0):.0f}", left_rpm=f"{left:.0f}", right_rpm=f"{right:.0f}",
+            left_rpm_act=e["rpm_l"], right_rpm_act=e["rpm_r"], left_tq_pct=e["tq_l"], right_tq_pct=e["tq_r"],
             kink=(self.job.kink or {}).get("direction", "") or (
                 f"roll-{self.job.corner.direction}" if self.job.corner.active else ""),
             uturn=(u.get("phase") or "") if u.get("active") else "",
@@ -1110,6 +1189,11 @@ class LineFollowNode(LeanNode):
                     uturn=r.uturn)
         for f in self._tl_forks.new(t):
             log.add("fork", t=round(now, 3), **f)
+        # A `power` row when a reading changes: they come every few seconds, not every tick.
+        power = self._power if self._drives_fresh(now) else {}
+        if power != self._tl_power and any(v is not None for v in power.values()):
+            self._tl_power = dict(power)
+            log.add("power", t=round(now, 3), job=lj.STATE_NAMES[state], **power, **self._effort(now))
         # Standing still in a hold for minutes needs no 50 Hz. RUNNING always gets every tick.
         self._tl_tick += 1
         if state == before == lj.HOLD and left == 0.0 and right == 0.0 and self._tl_tick % 10:
@@ -1128,6 +1212,7 @@ class LineFollowNode(LeanNode):
                 v_base=d.get("v_base"), left=round(left, 1), right=round(right, 1),
                 wl=None if w is None else round(w.left_vel_rad_s, 3),
                 wr=None if w is None else round(w.right_vel_rad_s, 3),
+                **self._effort(now),  # rpm_l, rpm_r, tq_l, tq_r: measured, driver terms
                 kink=(job.kink or {}).get("direction", ""),
                 uturn=(u.get("phase") or "") if u.get("active") else "",
                 travel=round(job.followed_m, 3), S=loc.get("S"), sigma=loc.get("sigma"), leg=loc.get("leg"),
@@ -1150,6 +1235,7 @@ class LineFollowNode(LeanNode):
         trip = getattr(job, "trip", None)
         label = trip.describe() if trip is not None else (job.mission or {}).get("MISSION_NAME", "line run")
         p = rt.p if rt is not None else None
+        self._tl_power = None
         self.triplog.begin(label, graph=rt.graph_name if rt is not None else "",
                            map=(rt.sel or {}).get("map_id", "") if rt is not None else "",
                            profile=os.environ.get("AGV_PROFILE", ""), generation=self._generation,

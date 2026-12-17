@@ -38,7 +38,7 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallb
 from rclpy.executors import MultiThreadedExecutor, SingleThreadedExecutor
 from std_srvs.srv import Trigger
 
-from amr_base import drive_state, emergency
+from amr_base import drive_state
 from amr_base.gating import LEASE_AUTONOMOUS, LEASE_COMMISSIONING, LEASE_LINE, LEASE_MANUAL
 from amr_base.lean_node import LeanNode
 from amr_base.qos import LATCHED, RELIABLE_1
@@ -417,7 +417,7 @@ class Supervisor(LeanNode):
         elif self._exec_stale and self.mode not in (fsm.FAULT, fsm.STOPPING):
             m.inhibit_reason = "supervisor executor stalled"
         elif self._emergency(self._now()) and self.txn is None and self.mode not in (fsm.FAULT, fsm.STOPPING):
-            m.inhibit_reason = emergency.LEASE_REASON
+            m.inhibit_reason = "emergency stop"
         else:
             m.inhibit_reason = self.phase or fsm.MODE_NAMES[self.mode]
         return m
@@ -1258,6 +1258,16 @@ class Supervisor(LeanNode):
         self._reap(now)
         if self.mode == fsm.STARTING:
             if not self._enter_idle_if_base_ready(now) and now > self._boot_deadline:
+                if rd.awaiting_safety_reset(self.snap, now):
+                    self._reset_wait_t = now
+                settling = now - (getattr(self, "_reset_wait_t", None) or -1e9) <= rd.SAFETY_RESET_SETTLE_S
+                if settling:
+                    # Every power-up (2026-12-17, owner): not a fault. Stay STARTING and say what to
+                    # press; IDLE, LINE and BOOT_READY follow by themselves after the reset. The drives
+                    # switching on after the press are still the wait, for SAFETY_RESET_SETTLE_S.
+                    if self.reason != rd.SAFETY_RESET_WAIT:
+                        self._set(fsm.STARTING, "", rd.SAFETY_RESET_WAIT)
+                    return
                 missing = rd.base_missing(self.snap, now)
                 self._boot_report(now, missing)
                 self._set(fsm.FAULT, "base not ready", missing, "BASE_NOT_READY")
