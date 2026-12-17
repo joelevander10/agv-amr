@@ -18,9 +18,11 @@ How a tape AGV maps onto VDA 5050
   profile vda5050.NODE_TARGETS {"STATION_1": "point_1"}, a target name
   ("point_1"), its line name (CABANG_NAMES), or a tag whose sequence has
   "requires_target" (00C1 -> point_1). No such node = drive the main loop.
-* Accepting an order selects that line (like HOME) and, in ARMED, presses
-  START (same checks as the START button). The order is finished when the
-  trip ends at the homepost (AUTO back to ARMED).
+* Accepting an order selects that line (like HOME). The operator then presses
+  START on the AGV (vda5050.START_ON_ORDER false, AGV1); the state reports
+  "waitingForStart" and HOME shows PRESS START. With START_ON_ORDER true the
+  order presses START itself. The order is finished when the trip ends at
+  the homepost (AUTO back to ARMED).
 * startPause / stopPause hold AUTO on the spot (brakes on), the AGV stays
   RUNNING; a RESET on the AGV also ends the pause. cancelOrder ends AUTO
   (brake, back to ARMED). Nothing here can clear an emergency stop or a
@@ -447,6 +449,9 @@ class Vda5050Agv:
                  "infoDescription": config.cabang_label(s.selected_fork_target)}]
         if s.sequence_stop:
             info.append({"infoType": "stationStop", "infoLevel": "INFO", "infoDescription": "stopped at a station"})
+        if self.order_active and mode == "armed":
+            info.append({"infoType": "waitingForStart", "infoLevel": "INFO",
+                         "infoDescription": "line selected - waiting for START on the AGV"})
         return {
             "orderId": self.order_id, "orderUpdateId": self.order_update_id, "zoneSetId": "",
             "lastNodeId": str(self.last_node_id or ""), "lastNodeSequenceId": int(self.last_node_seq),
@@ -479,6 +484,7 @@ class Vda5050Agv:
             "agv": self.base, "order_id": self.order_id if self.order_active else None,
             "line": config.cabang_label(self.target) if self.order_active else None,
             "nodes_left": len(self.nodes), "paused": bool(getattr(self.state, "vda_pause", False)),
+            "waiting_start": self.order_active and self.state.current_mode == "armed",
             "last_error": self.errors[-1]["errorDescription"] if self.errors else None,
         }
 

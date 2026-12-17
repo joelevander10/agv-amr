@@ -649,7 +649,7 @@ The AGV can be driven by a fleet manager (master control) over **VDA 5050 2.0.0*
 
 | Topic | Direction | What |
 |---|---|---|
-| `order` | fleet → AGV | Route as nodes (= RFID tags) and edges (= tape). The first node that is a line (`00AA`/`00C1` …, `point_1`, a line name, or `NODE_TARGETS`) selects the line like HOME; in ARMED the AGV presses START itself. Finished at the homepost. |
+| `order` | fleet → AGV | Route as nodes (= RFID tags) and edges (= tape). The first node that is a line (`00AA`/`00C1` …, `point_1`, a line name, or `NODE_TARGETS`) selects the line like HOME; the operator then presses **START on the AGV** (`START_ON_ORDER` false; HOME shows PRESS START). Finished at the homepost. |
 | `instantActions` | fleet → AGV | `startPause` (hold on the spot, brakes on, stays RUNNING), `stopPause`, `cancelOrder` (end AUTO → ARMED), `stateRequest`, `factsheetRequest` |
 | `state` | AGV → fleet | Every change and every `STATE_PERIOD_S`: order, last tag (`lastNodeId`), nodes still to go, driving, paused, errors, E-stop, mode |
 | `connection` | AGV → fleet | ONLINE / OFFLINE / CONNECTIONBROKEN (MQTT last will), retained |
@@ -658,7 +658,7 @@ The AGV can be driven by a fleet manager (master control) over **VDA 5050 2.0.0*
 Safety: orders are refused in MANUAL, EMERGENCY and SYSTEM ERROR and while AUTO already runs without an order; nothing
 from the fleet can clear an emergency (cancelOrder is not a RESET). A RESET on the AGV ends a fleet pause; RESET while
 an order runs ends the order. Node / edge actions (pick, drop …) are not supported yet and are reported FAILED. HOME
-shows **FLEET: ONLINE · ORDER … → line · PAUSED** next to CABANG AKTIF.
+shows **FLEET: ONLINE · ORDER … → line · PRESS START / PAUSED** next to CABANG AKTIF.
 
 **Setup (broker on the AGV PC):**
 ```bash

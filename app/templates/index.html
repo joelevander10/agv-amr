@@ -888,9 +888,10 @@ function fetchState() {
         vdaEl.style.display = 'inline';
         let t = 'FLEET: ' + (vda.connected ? 'ONLINE' : 'OFFLINE (' + vda.broker + ')');
         if (vda.order_id) t += ' · ORDER ' + vda.order_id + (vda.line ? ' → ' + vda.line : '');
+        if (vda.waiting_start) t += ' · PRESS START';
         if (vda.paused) t += ' · PAUSED';
         vdaEl.textContent = t;
-        vdaEl.style.color = !vda.connected ? '#808080' : vda.paused ? '#c00000' : '#006000';
+        vdaEl.style.color = !vda.connected ? '#808080' : vda.paused ? '#c00000' : vda.waiting_start ? '#a05000' : '#006000';
       } else {
         vdaEl.style.display = 'none';
       }

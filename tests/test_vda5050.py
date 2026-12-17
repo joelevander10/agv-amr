@@ -97,7 +97,8 @@ def tag(st, t):
     st.rfid_tag_count += 1
 
 
-def test_order_pause_cancel_and_finish(broker):
+def test_order_pause_cancel_and_finish(broker, monkeypatch):
+    monkeypatch.setattr(config, "VDA_START_ON_ORDER", True)     # option: the order presses START itself
     fleet = Fleet(broker)
 
     async def go():
@@ -229,6 +230,37 @@ def test_last_will_on_crash(broker):
         agv.client._sock.close() if getattr(agv.client, "_sock", None) else None   # simulate network loss
         agv.client.loop_stop()
         await until(lambda: fleet.conn["connectionState"] == "CONNECTIONBROKEN", timeout=60)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    try:
+        asyncio.run(go())
+    finally:
+        fleet.stop()
+
+
+def test_default_order_waits_for_start_button(broker, monkeypatch):
+    """START_ON_ORDER false (AGV1): the order selects the line, START stays on the AGV."""
+    monkeypatch.setattr(config, "VDA_START_ON_ORDER", False)
+    fleet = Fleet(broker)
+
+    async def go():
+        st = AMRState()
+        st.current_mode = "armed"
+        task = asyncio.create_task(vda.Vda5050Agv(st).run())
+        await until(lambda: fleet.conn and fleet.conn["connectionState"] == "ONLINE")
+        fleet.order("w1", 0, ["0000", "00AA", "00C1", "0000"])
+        await until(lambda: fleet.state and fleet.state["orderId"] == "w1")
+        assert st.selected_fork_target == "point_1" and not st.kb_start_request
+        assert any(i["infoType"] == "waitingForStart" for i in fleet.state["informations"])
+        assert st.vda_status["waiting_start"] and fleet.state["driving"] is False
+        await asyncio.sleep(4)                                  # no timeout: it just waits
+        assert fleet.state["nodeStates"] and fleet.state["errors"] == []
+        st.current_mode = "running"                             # operator presses START on the AGV
+        await until(lambda: fleet.state["driving"]
+                    and not any(i["infoType"] == "waitingForStart" for i in fleet.state["informations"]))
+        assert not st.vda_status["waiting_start"]
+        tag(st, "00AA")
+        await until(lambda: [n["nodeId"] for n in fleet.state["nodeStates"]] == ["00C1", "0000"])
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
     try:
