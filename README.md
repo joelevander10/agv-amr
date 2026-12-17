@@ -704,6 +704,10 @@ with who requested it. Both AGVs use the same request bits: only one AGV at a st
 - **Controller log:** `journalctl -u agv-controller.service -f`, or the ERRORS page.
 - **Run logs:** every AUTO trip (tape error, rpm, voltage, PID terms, speed, tracks, tags, events) as CSV + plot.
   ERRORS → RUN LOGS → DOWNLOAD LATEST 5 (ZIP). Send these when reporting a driving problem.
+- **Cycle time homepost → homepost:** HOME → CYCLE TIME shows the running trip (NOW), LAST, TODAY, AVERAGE / best /
+  worst and the last 10 cycles; every cycle is appended to `logs/cycle_times.csv` (date, start, end, seconds, line,
+  interrupted). Start = START at the homepost, end = AUTO ends at the homepost; stops on the way are included. AUTO
+  stopped on the way and started again = same cycle, marked interrupted (*), left out of average / best / worst.
 
 Stand-alone tools (stop the service first: `sudo systemctl stop agv-controller.service`):
 

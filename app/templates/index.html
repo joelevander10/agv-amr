@@ -379,6 +379,17 @@
 
   /* ── Sequence status panel ── */
   #fork-target-panel { margin-bottom: 15px; }   /* above the PLC read / write panels */
+  #cycle-panel { margin-bottom: 15px; padding: 0; }
+  #cycle-body { padding: 12px 19px; display: flex; gap: 22px; flex-wrap: wrap; align-items: stretch; }
+  .cyc-box { background: #fff; border-top: 2px solid #808080; border-left: 2px solid #808080;
+             border-right: 2px solid #fff; border-bottom: 2px solid #fff; padding: 6px 14px; min-width: 120px; }
+  .cyc-lbl { font-size: 13px; color: #404040; font-weight: bold; }
+  .cyc-val { font-size: 26px; font-weight: bold; color: #000080; font-family: Consolas, "Courier New", monospace; }
+  .cyc-sub { font-size: 12px; color: #606060; }
+  #cycle-now.run { color: #006000; }
+  #cycle-hist { border-collapse: collapse; font-size: 13px; background: #fff; }
+  #cycle-hist td, #cycle-hist th { border: 1px solid #a0a0a0; padding: 2px 8px; text-align: left; }
+  #cycle-hist th { background: #000080; color: #fff; }
   #seq-status-panel {
     background: #c0c0c0;
     padding: 0;
@@ -618,6 +629,19 @@
   <span class="drive-label" style="margin-left:20px;">CABANG AKTIF:</span>
   <span class="drive-value" id="fork-target-display">—</span>
   <span id="vda-status" style="margin-left:20px;font-weight:bold;display:none"></span>
+</div>
+
+<!-- Cycle time homepost -> homepost (core/cycle_timer.py) -->
+<div id="cycle-panel" class="raised">
+  <div class="panel-title">CYCLE TIME &nbsp;[ HOMEPOST &rarr; HOMEPOST ]</div>
+  <div id="cycle-body">
+    <div class="cyc-box"><div class="cyc-lbl">NOW</div><div class="cyc-val" id="cycle-now">—</div><div class="cyc-sub" id="cycle-now-sub">waiting for START at the homepost</div></div>
+    <div class="cyc-box"><div class="cyc-lbl">LAST</div><div class="cyc-val" id="cycle-last">—</div><div class="cyc-sub" id="cycle-last-sub"></div></div>
+    <div class="cyc-box"><div class="cyc-lbl">TODAY</div><div class="cyc-val" id="cycle-count">0</div><div class="cyc-sub">cycles</div></div>
+    <div class="cyc-box"><div class="cyc-lbl">AVERAGE</div><div class="cyc-val" id="cycle-avg">—</div><div class="cyc-sub" id="cycle-range"></div></div>
+    <div><table id="cycle-hist"><tr><th>#</th><th>START</th><th>END</th><th>TIME</th><th>LINE</th></tr></table>
+      <div class="cyc-sub" style="margin-top:4px">* interrupted (RESET / emergency on the way): not in average, best, worst</div></div>
+  </div>
 </div>
 
 <div class="columns">
@@ -880,6 +904,34 @@ function fetchState() {
       const forkTarget = agv.selected_fork_target;
       const forkLabel  = forkTarget ? (CABANG_NAMES[forkTarget] || 'CABANG ' + forkTarget.replace('point_', '')) : '—';
       forkTargetEl.textContent = forkLabel;
+
+      // Cycle time homepost -> homepost
+      const cyc = agv.cycle;
+      if (cyc) {
+        const f = s => { if (s == null) return '—'; s = Math.round(s);
+          return s >= 3600 ? Math.floor(s / 3600) + ':' + String(Math.floor(s % 3600 / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0')
+                           : Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+        const nowEl = document.getElementById('cycle-now');
+        nowEl.textContent = cyc.running ? f(cyc.current_s) : '—';
+        nowEl.className = 'cyc-val' + (cyc.running ? ' run' : '');
+        document.getElementById('cycle-now-sub').textContent = cyc.running
+          ? (cyc.current_line || '') + (cyc.current_interrupted ? ' · INTERRUPTED' : '')
+          : 'waiting for START at the homepost';
+        document.getElementById('cycle-last').textContent = cyc.last ? f(cyc.last.seconds) : '—';
+        document.getElementById('cycle-last-sub').textContent = cyc.last
+          ? cyc.last.end + ' · ' + cyc.last.line + (cyc.last.interrupted ? ' · INTERRUPTED' : '') : '';
+        document.getElementById('cycle-count').textContent = cyc.count_today;
+        document.getElementById('cycle-avg').textContent = f(cyc.avg_today_s);
+        document.getElementById('cycle-range').textContent = cyc.best_today_s != null
+          ? 'best ' + f(cyc.best_today_s) + ' · worst ' + f(cyc.worst_today_s) : '';
+        const hist = document.getElementById('cycle-hist');
+        while (hist.rows.length > 1) hist.deleteRow(1);
+        cyc.history.forEach((c, i) => {
+          const r = hist.insertRow();
+          [cyc.count_today - i, c.start, c.end, f(c.seconds) + (c.interrupted ? ' *' : ''), c.line]
+            .forEach(v => { r.insertCell().textContent = v; });
+        });
+      }
 
       // VDA 5050 fleet manager link (only when vda5050.ENABLED)
       const vdaEl = document.getElementById('vda-status');

@@ -146,6 +146,8 @@ class AMRState:
         self.vda_cancel_request = False   # cancelOrder: end AUTO -> ARMED (only acted on while RUNNING)
         self.vda_status         = None    # for the HMI
         self.last_run_end       = None    # why AUTO last ended: "homepost" | "reset" | "cancel"
+        self.cycle              = None    # cycle time homepost -> homepost (core/cycle_timer.py), for the HMI
+        self.cycle_timer        = None
         self.latest_rfid_tag: str | None = None  # last tag seen (hex string)
         self.sensor_queue = asyncio.Queue()  # CAN magnetic sensor readings
 

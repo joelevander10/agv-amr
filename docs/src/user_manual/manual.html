@@ -17,7 +17,7 @@
 <table class="coverkv">
   <tr><td>Units</td><td>AGV1 KIM2A (profile <code>agv1_kim</code>) and AGV2 on Kayaba hardware (profile <code>agv2_kim</code>)</td></tr>
   <tr><td>Controller software</td><td>repo agv-amr, branch agv-kim2a (14 Dec 2026)</td></tr>
-  <tr><td>Edition</td><td>2.1 — 17 December 2026</td></tr>
+  <tr><td>Edition</td><td>2.2 — 17 December 2026</td></tr>
   <tr><td>Prepared by</td><td>Jo'el Evander</td></tr>
 </table>
 
@@ -318,6 +318,8 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
 <h4>Stopping a run</h4>
 <p>Press RESET (or ENTER) to stop AUTO and go back to ARMED. Use the emergency stop in any danger. After RESET or EMERGENCY the AGV starts again at SLOW (<code>speeds.DEFAULT_SPEED</code>) until the next tag or marker sets the speed; only a start from the homepost is at HIGH.</p>
 </div>
+<h4>Cycle time (homepost → homepost)</h4>
+<p>HOME shows the <b>CYCLE TIME</b> panel under Pilih Cabang. A cycle starts with START at the homepost and ends when the AGV is back at the homepost and AUTO ends there. <b>NOW</b> counts while the AGV is on its trip (with the line); <b>LAST</b> is the previous cycle; <b>TODAY</b>, <b>AVERAGE</b>, best and worst are for today; the table lists the last 10 cycles with start, end, time and line. The time is real time: station stops, lidar stops and pauses are included. If AUTO is stopped on the way (RESET, emergency, system error) and started again, the same cycle goes on and is marked <b>*</b> (interrupted); interrupted cycles are not in the average, best or worst. Every cycle is also written to <code>logs/cycle_times.csv</code> (date, start, end, seconds, line, interrupted), so the numbers of the day survive a restart.</p>
 <h2>5.6 Choosing a line (CABANG)</h2>
 <p>The route has 12 branch lines. Each line is shown by its name on the HOME page, in the keypad log and in the run log. The choice is kept through RESET and emergency; key <b>0</b> (or the empty choice + SET) clears it.</p>
 <figure><img src="fig/p16_06.png" style="width:510.0pt"><figcaption>Figure 8. Pilih Cabang with a line chosen: SET → Flange Yoke C, CABANG AKTIF shows the line name.</figcaption></figure>

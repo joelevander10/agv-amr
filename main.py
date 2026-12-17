@@ -17,6 +17,7 @@ from drivers.rfid_tcp    import RFIDReader
 from drivers.rfid_tzbot  import TzbotRFIDReader
 from drivers.rfid_tzbot_serial import TzbotAutoReader, TzbotSerialReader
 from core.vda5050 import vda5050_task
+from core.cycle_timer import cycle_timer_task
 from drivers.slmp_plc    import SLMPDriver
 from drivers.keypad_evdev import keypad_reader
 from safety_watchdog import safety_watchdog
@@ -249,6 +250,7 @@ async def run():
     core_tasks.append(can_watch(state))          # CAN snapshot when the AGV stops (returns at once if disabled)
     core_tasks.append(rfid_watch(state))         # RFID pass log + snapshots (returns at once if disabled)
     core_tasks.append(vda5050_task(state))       # VDA 5050 fleet manager link (returns at once if disabled)
+    core_tasks.append(cycle_timer_task(state))   # cycle time homepost -> homepost (HOME + logs/cycle_times.csv)
 
     # NAV/SEQ/SLMP run under the manager so the HMI can toggle them live.
     # Boots from the profile JSON values (hierarchy already enforced in config);
