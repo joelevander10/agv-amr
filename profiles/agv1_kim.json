@@ -142,7 +142,9 @@
     "TD_SLOW": 1.668,
     "N_SLOW": 19.8,
     "_comment_medium_max": "MEDIUM (0.5 m/s) and MAX (1.0 m/s) gains — start = copy of the HIGH gains; tune with PARAMS > PID AUTO-TUNE.",
-    "KP_MEDIUM": 2.4, "TD_MEDIUM": 1.651, "N_MEDIUM": 30,
+    "KP_MEDIUM": 1.15, "TD_MEDIUM": 0.3, "N_MEDIUM": 20,
+    "_comment_medium_curve": "MEDIUM in a curve (after tag 001C, until the next speed change): the responsive gains tuned on PARAMS 2026-12-17. The plain MEDIUM gains above are the calm straight ones (marker pair HIGH -> MEDIUM, 0015, line tags).",
+    "KP_MEDIUM_CURVE": 2.4, "TD_MEDIUM_CURVE": 1.651, "N_MEDIUM_CURVE": 30,
     "KP_MAX": 1.15, "TD_MAX": 0.3, "N_MAX": 20,
     "_comment_approach": "APPROACH gains — 0.2 m/s station crawl. The approach is guided by a one-sided physical bar on the AGV's RIGHT; tape is straight here so the PID needs little authority. Asymmetric clamp: INTO_BAR (positive output = yaw right into the bar) held tight at 8 rpm so the bar centers the AGV mechanically instead of the PID over-pressing the bearings; AWAY (off the bar) kept at 80 rpm for recovery. INTO_BAR is the tuning dial — lower toward 0 if it still binds, raise if it drifts left off the bar.",
     "KP_APPROACH": 1.3,
@@ -296,12 +298,12 @@
       "requires_mode": "running"
     },
     {
-      "_comment": "Slow down zone (alt tag) — RFID-only trigger",
-      "name": "speed_zone_slow_alt",
+      "_comment": "MEDIUM CURVE (2026-12-17, was SLOW zone 2): put 001C at the start of a curve driven at MEDIUM. MEDIUM speed with the responsive MEDIUM CURVE gains (pid_tuning *_MEDIUM_CURVE, PARAMS > PID GAINS - MEDIUM CURVE) until the next speed change; put 0015 (MEDIUM, calm straight gains) on the straight after the curve.",
+      "name": "medium_curve",
       "category": "navigation",
       "trigger": { "type": "rfid", "rfid_tag": "001C" },
       "actions": [
-        { "type": "set_speed", "speed": "SLOW" }
+        { "type": "set_speed", "speed": "MEDIUM", "corner": false, "curve_gains": true }
       ],
       "cooldown_s": 0.0,
       "requires_mode": "running"

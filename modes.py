@@ -59,10 +59,14 @@ def _lidar_zone(state, ignore_fields=False):
     return None
 
 
-def _mode_gains(mode):
+def _mode_gains(mode, curve=False):
     """(KP, TD, N, V_RED_COEF, clamp_hi, clamp_lo) of a speed mode, read live
-    from config so PARAMS changes apply at once. Unknown modes run as HIGH."""
+    from config so PARAMS changes apply at once. Unknown modes run as HIGH.
+    curve=True (MEDIUM set by a "curve_gains" tag, AGV1 001C): the MEDIUM CURVE set."""
     c = config.OUTPUT_CLAMP_RPM
+    if mode == "MEDIUM" and curve:
+        return (config.KP_MEDIUM_CURVE, config.TD_MEDIUM_CURVE, config.N_MEDIUM_CURVE,
+                config.V_RED_COEF_MEDIUM_CURVE, c, -c)
     if mode == "MEDIUM":
         return (config.KP_MEDIUM, config.TD_MEDIUM, config.N_MEDIUM, config.V_RED_COEF_MEDIUM, c, -c)
     if mode == "MAX":
@@ -271,7 +275,9 @@ async def auto_mode(state, engine=None):
                 else:
                     blend_from = None
                 last_speed_mode = state.speed_mode
-            _to = _mode_gains(state.speed_mode)
+            if state.curve_gains and state.speed_mode != "MEDIUM":
+                state.curve_gains = False         # left MEDIUM (any way): curve gains end
+            _to = _mode_gains(state.speed_mode, state.curve_gains)
             if blend_from is not None and abs(target_speed - blend_v0) > 1e-6:
                 _f = (current_target_speed - blend_v0) / (target_speed - blend_v0)
                 _f = max(0.0, min(1.0, _f))
@@ -866,6 +872,7 @@ async def mode_manager(state, engine=None, manager=None):
         state.speed_mode          = config.DEFAULT_SPEED_MODE
         state.sequence_stop       = False
         state.nav_in_corner       = False
+        state.curve_gains         = False
         state.track_follow        = "left"
         state.pending_sequence    = None
         state.calibration_request = False

@@ -9,7 +9,7 @@ typedef struct {
 
 static const AgvRouteTag agv_route_tags[] = {
     {0x0014, "SLOW zone"},
-    {0x001C, "SLOW zone 2"},
+    {0x001C, "MEDIUM curve"},
     {0x0015, "MEDIUM zone"},
     {0x0016, "HIGH zone"},
     {0x00AA, "Fork 1 SCB"},

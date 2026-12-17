@@ -270,6 +270,7 @@ def _build_state_snapshot():
         "pid_output":     round(s.pid_output, 1),
         "target_speed":   round(s.target_speed, 3),
         "speed_mode":     s.speed_mode,
+        "curve_gains":    bool(getattr(s, "curve_gains", False)),
     }
 
     # ── Sequence engine status ────────────────────────────────────────────────

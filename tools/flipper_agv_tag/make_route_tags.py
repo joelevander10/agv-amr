@@ -6,7 +6,7 @@ p = json.load(open(os.path.join(HERE, "..", "..", "profiles", "agv1_kim.json")))
 names = p["cabang_names"]
 seq = {s["name"]: s for s in p["sequences"]}
 tag = lambda n: seq[n]["trigger"]["rfid_tag"]
-rows = [(tag("speed_zone_slow"), "SLOW zone"), (tag("speed_zone_slow_alt"), "SLOW zone 2"),
+rows = [(tag("speed_zone_slow"), "SLOW zone"), (tag("medium_curve"), "MEDIUM curve"),
         (tag("speed_zone_medium"), "MEDIUM zone"), (tag("speed_zone_high"), "HIGH zone")]
 rows += [(tag(f"fork_to_point{i}"), f"Fork {i} {names[f'point_{i}']}") for i in range(1, 13)]
 rows += [(tag(f"branch_medium_point{i}"), f"Line {i} {names[f'point_{i}']}") for i in range(1, 13)]

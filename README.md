@@ -561,7 +561,8 @@ Acceleration 0.025 m/s² (separate for MEDIUM / HIGH / MAX), deceleration 0.15 m
 
 | Tag | Action |
 |---|---|
-| `0014`, `001C` | SLOW (no curve feedforward) |
+| `0014` | SLOW (no curve feedforward) |
+| `001C` | MEDIUM **curve**: MEDIUM with the responsive MEDIUM CURVE gains until the next speed change (put `0015` after the curve) |
 | `0015` | MEDIUM |
 | `0016` | HIGH |
 | `00AA` … `00B5` | Fork to line 1 … 12: SLOW + right track — **only for the selected line** |

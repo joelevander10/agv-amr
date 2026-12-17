@@ -414,6 +414,10 @@ class SequenceEngine:
 
     async def _act_set_speed(self, p: dict):
         self._state.speed_mode = p["speed"]
+        # "curve_gains": true (MEDIUM only, AGV1 tag 001C) = MEDIUM CURVE PID gains
+        # until the next speed change; any other set_speed goes back to the
+        # calm gains of its mode.
+        self._state.curve_gains = bool(p.get("curve_gains")) and p["speed"] == "MEDIUM"
         # Only a NAV sequence setting SLOW means "we are in a corner" — seq
         # approaches may also use SLOW but must not get curvature feedforward.
         # "corner": false (e.g. branch / fork tags) slows down WITHOUT the
@@ -436,7 +440,7 @@ class SequenceEngine:
                                  "radius": float(p.get("radius_m", config.CURVE_RADIUS))}
         else:
             self._state.curve = None
-        logger.info("[SEQ] Speed → %s", p["speed"])
+        logger.info("[SEQ] Speed → %s%s", p["speed"], " (CURVE gains)" if self._state.curve_gains else "")
 
     async def _act_set_track(self, p: dict):
         # Fork selection: switch which MGS1600 track the steering PID follows.

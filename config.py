@@ -239,6 +239,12 @@ N_APPROACH          = _params["pid_tuning"].get("N_APPROACH",          12)
 KP_MEDIUM = _params["pid_tuning"].get("KP_MEDIUM", KP)
 TD_MEDIUM = _params["pid_tuning"].get("TD_MEDIUM", TD)
 N_MEDIUM  = _params["pid_tuning"].get("N_MEDIUM",  N)
+# MEDIUM in a CURVE: a NAV tag with set_speed MEDIUM + "curve_gains": true
+# (AGV1: tag 001C) uses these until the next speed change; every other MEDIUM
+# (marker pair, 0015, line tags) uses the calm *_MEDIUM gains above.
+KP_MEDIUM_CURVE = _params["pid_tuning"].get("KP_MEDIUM_CURVE", KP_MEDIUM)
+TD_MEDIUM_CURVE = _params["pid_tuning"].get("TD_MEDIUM_CURVE", TD_MEDIUM)
+N_MEDIUM_CURVE  = _params["pid_tuning"].get("N_MEDIUM_CURVE",  N_MEDIUM)
 
 KP_MAX = _params["pid_tuning"].get("KP_MAX", KP)
 TD_MAX = _params["pid_tuning"].get("TD_MAX", TD)
@@ -253,6 +259,7 @@ V_RED_COEF            = _params["pid_tuning"]["V_RED_COEF"]
 V_RED_COEF_SLOW       = _params["pid_tuning"]["V_RED_COEF_SLOW"]
 V_RED_COEF_APPROACH   = _params["pid_tuning"].get("V_RED_COEF_APPROACH", 0)
 V_RED_COEF_MEDIUM     = _params["pid_tuning"].get("V_RED_COEF_MEDIUM", V_RED_COEF)
+V_RED_COEF_MEDIUM_CURVE = _params["pid_tuning"].get("V_RED_COEF_MEDIUM_CURVE", V_RED_COEF_MEDIUM)
 V_RED_COEF_MAX        = _params["pid_tuning"].get("V_RED_COEF_MAX", V_RED_COEF)
 OUTPUT_CLAMP_RPM = _params["pid_tuning"]["OUTPUT_CLAMP_RPM"]
 # Steering direction for forward AUTO and auto-tune: e = ERROR_SIGN_FORWARD * pv.
@@ -664,6 +671,10 @@ TUNABLE_SPECS = {   # key: (min, max)
     "TD_MEDIUM":                      (0.0,   5.0),
     "N_MEDIUM":                       (1.0,   100.0),
     "V_RED_COEF_MEDIUM":              (0.0,   50.0),
+    "KP_MEDIUM_CURVE":                (0.0,   50.0),
+    "TD_MEDIUM_CURVE":                (0.0,   5.0),
+    "N_MEDIUM_CURVE":                 (1.0,   100.0),
+    "V_RED_COEF_MEDIUM_CURVE":        (0.0,   50.0),
     # PID gains — MAX
     "KP_MAX":                         (0.0,   50.0),
     "TD_MAX":                         (0.0,   5.0),
@@ -747,6 +758,22 @@ try:
             if _lo <= _v <= _hi:
                 globals()[_k] = _v
                 TUNING_SAVED[_k] = _v
+    # 2026-12-17: MEDIUM got a separate CURVE gain set (tag 001C). The MEDIUM
+    # gains saved before that were tuned for the curves, so a file with MEDIUM
+    # gains and no *_MEDIUM_CURVE ones gives them to the curve set, and the
+    # straight MEDIUM keeps the profile's calm gains. The next APPLY on PARAMS
+    # writes the new keys.
+    _mc = [("KP_MEDIUM", "KP_MEDIUM_CURVE"), ("TD_MEDIUM", "TD_MEDIUM_CURVE"),
+           ("N_MEDIUM", "N_MEDIUM_CURVE"), ("V_RED_COEF_MEDIUM", "V_RED_COEF_MEDIUM_CURVE")]
+    if any(a in TUNING_SAVED for a, _ in _mc) and not any(b in TUNING_SAVED for _, b in _mc):
+        _pt = _params["pid_tuning"]
+        _defaults = {"KP_MEDIUM": _pt.get("KP_MEDIUM", KP), "TD_MEDIUM": _pt.get("TD_MEDIUM", TD),
+                     "N_MEDIUM": _pt.get("N_MEDIUM", N), "V_RED_COEF_MEDIUM": _pt.get("V_RED_COEF_MEDIUM", V_RED_COEF)}
+        for _a, _b in _mc:
+            if _a in TUNING_SAVED:
+                globals()[_b] = TUNING_SAVED[_b] = TUNING_SAVED.pop(_a)
+                globals()[_a] = _defaults[_a]
+        print("Saved MEDIUM gains moved to the MEDIUM CURVE gains (tag 001C); straight MEDIUM uses the profile.")
     # An old file's ACCEL_RATE was the one rate for every mode: the new split
     # rates start from it (converted) unless the file has its own.
     if _old_ramp and "ACCEL_RATE" in TUNING_SAVED:

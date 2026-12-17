@@ -812,7 +812,8 @@ function fetchState() {
       setLamp(document.getElementById('lamp-rm'),   sen && sen.right_marker,   'on-amber');
 
       // Motion telemetry
-      document.getElementById('speed-mode-display').textContent  = (sen && sen.speed_mode)   || '—';
+      document.getElementById('speed-mode-display').textContent  = sen && sen.speed_mode
+        ? sen.speed_mode + (sen.curve_gains ? ' CURVE' : '') : '—';
       document.getElementById('target-speed-display').textContent = (sen && sen.target_speed != null) ? sen.target_speed.toFixed(3) : '—';
       document.getElementById('pid-output-display').textContent  = (sen && sen.pid_output  != null) ? (sen.pid_output > 0 ? '+' : '') + sen.pid_output.toFixed(1) : '—';
       document.getElementById('left-rpm-display').textContent    = (sen && sen.left_rpm    != null) ? sen.left_rpm.toFixed(1)   : '—';

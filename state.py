@@ -21,6 +21,7 @@ class KinematicState:
         self.web_manual_command   = None    # set by Flask remote; "forward"|"reverse"|"left"|"right"|"fwd_left"|"fwd_right"|"rvs_left"|"rvs_right"|None
         self.web_manual_expire    = 0.0     # epoch after which web_manual_command is treated as None
         self.nav_in_corner        = False   # True only while a NAV sequence holds SLOW; gates feedforward
+        self.curve_gains          = False   # MEDIUM CURVE gains (set_speed "curve_gains", AGV1 tag 001C) until the next speed change
         self.track_follow         = "left"  # "left" | "right" — which MGS1600 track the PID follows (fork selection)
         self.calibration_request  = False   # set by Flask to start the wheel-speed calibration ramp
         self.calibration_wheel    = "right" # "right" | "left" — which wheel the encoder is mounted on
@@ -273,6 +274,10 @@ class AMRState:
     def nav_in_corner(self): return self.kinematic.nav_in_corner
     @nav_in_corner.setter
     def nav_in_corner(self, v): self.kinematic.nav_in_corner = v
+    @property
+    def curve_gains(self): return self.kinematic.curve_gains
+    @curve_gains.setter
+    def curve_gains(self, v): self.kinematic.curve_gains = v
 
     @property
     def track_follow(self): return self.kinematic.track_follow
