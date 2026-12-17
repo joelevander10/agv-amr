@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" font-family="Fira Sans, DejaVu Sans, sans-serif" role="img" aria-label="VDA 5050 fleet manager flow" style="width:100%;height:auto">
+<rect x="20" y="20" width="270" height="92" rx="6" fill="#f3f4f6" stroke="#1d2433" stroke-width="2"/>
+<text x="155" y="50" font-size="17" text-anchor="middle" font-weight="bold" fill="#1d2433">FLEET MANAGER</text>
+<text x="155" y="74" font-size="13" text-anchor="middle" font-weight="normal" fill="#1d2433">PC / server</text>
+<text x="155" y="96" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#6b7280">test page: tools/vda5050_fleet_test.py</text>
+<rect x="365" y="20" width="270" height="92" rx="6" fill="#f3f4f6" stroke="#1d2433" stroke-width="2"/>
+<text x="500" y="50" font-size="17" text-anchor="middle" font-weight="bold" fill="#1d2433">MQTT BROKER</text>
+<text x="500" y="74" font-size="13" text-anchor="middle" font-weight="normal" fill="#1d2433">Mosquitto on the AGV PC</text>
+<text x="500" y="96" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#6b7280">port 1883, LAN</text>
+<rect x="710" y="20" width="270" height="92" rx="6" fill="#fcf4f4" stroke="#8e1b1b" stroke-width="2"/>
+<text x="845" y="50" font-size="17" text-anchor="middle" font-weight="bold" fill="#1d2433">AGV KIM2A</text>
+<text x="845" y="74" font-size="13" text-anchor="middle" font-weight="normal" fill="#1d2433">core/vda5050.py</text>
+<text x="845" y="96" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#6b7280">uagv/v2/IGP/KIM2A-1/…</text>
+<polyline points="294,50 361,50" fill="none" stroke="#1d3c78" stroke-width="2.2" stroke-linejoin="round"/>
+<polygon points="361,50 351,44 351,56" fill="#1d3c78"/>
+<polyline points="361,86 294,86" fill="none" stroke="#d62828" stroke-width="2.2" stroke-linejoin="round"/>
+<polygon points="294,86 304,80 304,92" fill="#d62828"/>
+<polyline points="639,50 706,50" fill="none" stroke="#1d3c78" stroke-width="2.2" stroke-linejoin="round"/>
+<polygon points="706,50 696,44 696,56" fill="#1d3c78"/>
+<polyline points="706,86 639,86" fill="none" stroke="#d62828" stroke-width="2.2" stroke-linejoin="round"/>
+<polygon points="639,86 649,80 649,92" fill="#d62828"/>
+<text x="500" y="140" font-size="13" text-anchor="middle" font-weight="bold" fill="#1d3c78">order, instantActions (pause / resume / cancel)  ▶</text>
+<text x="500" y="160" font-size="13" text-anchor="middle" font-weight="bold" fill="#d62828">◀  state (every change + every 10 s), connection, factsheet</text>
+<rect x="20" y="190" width="960" height="170" rx="6" fill="#fff" stroke="#6b7280" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="36" y="214" font-size="12.5" text-anchor="start" font-weight="bold" fill="#8e1b1b">AN ORDER = THE ROUTE AS RFID TAGS (nodes) AND TAPE (edges)</text>
+<polyline points="110,290 920,290" fill="none" stroke="#1d2433" stroke-width="7" stroke-linejoin="round"/>
+<circle cx="110" cy="290" r="13" fill="#fff" stroke="#8e1b1b" stroke-width="2.4"/>
+<text x="110" y="262" font-size="15" text-anchor="middle" font-weight="bold" fill="#1d2433">0000</text>
+<text x="110" y="330" font-size="12" text-anchor="middle" font-weight="normal" fill="#6b7280">homepost</text>
+<circle cx="330" cy="290" r="13" fill="#fff" stroke="#8e1b1b" stroke-width="2.4"/>
+<text x="330" y="262" font-size="15" text-anchor="middle" font-weight="bold" fill="#1d2433">00AA</text>
+<text x="330" y="330" font-size="12" text-anchor="middle" font-weight="normal" fill="#6b7280">fork SCB</text>
+<circle cx="550" cy="290" r="13" fill="#fff" stroke="#8e1b1b" stroke-width="2.4"/>
+<text x="550" y="262" font-size="15" text-anchor="middle" font-weight="bold" fill="#1d2433">00C1</text>
+<text x="550" y="330" font-size="12" text-anchor="middle" font-weight="normal" fill="#6b7280">line SCB</text>
+<rect x="736" y="276" width="68" height="28" rx="4" fill="#f3f4f6" stroke="#1d2433" stroke-width="1.4"/>
+<text x="770" y="295" font-size="12" text-anchor="middle" font-weight="bold" fill="#1d2433">STOP</text>
+<text x="770" y="262" font-size="15" text-anchor="middle" font-weight="bold" fill="#1d2433">STATION</text>
+<text x="770" y="330" font-size="12" text-anchor="middle" font-weight="normal" fill="#6b7280">trolley stop</text>
+<circle cx="920" cy="290" r="13" fill="#fff" stroke="#8e1b1b" stroke-width="2.4"/>
+<text x="920" y="262" font-size="15" text-anchor="middle" font-weight="bold" fill="#1d2433">0000</text>
+<text x="920" y="330" font-size="12" text-anchor="middle" font-weight="normal" fill="#6b7280">homepost</text>
+<text x="220" y="280" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#6b7280" font-style="italic">edge = tape</text>
+<text x="36" y="350" font-size="12.5" text-anchor="start" font-weight="normal" fill="#1d2433">Each tag the AGV reads is reported back (lastNodeId); the tags still to go (nodeStates) get shorter.</text>
+<rect x="20" y="390" width="225" height="150" rx="6" fill="#fff" stroke="#1d2433" stroke-width="1.8"/>
+<circle cx="48" cy="420" r="16" fill="#d62828"/>
+<text x="48" y="426" font-size="16" text-anchor="middle" font-weight="bold" fill="#fff">1</text>
+<text x="74" y="426" font-size="14.5" text-anchor="start" font-weight="bold" fill="#1d2433">Order arrives</text>
+<text x="36" y="462" font-size="13" text-anchor="start" font-weight="normal" fill="#1d2433">AGV selects the line (like</text>
+<text x="36" y="484" font-size="13" text-anchor="start" font-weight="normal" fill="#1d2433">Pilih Cabang), stays ARMED.</text>
+<text x="36" y="506" font-size="13" text-anchor="start" font-weight="normal" fill="#1d2433">HOME: PRESS START</text>
+<polyline points="248,465 262,465" fill="none" stroke="#1d2433" stroke-width="2.2" stroke-linejoin="round"/>
+<polygon points="262,465 252,459 252,471" fill="#1d2433"/>
+<rect x="265" y="390" width="225" height="150" rx="6" fill="#fcf4f4" stroke="#8e1b1b" stroke-width="1.8"/>
+<circle cx="293" cy="420" r="16" fill="#d62828"/>
+<text x="293" y="426" font-size="16" text-anchor="middle" font-weight="bold" fill="#fff">2</text>
+<text x="319" y="426" font-size="14.5" text-anchor="start" font-weight="bold" fill="#1d2433">Operator presses</text>
+<text x="281" y="462" font-size="13" text-anchor="start" font-weight="normal" fill="#1d2433">START on the AGV</text>
+<text x="281" y="484" font-size="13" text-anchor="start" font-weight="normal" fill="#1d2433">(nothing from the fleet</text>
+<text x="281" y="506" font-size="13" text-anchor="start" font-weight="normal" fill="#1d2433">can start it)</text>
+<polyline points="493,465 507,465" fill="none" stroke="#1d2433" stroke-width="2.2" stroke-linejoin="round"/>
+<polygon points="507,465 497,459 497,471" fill="#1d2433"/>
+<rect x="510" y="390" width="225" height="150" rx="6" fill="#fff" stroke="#1d2433" stroke-width="1.8"/>
+<circle cx="538" cy="420" r="16" fill="#d62828"/>
+<text x="538" y="426" font-size="16" text-anchor="middle" font-weight="bold" fill="#fff">3</text>
+<text x="564" y="426" font-size="14.5" text-anchor="start" font-weight="bold" fill="#1d2433">AGV drives the route</text>
+<text x="526" y="462" font-size="13" text-anchor="start" font-weight="normal" fill="#1d2433">reports every tag; PAUSE /</text>
+<text x="526" y="484" font-size="13" text-anchor="start" font-weight="normal" fill="#1d2433">RESUME / CANCEL from the</text>
+<text x="526" y="506" font-size="13" text-anchor="start" font-weight="normal" fill="#1d2433">fleet act at once</text>
+<polyline points="738,465 752,465" fill="none" stroke="#1d2433" stroke-width="2.2" stroke-linejoin="round"/>
+<polygon points="752,465 742,459 742,471" fill="#1d2433"/>
+<rect x="755" y="390" width="225" height="150" rx="6" fill="#fff" stroke="#1d2433" stroke-width="1.8"/>
+<circle cx="783" cy="420" r="16" fill="#d62828"/>
+<text x="783" y="426" font-size="16" text-anchor="middle" font-weight="bold" fill="#fff">4</text>
+<text x="809" y="426" font-size="14.5" text-anchor="start" font-weight="bold" fill="#1d2433">Homepost 0000</text>
+<text x="771" y="462" font-size="13" text-anchor="start" font-weight="normal" fill="#1d2433">order finished, ARMED.</text>
+<text x="771" y="484" font-size="13" text-anchor="start" font-weight="normal" fill="#1d2433">Ready for the next order.</text>
+<text x="771" y="506" font-size="13" text-anchor="start" font-weight="normal" fill="#1d2433"></text>
+<text x="500" y="580" font-size="13" text-anchor="middle" font-weight="bold" fill="#8e1b1b">Refused: orders in MANUAL, EMERGENCY or SYSTEM ERROR, and a 2nd order while one runs.</text>
+<text x="500" y="604" font-size="13" text-anchor="middle" font-weight="bold" fill="#8e1b1b">The fleet manager can never clear an emergency: that is always RESET on the AGV.</text>
+</svg>
