@@ -36,6 +36,24 @@ def _build_target_map():
     return tag_targets
 
 
+def _vda_hold_check(state, tag):
+    """VDA 5050 traffic control, without waiting for core/vda5050.py's loop:
+    the AGV read its last released node (more nodes not released yet) or,
+    having missed it, a node that is not released -> stop at once."""
+    if state.current_mode != "running" or state.vda_wait_release:
+        return
+    if not (state.vda_stop_tags or state.vda_horizon_tags):
+        return
+    from core.vda5050 import norm_tag
+    t = norm_tag(tag)
+    if t in state.vda_stop_tags:
+        state.vda_wait_release = {"node": t, "next": None, "overrun": False}
+        logger.warning("[VDA5050] tag %s = last released node — stopping, waiting for release", t)
+    elif t in state.vda_horizon_tags:
+        state.vda_wait_release = {"node": t, "next": None, "overrun": True}
+        logger.error("[VDA5050] tag %s is NOT released (wait tag missed?) — stopping at once", t)
+
+
 async def rfid_processor(state, engine):
     """Thin dispatcher: reads tags from the queue, filters fork tags against
     the operator-selected target, and passes the rest to the engine.
@@ -52,6 +70,7 @@ async def rfid_processor(state, engine):
     while True:
         tag = await state.rfid_queue.get()
         state.latest_rfid_tag = tag
+        _vda_hold_check(state, tag)
         state.rfid_tag_count += 1
         logger.debug("[RFID] Tag read: %s", tag)
 

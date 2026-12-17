@@ -16,6 +16,10 @@ rows += [(tag("track_right_BA"), "Right track"), (tag("fork_merge_revert"), "Lef
          (tag("trolley_load_00"), "Station 0 (trolley)"), (tag("trolley_load_01"), "Station 1 (trolley)"),
          (tag("trolley_load_02"), "Station 2 (trolley)"),
          (tag("checkpoint_stop"), "Checkpoint 4 s"), (tag("homepost_stop"), "Homepost")]
+# VDA 5050 traffic tags (no sequence; nodes of fleet-manager orders, README 11b)
+rows += [(f"00E{i:X}", f"Wait branch {i}") for i in range(1, 13)]
+rows += [(f"01E{i:X}", f"Wait main {i}") for i in range(1, 13)]
+rows += [(f"00F{i:X}", f"Exit merge {i}") for i in range(1, 13)]
 out = ["// Generated from profiles/agv1_kim.json (AGV1 KIM2A) - route tags", "#pragma once", "#include <stdint.h>", "",
        "typedef struct {", "    uint16_t id;", "    const char* name;", "} AgvRouteTag;", "",
        "static const AgvRouteTag agv_route_tags[] = {"]

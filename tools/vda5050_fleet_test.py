@@ -4,20 +4,31 @@ VDA 5050 test fleet manager (master control) for AGV KIM2A
 ==========================================================
 A small web page to try the AGV's VDA 5050 link without a real fleet manager:
 lists every AGV on the broker, shows its state, and sends orders (go to a
-line) and instant actions (pause / resume / cancel).
+line or the main loop) and instant actions (pause / resume / cancel). With
+TRAFFIC on it is also a simple traffic manager (tools/fleet_traffic.py): one
+AGV at a time through each merge, priority rule on the page.
 
     pip install paho-mqtt flask
     python3 tools/vda5050_fleet_test.py --broker 192.168.1.50      # broker IP (the AGV PC if Mosquitto runs there)
     open http://localhost:8090
 
-Order it sends for "line X": nodes  <AGV's last node or 0000> -> <tags of line X> -> 0000
-(the line's tags come from the profile's sequences with "requires_target": point_n,
-e.g. SCB: fork tag 00AA and C-tag 00C1).
+    --merges 1,3    merges whose traffic tags are laid (00Ek, 01Ek, 00Fk); default 1
+    --virtual 1     also start 1 virtual AGV (tools/vda5050_virtual_agv.py) to test
+                    traffic with only one real AGV
+    --routes f.json own node lists per line: {"point_1": ["0000", ...], "main": [...]}
+
+Order it sends for a line with traffic tags: <AGV's last node or 0000> -> for
+each laid merge k: 01Ek 00Fk (main line) or 00Ek 00Fk (its own branch) -> 0000,
+released up to the first wait tag. A line whose merge has no tags yet gets the
+node "point_n" (names the line). TRAFFIC off: everything released at once.
 """
 import argparse
+import atexit
 import itertools
 import json
 import os
+import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -32,7 +43,18 @@ ap.add_argument("--port", type=int, default=1883)
 ap.add_argument("--interface", default="uagv")
 ap.add_argument("--web", type=int, default=8090, help="web page port")
 ap.add_argument("--profile", default=os.path.join(HERE, "..", "profiles", "agv1_kim.json"))
+ap.add_argument("--merges", default="1", help="merges with traffic tags laid, e.g. 1,3 (empty = none)")
+ap.add_argument("--virtual", type=int, default=0, help="start N virtual AGVs (VIRTUAL-1 ...)")
+ap.add_argument("--routes", default=None, help="JSON file with node lists per line")
+ap.add_argument("--rule", default="fifo", choices=("fifo", "main", "branch", "agv"))
 args = ap.parse_args()
+
+sys.path.insert(0, HERE)
+from fleet_traffic import TrafficManager, build_route  # noqa: E402
+
+MERGES = sorted({int(x) for x in args.merges.replace(" ", "").split(",") if x})
+ROUTES = json.load(open(args.routes)) if args.routes else None
+tm = TrafficManager(rule=args.rule)
 
 # lines: point_n -> (name, C-tag) from the AGV profile
 prof = json.load(open(args.profile))
@@ -104,25 +126,59 @@ app = Flask(__name__)
 @app.get("/api/agvs")
 def api_agvs():
     with lock:
-        return jsonify({"agvs": agvs, "log": log[-25:], "lines": LINES, "broker": f"{args.broker}:{args.port}"})
+        return jsonify({"agvs": agvs, "log": log[-25:], "lines": LINES, "broker": f"{args.broker}:{args.port}",
+                        "traffic": {"enabled": tm.enabled, "rule": tm.rule, "merges": MERGES, "zones": tm.zones(),
+                                    "priority": tm.priority}})
 
 
 @app.post("/api/order")
 def api_order():
     d = request.get_json(force=True)
     key, line = d["agv"], d["line"]
-    if line not in LINES:
+    if line != "main" and line not in LINES:
         return jsonify({"ok": False, "error": "unknown line"}), 400
     st = (agvs.get(key) or {}).get("state") or {}
     start = st.get("lastNodeId") or "0000"
-    tags = [start] + LINES[line][1] + ["0000"]
-    nodes = [{"nodeId": t, "sequenceId": 2 * i, "released": True, "actions": []} for i, t in enumerate(tags)]
-    edges = [{"edgeId": f"{a}-{b}", "sequenceId": 2 * i + 1, "released": True, "startNodeId": a, "endNodeId": b,
-              "actions": []} for i, (a, b) in enumerate(zip(tags, tags[1:]))]
+    if MERGES or ROUTES:
+        tags = build_route(None if line == "main" else line, MERGES, start, ROUTES)
+    else:                                   # no traffic tags: the line's fork / C-tag as before
+        tags = [start] + ([] if line == "main" else LINES[line][1]) + ["0000"]
     oid = "order-" + time.strftime("%H%M%S")
-    send(key, "order", {"orderId": oid, "orderUpdateId": 0, "nodes": nodes, "edges": edges})
-    note(f"{key} ORDER {oid}: {' -> '.join(tags)} ({LINES[line][0]})")
+    with lock:
+        body = tm.new_order(key, oid, tags)
+    send(key, "order", body)
+    rel = [n["nodeId"] for n in body["nodes"] if n["released"]]
+    note(f"{key} ORDER {oid}: {' -> '.join(tags)} ({'main loop' if line == 'main' else LINES[line][0]})"
+         + (f", released up to {rel[-1]}" if len(rel) < len(tags) else ""))
     return jsonify({"ok": True, "orderId": oid})
+
+
+@app.post("/api/traffic")
+def api_traffic():
+    d = request.get_json(force=True)
+    with lock:
+        if "enabled" in d:
+            tm.enabled = bool(d["enabled"])
+            log.append(time.strftime("%H:%M:%S ") + f"TRAFFIC {'ON' if tm.enabled else 'OFF'}")
+        if d.get("rule") in tm.RULES:
+            tm.rule = d["rule"]
+        for k, v in (d.get("priority") or {}).items():
+            tm.priority[k] = int(v)
+    return jsonify({"ok": True})
+
+
+def traffic_loop():
+    while True:
+        time.sleep(0.5)
+        with lock:
+            states = {k: a.get("state") for k, a in agvs.items()
+                      if (a.get("connection") or {}).get("connectionState") == "ONLINE"}
+            todo = tm.tick(states)
+            notes, tm.notes = tm.notes, []
+        for key, body in todo:
+            send(key, "order", body)
+        for n in notes:
+            note("TRAFFIC " + n)
 
 
 @app.post("/api/instant")
@@ -152,6 +208,12 @@ button:active{border-style:inset}.go{background:#008000;color:#fff}.stop{backgro
 </style></head><body>
 <div class="win"><div class="tb"><span>VDA 5050 TEST FLEET MANAGER</span><span id="broker"></span></div>
 <div class="in" id="agvs">waiting for AGVs on the broker...</div></div>
+<div class="win"><div class="tb"><span>TRAFFIC</span><span id="tr-m"></span></div><div class="in">
+<label><input type="checkbox" id="tr-on" onchange="post('/api/traffic',{enabled:this.checked})"> traffic control (one AGV per merge zone)</label>
+&nbsp; Priority: <select id="tr-rule" onchange="post('/api/traffic',{rule:this.value})">
+<option value="fifo">first come first served</option><option value="main">main line first</option>
+<option value="branch">branch first</option><option value="agv">AGV priority number</option></select>
+<div id="tr-z" style="margin-top:8px"></div></div></div>
 <div class="win"><div class="tb"><span>LOG</span></div><div class="in"><div id="log"></div></div></div>
 <script>
 let lines = {}, built = {};
@@ -159,35 +221,46 @@ function esc(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>
 function post(u,b){return fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})}
 function order(k){post('/api/order',{agv:k,line:document.getElementById('ln-'+k).value})}
 function inst(k,t){post('/api/instant',{agv:k,type:t})}
+function prio(k,v){const p={};p[k]=v;post('/api/traffic',{priority:p})}
+function traffic(t){
+  document.getElementById('tr-m').textContent='merges with tags: '+(t.merges.length?t.merges.join(', '):'none');
+  const on=document.getElementById('tr-on'); if(document.activeElement!==on) on.checked=t.enabled;
+  const r=document.getElementById('tr-rule'); if(document.activeElement!==r) r.value=t.rule;
+  document.getElementById('tr-z').innerHTML=t.zones.length?'<table>'+t.zones.map(z=>'<tr><td>Zone '+z.zone+'</td><td>'+
+    (z.holder?'<span class="bad">LOCKED by '+esc(z.holder)+'</span>':'<span class="ok">FREE</span>')+
+    (z.waiting.length?' · waiting: '+esc(z.waiting.join(', ')):'')+'</td></tr>').join('')+'</table>':'<span class="mut">no AGV in or asking for a zone</span>';
+}
 function table(k,a){
   const s=a.state||{}, c=(a.connection||{}).connectionState||'?';
   const info=(s.informations||[]).map(i=>i.infoType+': '+i.infoDescription).join(' · ');
   const errs=(s.errors||[]).map(e=>'<span class="'+(e.errorLevel=='FATAL'?'bad':'')+'">'+esc(e.errorLevel+' '+e.errorType+': '+e.errorDescription)+'</span>').join('<br>')||'<span class="ok">none</span>';
   const acts=(s.actionStates||[]).slice(-5).map(x=>esc(x.actionType+' '+x.actionStatus+(x.resultDescription?' ('+x.resultDescription+')':''))).join('<br>')||'—';
-  const nodes=(s.nodeStates||[]).map(n=>esc(n.nodeId)).join(' → ')||'<span class="mut">none (idle / finished)</span>';
+  const nodes=(s.nodeStates||[]).map(n=>n.released?'<b>'+esc(n.nodeId)+'</b>':'<span class="mut">'+esc(n.nodeId)+'</span>').join(' → ')||'<span class="mut">none (idle / finished)</span>';
+  const wr=(s.informations||[]).find(i=>i.infoType=='waitingForRelease');
   document.getElementById('cn-'+k).textContent=c;
   document.getElementById('cn-'+k).className=c=='ONLINE'?'':'bad';
   return '<table><tr><td>Mode / info</td><td>'+esc(s.operatingMode||'?')+' · '+esc(info)+'</td></tr>'+
-   '<tr><td>Driving / paused</td><td>'+(s.driving?'<span class="ok">DRIVING</span>':'stopped')+(s.paused?' · <span class="bad">PAUSED</span>':'')+(s.safetyState&&s.safetyState.eStop!='NONE'?' · <span class="bad">E-STOP</span>':'')+'</td></tr>'+
+   '<tr><td>Driving / paused</td><td>'+(s.driving?'<span class="ok">DRIVING</span>':'stopped')+(wr?' · <span class="bad">WAITING FOR RELEASE</span>':'')+(s.paused?' · <span class="bad">PAUSED</span>':'')+(s.safetyState&&s.safetyState.eStop!='NONE'?' · <span class="bad">E-STOP</span>':'')+'</td></tr>'+
    '<tr><td>Order</td><td>'+esc(s.orderId||'—')+' / update '+esc(s.orderUpdateId??'')+'</td></tr>'+
    '<tr><td>Last tag (node)</td><td><b>'+esc(s.lastNodeId||'—')+'</b> (seq '+esc(s.lastNodeSequenceId??'')+')</td></tr>'+
-   '<tr><td>Nodes to go</td><td>'+nodes+'</td></tr>'+
+   '<tr><td>Nodes to go</td><td>'+nodes+' <span class="mut">(bold = released)</span></td></tr>'+
    '<tr><td>Errors</td><td>'+errs+'</td></tr><tr><td>Last actions</td><td>'+acts+'</td></tr></table>';
 }
 function build(k){
-  const opts=Object.entries(lines).map(([p,v])=>'<option value="'+p+'">'+esc(v[0])+' ('+v[1].join(', ')+')</option>').join('');
+  const opts='<option value="main">Main loop (no line)</option>'+Object.entries(lines).map(([p,v])=>'<option value="'+p+'">'+esc(v[0])+' ('+v[1].join(', ')+')</option>').join('');
   const d=document.createElement('div');
   d.className='win'; d.style.margin='0 0 10px';
   d.innerHTML='<div class="tb"><span>'+esc(k)+'</span><span id="cn-'+k+'"></span></div><div class="in"><div id="tb-'+k+'"></div>'+
    '<div style="margin-top:8px">Line: <select id="ln-'+k+'">'+opts+'</select><button class="go" onclick="order(\''+k+'\')">SEND ORDER</button>'+
    '<button onclick="inst(\''+k+'\',\'startPause\')">PAUSE</button><button onclick="inst(\''+k+'\',\'stopPause\')">RESUME</button>'+
-   '<button class="stop" onclick="inst(\''+k+'\',\'cancelOrder\')">CANCEL ORDER</button></div></div>';
+   '<button class="stop" onclick="inst(\''+k+'\',\'cancelOrder\')">CANCEL ORDER</button>'+
+   ' Priority no.: <input id="pr-'+k+'" type="number" value="0" style="width:60px;font:inherit" onchange="prio(\''+k+'\',this.value)"></div></div>';
   const box=document.getElementById('agvs');
   if(!Object.keys(built).length) box.innerHTML='';
   box.appendChild(d); built[k]=true;
 }
 function tick(){fetch('/api/agvs').then(r=>r.json()).then(d=>{
-  lines=d.lines; document.getElementById('broker').textContent='broker '+d.broker;
+  lines=d.lines; document.getElementById('broker').textContent='broker '+d.broker; traffic(d.traffic);
   Object.keys(d.agvs).sort().forEach(k=>{
     if(!built[k]) build(k);
     document.getElementById('tb-'+k).innerHTML=table(k,d.agvs[k]);
@@ -205,5 +278,14 @@ def index():
 
 if __name__ == "__main__":
     print(f"VDA 5050 test fleet: broker {args.broker}:{args.port}, web http://localhost:{args.web}  "
-          f"({len(LINES)} lines from {os.path.basename(args.profile)})")
+          f"({len(LINES)} lines from {os.path.basename(args.profile)}; merges with traffic tags: "
+          f"{', '.join(map(str, MERGES)) or 'none'}; priority {tm.rule})")
+    threading.Thread(target=traffic_loop, daemon=True).start()
+    procs = []
+    for i in range(1, args.virtual + 1):
+        procs.append(subprocess.Popen([sys.executable, os.path.join(HERE, "vda5050_virtual_agv.py"),
+                                       "--broker", args.broker, "--port", str(args.port),
+                                       "--interface", args.interface, "--serial", f"VIRTUAL-{i}"]))
+        print(f"started virtual AGV VIRTUAL-{i}")
+    atexit.register(lambda: [p.terminate() for p in procs])
     app.run(host="0.0.0.0", port=args.web, threaded=True)

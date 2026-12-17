@@ -17,7 +17,7 @@
 <table class="coverkv">
   <tr><td>Units</td><td>AGV1 KIM2A (profile <code>agv1_kim</code>) and AGV2 on Kayaba hardware (profile <code>agv2_kim</code>)</td></tr>
   <tr><td>Controller software</td><td>repo agv-amr, branch agv-kim2a (14 Dec 2026)</td></tr>
-  <tr><td>Edition</td><td>2.3 — 17 December 2026</td></tr>
+  <tr><td>Edition</td><td>2.4 — 17 December 2026</td></tr>
   <tr><td>Prepared by</td><td>Jo'el Evander</td></tr>
 </table>
 
@@ -372,7 +372,8 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
 <h4>What the fleet manager can send</h4>
 <table class="keep"><colgroup><col style="width:24%"><col style="width:76%"></colgroup>
   <tr><th><b>Message</b></th><th><b>What the AGV does</b></th></tr>
-  <tr><td>order</td><td>The route as <b>nodes</b> (the RFID tags) and <b>edges</b> (the tape between them). The first node that belongs to a line (fork tag 00AA…, C-tag 00C1…, <code>point_1</code>…, or the line name) selects that line. The order waits for START on the AGV (no time limit).</td></tr>
+  <tr><td>order</td><td>The route as <b>nodes</b> (the RFID tags) and <b>edges</b> (the tape between them). The line: the first node that names one (a branch wait tag 00E1… or <code>point_1</code>… or the line name); else a main-line wait tag 01E1… means the main loop; else the first fork tag 00AA… or C-tag 00C1…. The order waits for START on the AGV (no time limit). Nodes can be <b>released</b> or not: the AGV drives only up to the last released one (traffic control, below).</td></tr>
+  <tr><td>order update</td><td>Same order, higher update number, starting at the last released node: releases more of the route. The AGV keeps its line and, if it is waiting, drives on by itself.</td></tr>
   <tr><td>startPause</td><td>Holds AUTO on the spot with the brakes on; the AGV stays RUNNING. HOME shows <b>PAUSED</b> in red.</td></tr>
   <tr><td>stopPause</td><td>Drives on. A RESET on the AGV also ends the pause.</td></tr>
   <tr><td>cancelOrder</td><td>Ends AUTO (brakes, back to ARMED) and drops the order. It is <b>not</b> a RESET: it can never clear an emergency.</td></tr>
@@ -385,8 +386,9 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
   <tr><td>orderId, nodeStates</td><td>The current order and the tags still to go (empty = finished or no order)</td></tr>
   <tr><td>lastNodeId</td><td>The last RFID tag read</td></tr>
   <tr><td>driving, paused</td><td>Driving in AUTO / held by the fleet manager</td></tr>
+  <tr><td>newBaseRequest, waitingForRelease</td><td>Stopped at its last released node, waiting for the fleet manager to release more</td></tr>
   <tr><td>operatingMode, informations</td><td>AUTOMATIC / MANUAL / SERVICE; AGV mode (ARMED, RUNNING …), speed, line, stopped at a station, waiting for START</td></tr>
-  <tr><td>errors, safetyState</td><td>Emergency stop, system error, lidar not ready or inner field, refused orders and why</td></tr>
+  <tr><td>errors, safetyState</td><td>Emergency stop, system error, lidar not ready or inner field, refused orders and why, a node driven onto that was not released (nodeNotReleased)</td></tr>
 </table>
 <h4>Refused orders</h4>
 <p>The AGV refuses an order (and reports why) in MANUAL, EMERGENCY and SYSTEM ERROR, while AUTO runs without an order (started from HOME), and while another order is still running. Pick / drop actions inside an order are not supported yet and are reported as failed. A RESET on the AGV while an order runs ends that order; an emergency keeps it on hold (START continues it, cancelOrder drops it).</p>
@@ -402,19 +404,45 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
   <tr><td>BROKER_HOST, BROKER_PORT</td><td>127.0.0.1, 1883</td><td>The broker; 127.0.0.1 = Mosquitto on this AGV PC. With a central broker for several AGVs, its IP.</td></tr>
   <tr><td>MANUFACTURER, SERIAL_NUMBER</td><td>IGP, KIM2A-1</td><td>Name of this AGV on the broker; every AGV needs its own SERIAL_NUMBER</td></tr>
   <tr><td>START_ON_ORDER</td><td>false</td><td>false = START on the AGV; true = the order starts the AGV by itself</td></tr>
-  <tr><td>NODE_TARGETS</td><td>{}</td><td>Extra node names for lines, e.g. <code>{"STATION_SCB": "point_1"}</code></td></tr>
+  <tr><td>NODE_TARGETS</td><td>00E1…00EC → point_1…12, 01E1…01EC → "main"</td><td>Nodes that name the order's line: the traffic wait tags, or own names such as <code>{"STATION_SCB": "point_1"}</code></td></tr>
   <tr><td>STATE_PERIOD_S</td><td>10</td><td>State is sent at least this often</td></tr>
 </table>
 <h4>Test page (without a real fleet manager)</h4>
-<p>On any PC on the network (or the AGV PC): <code>pip install paho-mqtt flask</code>, then <code>python3 tools/vda5050_fleet_test.py --broker &lt;AGV IP&gt;</code> and open <b>http://localhost:8090</b>. It lists every AGV on the broker with its state. Choose a line → <b>SEND ORDER</b> sends <code>last tag → the line's tags → 0000</code>; <b>PAUSE</b>, <b>RESUME</b> and <b>CANCEL ORDER</b> send the instant actions; the LOG shows every message.</p>
+<p>On any PC on the network (or the AGV PC): <code>pip install paho-mqtt flask</code>, then <code>python3 tools/vda5050_fleet_test.py --broker &lt;AGV IP&gt; --merges 1</code> and open <b>http://localhost:8090</b>. It lists every AGV on the broker with its state. Choose a line or the main loop → <b>SEND ORDER</b>; <b>PAUSE</b>, <b>RESUME</b> and <b>CANCEL ORDER</b> send the instant actions; the LOG shows every message. <code>--merges</code> lists the merges whose traffic tags are laid (below); without traffic tags (<code>--merges ""</code>) it sends <code>last tag → the line's tags → 0000</code> as before.</p>
 <figure><img src="fig/vda5050_test_page.png" style="width:430pt"><figcaption>Figure 10. Test page: order for SCB accepted, the AGV is waiting for START (waitingForStart), tags to go 00AA → 00C1 → 0000.</figcaption></figure>
+<h4>Traffic control: two AGVs at a merge</h4>
+<p>When AGV1 and AGV2 run on the same route, they can meet where a branch (CABANG) joins the main line again. The fleet manager decides who goes first; the AGV only obeys. Each order is <b>released</b> only up to a <b>wait tag</b> before the merge; the rest of the route is sent but not released yet. The AGV stops at its last released node until the fleet manager releases more.</p>
+<figure class="wiring"><!--INCLUDE fig/vda5050_traffic.svg--><figcaption>Figure 11. Traffic tags at a merge (merge 1 shown) and how the fleet manager lets one AGV at a time through the shared zone.</figcaption></figure>
+<table class="keep"><colgroup><col style="width:24%"><col style="width:76%"></colgroup>
+  <tr><th><b>The AGV …</b></th><th><b>What happens</b></th></tr>
+  <tr><td>reads its last released tag</td><td>(more nodes not released) slows down with the normal deceleration, stops, brakes on, stays RUNNING. HOME: <b>FLEET … · WAIT FOR RELEASE at 01E1</b> in amber.</td></tr>
+  <tr><td>gets the release</td><td>Drives on by itself; <b>no START</b> (the operator started the trip). If the release comes before the AGV gets to the wait tag, it does not stop at all.</td></tr>
+  <tr><td>misses the wait tag</td><td>It reads a node that is not released (for example 00F1) and stops at once; HOME shows <b>… NOT RELEASED (wait tag missed)</b> in red. It drives on when the fleet manager releases that part.</td></tr>
+  <tr><td>loses the broker</td><td>Keeps waiting. RESET, cancelOrder, PAUSE and the emergency stop work as always.</td></tr>
+</table>
+<h4>Laying the traffic tags (merge k = where CABANG k joins the main line)</h4>
+<table class="keep"><colgroup><col style="width:22%"><col style="width:48%"><col style="width:30%"></colgroup>
+  <tr><th><b>Tag</b></th><th><b>Where</b></th><th><b>IDs, k = 1 … 12</b></th></tr>
+  <tr><td>Branch wait</td><td>In branch k, before the merge, after a SLOW tag 0014</td><td>00E1 … 00E9, 00EA, 00EB, 00EC</td></tr>
+  <tr><td>Main-line wait</td><td>On the main line before merge k, after a SLOW tag 0014</td><td>01E1 … 01EC</td></tr>
+  <tr><td>Exit</td><td>On the main line after the merge, where both AGVs are fully clear of each other</td><td>00F1 … 00FC</td></tr>
+</table>
+<ul>
+  <li><b>Stop before the clearance point</b> (where the branch is AGV width + 0.3 m away from the main line). At SLOW the AGV stops within about 0.1 m of the wait tag; at MEDIUM (0.5 m/s) it would need about 0.85 m. Always put the SLOW tag before the wait tag.</li>
+  <li>Lay each wait tag as a <b>double tag</b> (same ID 20–30 cm apart), like the forks and the homepost.</li>
+  <li>Every node in an order needs a <b>unique ID</b>. Tags that repeat along the route (0014, 0015, 00BB …) keep their speed / track job but are never nodes.</li>
+  <li>Both AGVs must use the <b>same broker</b>: in the AGV2 profile set <code>vda5050.ENABLED</code> true and <code>BROKER_HOST</code> to the PC that runs Mosquitto (AGV2 is <code>KIM2A-2</code>).</li>
+  <li>Start with one merge. Only merges whose tags are laid may be used in orders (test page: <code>--merges 1</code>).</li>
+</ul>
+<h4>Traffic on the test page</h4>
+<p>The <b>TRAFFIC</b> window turns traffic control on or off and sets the <b>priority rule</b>: first come first served, main line first, branch first, or the AGV priority number (field under each AGV). An AGV that is RUNNING asks for the zone once it has passed the node before its wait tag; a free zone goes to the AGV chosen by the rule, by an order update; the zone is free again when that AGV reports the exit tag. The zone table shows who holds each zone and who waits. To try it with only one real AGV, start a virtual AGV as well: <code>--virtual 1</code> (it runs the AGV's own VDA 5050 code and reads one tag every 3 s).</p>
 <div class="callout warn">
 <h4>Safety</h4>
-<p>The fleet manager cannot start the AGV, cannot clear an emergency and cannot reset a system error. Before pressing START for a fleet order, check the line shown on HOME is the one you expect and the route is clear. The broker has no password: keep it on the factory network.</p>
+<p>The fleet manager cannot start the AGV, cannot clear an emergency and cannot reset a system error. Before pressing START for a fleet order, check the line shown on HOME is the one you expect and the route is clear. The broker has no password: keep it on the factory network. Traffic control does not replace the lidar: an AGV waiting for release can drive on at any moment, so never stand in front of it.</p>
 </div>
 <h1>6. USB keypad</h1>
 <p>The USB keypad works like the panel and the MANUAL page. <b>Hold</b> keys act only while held; <b>press</b> keys act once. Keys for functions the AGV does not have are ignored with a log message.</p>
-<figure><img src="fig/p18_07.png" style="width:400pt"><figcaption>Figure 11. Keypad map by function.</figcaption></figure>
+<figure><img src="fig/p18_07.png" style="width:400pt"><figcaption>Figure 12. Keypad map by function.</figcaption></figure>
 <table class="keep"><colgroup><col style="width:21.4%"><col style="width:53.9%"><col style="width:8.0%"><col style="width:16.7%"></colgroup>
   <tr><th><b>Key</b></th><th><b>Action</b></th><th><b>Type</b></th><th><b>Works in</b></th></tr>
   <tr><td>W / ↑, S / ↓</td><td>Forward / reverse</td><td>Hold</td><td>MANUAL</td></tr>
@@ -451,7 +479,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
 <p>When the lidar holds the AGV a red card shows why ("AGV STOPPED - OBSTACLE" or "LIDAR NOT READY"), then a green countdown once the area is clear; a yellow strip shows while an outer or middle field slows it down. The card never blocks EMERGENCY or RESET; HIDE hides it until the next stop. A red "LIDAR SAFETY OFF" strip shows while the lidar is switched off, and a purple "DEBUG: OUTPUT FORCED" strip while a DO is forced on the IO page.</p>
 </div>
 <h2>7.1 HOME</h2>
-<figure><img src="fig/p19_08.png" style="width:430pt"><figcaption>Figure 12. HOME while RUNNING: mode, sensor position, speed, wheel rpm and speed, RFID, track, lidar, line selection, PLC bits.</figcaption></figure>
+<figure><img src="fig/p19_08.png" style="width:430pt"><figcaption>Figure 13. HOME while RUNNING: mode, sensor position, speed, wheel rpm and speed, RFID, track, lidar, line selection, PLC bits.</figcaption></figure>
 <table class="keep"><colgroup><col style="width:29.9%"><col style="width:70.1%"></colgroup>
   <tr><th><b>Field</b></th><th><b>Meaning</b></th></tr>
   <tr><td>MODE</td><td>RUNNING (green), ARMED (yellow), MANUAL (blue), EMERGENCY; EMERGENCY and SYS ERROR lamps; Wi-Fi signal</td></tr>
@@ -466,26 +494,26 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
   <tr><td>PLC → AGV / AGV → PLC</td><td>Bits read from and written to the PLC (chapter 10)</td></tr>
   <tr><td>SEQUENCE ENGINE STATUS</td><td>Active / armed sequence, cooldowns, last event</td></tr>
 </table>
-<figure><img src="fig/p20_09.png" style="width:430pt"><figcaption>Figure 13. HOME in ARMED at the homepost: both markers lit, RFID 0000, CABANG AKTIF shows the line (Flange Yoke C).</figcaption></figure>
+<figure><img src="fig/p20_09.png" style="width:430pt"><figcaption>Figure 14. HOME in ARMED at the homepost: both markers lit, RFID 0000, CABANG AKTIF shows the line (Flange Yoke C).</figcaption></figure>
 
 <h2>7.2 MANUAL</h2>
-<figure><img src="fig/p21_10.png" style="width:369.0pt"><figcaption>Figure 14. MANUAL page: jog buttons (hold), ROTATE 180°, tape status and WEB BUTTON MODE.</figcaption></figure>
+<figure><img src="fig/p21_10.png" style="width:369.0pt"><figcaption>Figure 15. MANUAL page: jog buttons (hold), ROTATE 180°, tape status and WEB BUTTON MODE.</figcaption></figure>
 <p>Hold a button to drive; release to stop. The page works only in MANUAL. WEB BUTTON MODE shows virtual START, RESET, MAN/AUTO and EMG buttons that replace the panel (useful when the panel is out of reach); END WEB BUTTON MODE gives control back to the panel.</p>
 <h2>7.3 IO</h2>
-<figure><img src="fig/p21_11.png" style="width:300pt"><figcaption>Figure 15. IO page: every input and output live with its name, DO force buttons and the LIDAR EVENTS log.</figcaption></figure>
+<figure><img src="fig/p21_11.png" style="width:300pt"><figcaption>Figure 16. IO page: every input and output live with its name, DO force buttons and the LIDAR EVENTS log.</figcaption></figure>
 <p>For wiring checks each DO row has ON / OFF / AUTO buttons (AUTO = back to the controller; RELEASE ALL frees every forced output). Forcing is locked while AUTO is RUNNING and in EMERGENCY, and the controller releases every forced DO when RUNNING or EMERGENCY starts, or when the IO page has been closed for 10 s. The <b>LIDAR EVENTS</b> panel lists every field trigger (worst field, duration, mode, speed, last tag); a trigger shorter than the blip time is marked BLIP = noise, not an object. The list is also saved to <code>logs/lidar_events.csv</code>.</p>
 
 <h2>7.4 TROLLEY</h2>
-<figure><img src="fig/p22_12.png" style="width:399.0pt"><figcaption>Figure 16. TROLLEY page: conveyor and pusher buttons (MANUAL only) and PLC X / Y lamps.</figcaption></figure>
+<figure><img src="fig/p22_12.png" style="width:399.0pt"><figcaption>Figure 17. TROLLEY page: conveyor and pusher buttons (MANUAL only) and PLC X / Y lamps.</figcaption></figure>
 
 <h2>7.5 PARAMS</h2>
-<figure><img src="fig/p23_13.png" style="width:379.5pt"><figcaption>Figure 17. PARAMS: feature switches (CAN, RFID navigation, RFID sequence, SLMP, LIDAR) and LIVE TUNING.</figcaption></figure>
+<figure><img src="fig/p23_13.png" style="width:379.5pt"><figcaption>Figure 18. PARAMS: feature switches (CAN, RFID navigation, RFID sequence, SLMP, LIDAR) and LIVE TUNING.</figcaption></figure>
 <p>The switches at the top turn functions off until the next restart (turning RFID navigation off also turns off sequences and the PLC link). <b>LIDAR SAFETY</b> and <b>LIDAR IN MANUAL</b> are the exceptions: they can be switched in every mode, ask before turning off, and are kept after a restart. PARAMS → LIDAR also has the blip filter (ms a field must hold before the AGV reacts; 0 = at once). Below them: live tuning (9.1), the profile values, wheel-speed calibration and the PID auto-tune (9.3).</p>
 <h2>7.6 ERRORS and run logs</h2>
-<figure><img src="fig/p23_14.png" style="width:369.0pt"><figcaption>Figure 18. ERRORS: warning / error log, RESTART CONTROLLER, and RUN LOGS.</figcaption></figure>
+<figure><img src="fig/p23_14.png" style="width:369.0pt"><figcaption>Figure 19. ERRORS: warning / error log, RESTART CONTROLLER, and RUN LOGS.</figcaption></figure>
 <p>Every AUTO trip is recorded (tape error, wheel rpm and voltage, PID terms, speed mode, both sensor tracks, RFID and mode events) and saved when AUTO ends. <b>SAVE CURRENT RUN</b> saves it at once; <b>DOWNLOAD LATEST 5 (ZIP)</b> gets the CSV files and plots. Send these files when reporting a driving problem. RESTART CONTROLLER is allowed only when not RUNNING.</p>
 <h2>7.7 RFID and writing tags</h2>
-<figure><img src="fig/rfid_page.png" style="width:370pt"><figcaption>Figure 19. RFID page (AGV1, TZBOT reader): reader link, WRITE TAG, tag passes and per-tag statistics.</figcaption></figure>
+<figure><img src="fig/rfid_page.png" style="width:370pt"><figcaption>Figure 20. RFID page (AGV1, TZBOT reader): reader link, WRITE TAG, tag passes and per-tag statistics.</figcaption></figure>
 <p>The RFID page shows what the reader sends, live. <b>RFID READER LINK</b>: CONNECTED (RS485 on AGV1, with port and baud), the last tag, the tag under the reader now, reads and passes. A <b>pass</b> is all the reads of one tag until it has been gone for the pass gap (1 s). A <b>weak pass</b> (red) had so few reads (≤ 1) that one more lost read would have missed the tag: slow down before it, move tag and reader closer, or replace the tag. Signal: TZBOT strength out of 28 (higher is better; AGV2's Chafon shows RSSI in dBm). <b>TAG PASSES</b> lists each pass with mode, speed and line; <b>PER TAG</b> sums them per tag and shows whether the tag is in the profile. Every pass goes to <code>logs/rfid/passes_YYYYMMDD.csv</code>; a weak pass or a lost link also saves a snapshot (SAVE SNAPSHOT NOW saves one at once).</p>
 <h3>Writing a tag number from the AGV</h3>
 <p>The TZBOT can write a new ID into an ISO 15693 tag over its serial line. Connect a USB-RS232 adapter (white / grey / blue) or a USB-RS485 adapter (yellow A / green B / blue GND) between the reader and the AGV PC; the port is found by itself (<code>rfid.TZBOT_SERIAL_PORT "auto"</code>). The baud in the profile is tried first; if the reader does not answer, the AGV tries 9600, 19200, 38400, 57600 and 115200 (TZBOT default 9600; RS485 only up to 38400) and shows the one that answered on the RFID page. With <code>TZBOT_INTERFACE "rs485"</code> (AGV1) the same adapter that reads the tags also writes them, so nothing extra is needed; the reader keeps reporting tags while it writes.</p>
@@ -504,7 +532,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
 <h1>8. Route logic</h1>
 <p>Everything the AGV does along the route is defined in the <code>sequences</code> list of the profile. A sequence has a trigger (RFID tag or marker pattern), optional conditions (speed, line) and actions (A.2).</p>
 <h2>8.1 Speed modes</h2>
-<figure><img src="fig/p24_15.png" style="width:505.6pt"><figcaption>Figure 20. What sets each speed.</figcaption></figure>
+<figure><img src="fig/p24_15.png" style="width:505.6pt"><figcaption>Figure 21. What sets each speed.</figcaption></figure>
 <p>After boot, RESET, EMERGENCY, a mode change or a station / approach timeout AUTO drives at <code>speeds.DEFAULT_SPEED</code> (SLOW) until a tag or marker sets another speed.</p>
 <h2>8.2 RFID tags</h2>
 <p>A tag is a number written into the tag (block 0 = <code>00 00 00 xx</code>, the AGV uses the last two bytes, e.g. <code>00AC</code>; block 2 must hold its check value, see "Tag memory" below). The tags below are those of AGV1 (<code>profiles/agv1_kim.json</code>, block <code>sequences</code>). <b>Every tag acts only while AUTO is RUNNING.</b> After a tag has acted, the same tag is ignored for its cooldown, so the several reads of one pass and a doubled tag act once.</p>
@@ -544,6 +572,14 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
   <tr><td><b>00D2</b></td><td>Straight zone end: back to tape following</td></tr>
 </table>
 <p>Cooldown 5 s. RESET and the end of a run also put DO8 back OFF.</p>
+<h3>Traffic tags (fleet manager, 5.10)</h3>
+<p>These tags have no sequence: they do nothing by themselves. They are <b>nodes</b> of fleet-manager orders, where the AGV may have to wait for the other AGV (Figure 11).</p>
+<table class="keep"><colgroup><col style="width:24%"><col style="width:76%"></colgroup>
+  <tr><th><b>Tag</b></th><th><b>Use</b></th></tr>
+  <tr><td><b>00E1</b> … <b>00EC</b></td><td>Wait tag in branch 1 … 12 before it joins the main line (double tag, SLOW tag 0014 before it). Also names the order's line.</td></tr>
+  <tr><td><b>01E1</b> … <b>01EC</b></td><td>Wait tag on the main line before merge 1 … 12 (double tag, 0014 before it). An order with only these = main loop.</td></tr>
+  <tr><td><b>00F1</b> … <b>00FC</b></td><td>Exit tag after merge 1 … 12: the AGV is clear, the zone is free for the next AGV.</td></tr>
+</table>
 <h3>Stations and stops</h3>
 <table class="keep"><colgroup><col style="width:14%"><col style="width:22%"><col style="width:46%"><col style="width:18%"></colgroup>
   <tr><th><b>Tag</b></th><th><b>Name</b></th><th><b>What the AGV does</b></th><th><b>PLC</b></th></tr>
@@ -604,9 +640,9 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
 </table>
 <p><b>One marker strip = one action:</b> after a marker rule has acted, the same strip is ignored until the sensor has left it, so a right marker that turns SLOW into MEDIUM cannot then turn MEDIUM back into SLOW. At SLOW (0.09 m/s) 0.5 s is only 4.5 cm, so lay right markers that must act at SLOW longer than about 10 cm. Marker rules do not act while a trolley-station approach is armed. When AUTO starts on the homepost marker pair, the pair is ignored until the AGV has driven off it, so the trip starts at HIGH.</p>
 <h2>8.4 Branch lines (CABANG)</h2>
-<figure><img src="fig/p25_16.png" style="width:490.1pt"><figcaption>Figure 21. How the selected line decides which fork and line tags are used (example: SCB).</figcaption></figure>
+<figure><img src="fig/p25_16.png" style="width:490.1pt"><figcaption>Figure 22. How the selected line decides which fork and line tags are used (example: SCB).</figcaption></figure>
 <h2>8.5 Trolley stations</h2>
-<figure><img src="fig/p25_17.png" style="width:500.4pt"><figcaption>Figure 22. Station sequence.</figcaption></figure>
+<figure><img src="fig/p25_17.png" style="width:500.4pt"><figcaption>Figure 23. Station sequence.</figcaption></figure>
 <table class="keep"><colgroup><col style="width:20.1%"><col style="width:9.7%"><col style="width:47.5%"><col style="width:22.7%"></colgroup>
   <tr><th><b>Station</b></th><th><b>Tag</b></th><th><b>Approach</b></th><th><b>PLC sequence</b></th></tr>
   <tr><td>Trolley load 0</td><td>00CC</td><td>APPROACH, prox within 45 s, wait 1 s</td><td>SEQ 0 (M2010 / M2040)</td></tr>
@@ -614,7 +650,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
   <tr><td>Trolley load 2</td><td>00CD</td><td>SLOW, prox within 15 s</td><td>SEQ 2 (M2012 / M2042), 30 s</td></tr>
 </table>
 <h2>8.6 Lidar safety</h2>
-<figure><img src="fig/p26_18.png" style="width:485.0pt"><figcaption>Figure 23. Lidar fields and wiring.</figcaption></figure>
+<figure><img src="fig/p26_18.png" style="width:485.0pt"><figcaption>Figure 24. Lidar fields and wiring.</figcaption></figure>
 <div class="callout note">
 <h4>Lidar settings (profile block <code>lidar</code>)</h4>
 <p>ENABLED, NORMALLY_CLOSED (true on AGV1: field ON = clear; false = NO), DI_READY 12, DI_OUTER 13, DI_MIDDLE 14, DI_INNER 15, OUTER_PERCENT 60, MIDDLE_PERCENT 30, DECEL_RATE 0.3, RESUME_DELAY_S 2, DO_AREA [8, 9], DEFAULT_AREA [false, false], IGNORE_AT_STATIONS true, IN_MANUAL true, FILTER_MS 0. To change the field set on a tag add the action <code>{"type": "set_lidar_area", "area": [true, false]}</code>; AGV1 does this on the fork tags (DO8 ON in a branch) and turns it off at 00BC, RESET and the end of a run. The LIDAR SAFETY switch on PARAMS is saved in <code>data/lidar_switch_agv1_kim.json</code> and wins over ENABLED after a restart.</p>
@@ -660,7 +696,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
 <h2>9.2 Wheel balance</h2>
 <p>If the AGV pulls to one side when driving straight, set WHEEL BALANCE: positive for a pull to the RIGHT, negative for a pull to the LEFT. Try +2, +3 and drive straight again. It works in MANUAL and AUTO. Values above 5 % point to a wheel, tyre or brake problem.</p>
 <h2>9.3 PID auto-tune</h2>
-<figure><img src="fig/p28_19.png" style="width:510.0pt"><figcaption>Figure 24. PID AUTO-TUNE on PARAMS.</figcaption></figure>
+<figure><img src="fig/p28_19.png" style="width:510.0pt"><figcaption>Figure 25. PID AUTO-TUNE on PARAMS.</figcaption></figure>
 <ol class="steps">
   <li>AGV ARMED on a long, clean, straight tape with clear space ahead (about speed × time limit).</li>
   <li>Choose the speed mode (MAX, HIGH, MEDIUM, SLOW or APPROACH); keep Relay 20 rpm, Max error 50 mm, Time limit 30 s, Cycles 4. Press START.</li>
@@ -713,7 +749,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
   <li>Controller log: <code>journalctl -u agv-controller.service</code> or the ERRORS page.</li>
 </ul>
 <h2>11.3 Updating the software</h2>
-<figure><img src="fig/p30_20.png" style="width:390pt"><figcaption>Figure 25. From the laptop to the AGV.</figcaption></figure>
+<figure><img src="fig/p30_20.png" style="width:390pt"><figcaption>Figure 26. From the laptop to the AGV.</figcaption></figure>
 <ol class="steps">
   <li>On the laptop: in GitHub Desktop <b>Commit to agv-kim2a</b>, then <b>Push origin</b> (repo agv-amr, branch agv-kim2a). The local branch must track <code>origin/agv-kim2a</code>: check once with <code>git status -sb</code>; if it shows origin/main run <code>git branch -u origin/agv-kim2a</code>.</li>
   <li>On the AGV (SSH or keyboard): <code>cd ~/agv-kim2a-controller &amp;&amp; git pull</code>.</li>

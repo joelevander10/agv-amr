@@ -160,6 +160,25 @@
     "STRAIGHT_ZONE_MAX_M": 3.0
   },
 
+  "vda5050": {
+    "_comment_agv2": "AGV2: off until the fleet manager is used. For traffic control between AGV1 and AGV2 BOTH must use the SAME broker: set BROKER_HOST to the PC that runs Mosquitto (e.g. AGV1's IP), ENABLED true.",
+    "_comment": "VDA 5050 2.0.0 fleet manager link over MQTT (core/vda5050.py). Topics <INTERFACE_NAME>/v2/<MANUFACTURER>/<SERIAL_NUMBER>/order | instantActions | state | connection | factsheet. BROKER_HOST 127.0.0.1 = Mosquitto on this AGV PC (sudo apt install mosquitto; allow other PCs: see README). An order selects the line (see _comment_node_targets) then waits for START on the AGV (START_ON_ORDER false). instantActions: startPause / stopPause / cancelOrder / stateRequest / factsheetRequest. MANUAL, EMERGENCY, SYSTEM ERROR refuse orders; nothing from the fleet can clear an emergency. Test fleet page: python3 tools/vda5050_fleet_test.py --broker <ip>.",
+    "ENABLED": false,
+    "BROKER_HOST": "127.0.0.1",
+    "BROKER_PORT": 1883,
+    "INTERFACE_NAME": "uagv",
+    "MANUFACTURER": "IGP",
+    "SERIAL_NUMBER": "KIM2A-2",
+    "STATE_PERIOD_S": 10,
+    "_comment_start": "START_ON_ORDER false = an order only selects the line; the operator presses START on the AGV (HOME shows PRESS START, state info waitingForStart). true = the order presses START by itself.",
+    "START_ON_ORDER": false,
+    "_comment_node_targets": "Nodes that name the order's line (they win over fork / C-tags, which lie on the main line and are passed by every AGV): branch wait tag 00E1..00EC = CABANG 1..12; main-line wait tag 01E1..01EC = \"main\" (main loop, no line). Also e.g. {\"STATION_SCB\": \"point_1\"}. Without any of these the first fork / C-tag (00AA, 00C1 ...) picks the line.",
+    "_comment_traffic": "Traffic control (README 11b): the AGV drives only up to the last RELEASED node of its order. At that tag (more nodes not released) it slows down with DECEL_RATE and waits, brakes on, still RUNNING; an order update releasing more nodes drives it on (no START). A node read that is not released (wait tag missed) = hard stop. Before every merge: SLOW tag 0014, then the wait tag (double tag) 00En in branch n and 01En on the main line, exit tag 00Fn after the merge.",
+    "NODE_TARGETS": {"00E1": "point_1", "00E2": "point_2", "00E3": "point_3", "00E4": "point_4", "00E5": "point_5", "00E6": "point_6", "00E7": "point_7", "00E8": "point_8", "00E9": "point_9", "00EA": "point_10", "00EB": "point_11", "00EC": "point_12", "01E1": "main", "01E2": "main", "01E3": "main", "01E4": "main", "01E5": "main", "01E6": "main", "01E7": "main", "01E8": "main", "01E9": "main", "01EA": "main", "01EB": "main", "01EC": "main"},
+    "_comment_battery": "KIM2A has no battery reading: this fixed value is reported as batteryCharge.",
+    "BATTERY_CHARGE": 100,
+    "FACTSHEET": {"seriesName": "AGV KIM2A", "seriesDescription": "Magnetic tape AGV with RFID route tags (IGP)", "agvClass": "CARRIER", "maxLoadMass": 0, "accelerationMax": 0.5, "decelerationMax": 0.5, "width": 0, "length": 0, "heightMin": 0, "heightMax": 0}
+  },
   "hmi": {
     "_comment": "Web HMI: operator sees HOME, MANUAL, ERRORS; ENGINEER button + this 4-digit PIN shows every page. Engineering mode ends after ENGINEER_TIMEOUT_S unused.",
     "ENGINEER_PIN": "5555",

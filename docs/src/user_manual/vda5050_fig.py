@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""VDA 5050 figure for the User Manual (vector SVG, inlined by build.py).
+"""VDA 5050 figures for the User Manual (vector SVG, inlined by build.py).
 
-    python3 docs/src/user_manual/vda5050_fig.py      -> fig/vda5050_flow.svg
+    python3 docs/src/user_manual/vda5050_fig.py      -> fig/vda5050_flow.svg, fig/vda5050_traffic.svg
 """
 import os
 
@@ -73,6 +73,68 @@ def flow():
     return s
 
 
+def tag(s, x, y, t, color, below):
+    s.rect(x - 13, y - 9, 26, 18, fill=color, stroke=INK, sw=1.2, rx=3)
+    s.text(x, y + (34 if below else -18), t, 14, "middle", "bold")
+
+
+def traffic():
+    s = Svg(1000, 610)
+    # zone under the tape: from the clearance points to the exit tag
+    s.add(f'<path d="M430 120 L810 120" fill="none" stroke="#f2c4c4" stroke-width="30"/>')
+    s.add(f'<path d="M452 236 C 470 170 520 120 600 120" fill="none" stroke="#f2c4c4" stroke-width="30"/>')
+    s.text(705, 178, "SHARED ZONE: one AGV at a time", 13.5, "middle", "bold", DARK_RED)
+    # tape
+    s.line([(40, 120), (960, 120)], stroke=INK, sw=7)
+    s.add(f'<path d="M40 300 L340 300 C 450 300 480 120 600 120" fill="none" stroke="{INK}" stroke-width="7"/>')
+    arrow(s, 50, 60, 150, INK)
+    s.text(160, 65, "travel direction", 13, fill=GREY, italic=True)
+    s.text(40, 152, "MAIN LINE", 13, weight="bold", fill=GREY)
+    s.text(40, 335, "CABANG 1", 13, weight="bold", fill=GREY)
+    # clearance points
+    for x1, y1, x2, y2 in ((430, 100, 430, 140), (440, 228, 466, 244)):
+        s.line([(x1, y1), (x2, y2)], stroke=RED, sw=3)
+    s.text(430, 92, "clearance", 11.5, "middle", fill=RED)
+    s.text(478, 262, "clearance", 11.5, fill=RED)
+    # tags: main line (labels above), branch (labels below)
+    tag(s, 230, 120, "", PALE, False); s.text(230, 102, "0014", 14, "middle", "bold")
+    s.text(230, 160, "SLOW", 12, "middle", fill=GREY)
+    tag(s, 330, 120, "", "#f6c445", False); tag(s, 360, 120, "", "#f6c445", False)
+    s.text(345, 102, "01E1 ×2", 14, "middle", "bold"); s.text(345, 160, "wait (main)", 12, "middle", fill=GREY)
+    tag(s, 820, 120, "", "#f6c445", False)
+    s.text(820, 102, "00F1", 14, "middle", "bold"); s.text(820, 160, "exit: zone free", 12, "middle", fill=GREY)
+    tag(s, 150, 300, "", PALE, True); s.text(150, 282, "0014", 14, "middle", "bold")
+    s.text(150, 335, "SLOW", 12, "middle", fill=GREY)
+    tag(s, 250, 300, "", "#f6c445", True); tag(s, 280, 300, "", "#f6c445", True)
+    s.text(265, 282, "00E1 ×2", 14, "middle", "bold"); s.text(265, 335, "wait (branch)", 12, "middle", fill=GREY)
+    s.rect(640, 230, 330, 92, fill="#fff", stroke=GREY, sw=1)
+    s.add('<rect x="656" y="246" width="18" height="14" fill="#f6c445" stroke="#222" stroke-width="1"/>')
+    s.text(684, 258, "new traffic tag (unique ID)", 12.5)
+    s.add(f'<rect x="656" y="270" width="18" height="14" fill="{PALE}" stroke="#222" stroke-width="1"/>')
+    s.text(684, 282, "SLOW tag 0014 (stop within ~0.1 m)", 12.5)
+    s.line([(665, 296), (665, 312)], stroke=RED, sw=3)
+    s.text(684, 308, "the stop must end before this", 12.5)
+    # the three steps
+    steps = [("1", "Both AGVs ask", "Each order is released only", "up to its wait tag (base);", "the zone is the horizon."),
+             ("2", "One gets the zone", "Fleet: order update releases", "the zone. The other AGV stops", "at its wait tag and waits."),
+             ("3", "Exit tag 00F1", "Zone free: the waiting AGV", "gets its update and drives", "on by itself (no START).")]
+    for i, (n, a, b, c, d) in enumerate(steps):
+        x = 20 + i * 330
+        s.rect(x, 380, 300, 150, fill=LIGHT if n == "2" else "#fff", stroke=DARK_RED if n == "2" else INK, sw=1.8)
+        s.add(f'<circle cx="{x + 28}" cy="410" r="16" fill="{RED}"/>')
+        s.text(x + 28, 416, n, 16, "middle", "bold", "#fff")
+        s.text(x + 54, 416, a, 14.5, weight="bold")
+        for k, line in enumerate((b, c, d)):
+            s.text(x + 16, 452 + k * 22, line, 13)
+        if i < 2:
+            arrow(s, x + 303, 455, x + 327, INK)
+    s.text(500, 568, "Missed wait tag: the AGV reads a node that is not released (00F1) and stops at once.", 13,
+           "middle", "bold", DARK_RED)
+    s.text(500, 592, "Broker lost while waiting: the AGV keeps waiting.", 13, "middle", "bold", DARK_RED)
+    return s
+
+
 if __name__ == "__main__":
     flow().save(os.path.join(HERE, "fig", "vda5050_flow.svg"), "VDA 5050 fleet manager flow")
-    print("written fig/vda5050_flow.svg")
+    traffic().save(os.path.join(HERE, "fig", "vda5050_traffic.svg"), "VDA 5050 traffic control at a merge")
+    print("written fig/vda5050_flow.svg, fig/vda5050_traffic.svg")

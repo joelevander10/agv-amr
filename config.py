@@ -413,9 +413,9 @@ VDA_NODE_TARGETS    = dict(_vda.get("NODE_TARGETS", {}) or {})
 VDA_BATTERY_CHARGE  = float(_vda.get("BATTERY_CHARGE", 100.0))
 VDA_FACTSHEET       = dict(_vda.get("FACTSHEET", {}) or {})
 for _k, _v in VDA_NODE_TARGETS.items():
-    if not (str(_v).startswith("point_") or any(s.get("trigger", {}).get("requires_target") == _v
+    if not (str(_v).startswith("point_") or str(_v) == "main" or any(s.get("trigger", {}).get("requires_target") == _v
                                                 for s in _params.get("sequences", []))):
-        raise ValueError(f"vda5050.NODE_TARGETS {_k!r} -> {_v!r}: not a fork target (point_n)")
+        raise ValueError(f"vda5050.NODE_TARGETS {_k!r} -> {_v!r}: not a fork target (point_n) or \"main\"")
 
 # ── Hardware poll intervals ────────────────────────────────────────────────────
 _timing = _params.get("timing", {})

@@ -943,8 +943,13 @@ function fetchState() {
         if (vda.order_id) t += ' · ORDER ' + vda.order_id + (vda.line ? ' → ' + vda.line : '');
         if (vda.waiting_start) t += ' · PRESS START';
         if (vda.paused) t += ' · PAUSED';
+        const wr = vda.wait_release;
+        if (wr) t += wr.overrun ? ' · STOPPED: ' + wr.node + ' NOT RELEASED (wait tag missed)'
+                                : ' · WAIT FOR RELEASE at ' + wr.node;
+        else if (vda.released_to) t += ' · released to ' + vda.released_to;
         vdaEl.textContent = t;
-        vdaEl.style.color = !vda.connected ? '#808080' : vda.paused ? '#c00000' : vda.waiting_start ? '#a05000' : '#006000';
+        vdaEl.style.color = !vda.connected ? '#808080' : (vda.paused || (wr && wr.overrun)) ? '#c00000'
+                          : (vda.waiting_start || wr) ? '#a05000' : '#006000';
       } else {
         vdaEl.style.display = 'none';
       }

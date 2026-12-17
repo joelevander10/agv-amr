@@ -146,6 +146,15 @@ class AMRState:
         self.vda_pause          = False   # startPause: AUTO holds on the spot (RUNNING stays)
         self.vda_cancel_request = False   # cancelOrder: end AUTO -> ARMED (only acted on while RUNNING)
         self.vda_status         = None    # for the HMI
+        # Traffic control: the AGV drives only up to the last RELEASED node of
+        # its order. vda_wait_release (dict: node, next, overrun) = stop and
+        # hold there until an order update releases more nodes. Set at once by
+        # rfid_processor when a tag in vda_stop_tags (last released node with
+        # unreleased nodes after it) or vda_horizon_tags (unreleased = overrun)
+        # is read; set / cleared by core/vda5050.py.
+        self.vda_wait_release   = None
+        self.vda_stop_tags      = frozenset()
+        self.vda_horizon_tags   = frozenset()
         self.last_run_end       = None    # why AUTO last ended: "homepost" | "reset" | "cancel"
         self.cycle              = None    # cycle time homepost -> homepost (core/cycle_timer.py), for the HMI
         self.cycle_timer        = None

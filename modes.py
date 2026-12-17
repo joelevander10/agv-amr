@@ -141,6 +141,7 @@ async def auto_mode(state, engine=None):
     start_pair_last      = 0.0    # last time a marker was seen while leaving that pair
     blend_v0             = 0.0    # speed when the speed mode changed
     frame_t              = None   # perf_counter of the previous sensor frame
+    release_held         = False  # VDA 5050: stopped at the last released node, brakes on
 
     recorder = RunRecorder()
     recorder.start()
@@ -178,6 +179,32 @@ async def auto_mode(state, engine=None):
                     was_sequence_stopped = True
                 await asyncio.sleep(config.DT)
                 continue
+
+            # ── VDA 5050 traffic: wait for release ────────────────────────────
+            # The AGV read its last released node (core/vda5050.py,
+            # rfid_processor): it slows down with DECEL_RATE (speed ramp below,
+            # still steering) and then holds with the brakes on, still RUNNING,
+            # until the fleet manager releases more nodes; then it drives on by
+            # itself (no START). Reading a node that is NOT released (wait tag
+            # missed) = hard stop at once.
+            _wr = state.vda_wait_release
+            if _wr and (release_held or _wr.get("overrun")):
+                if not release_held:
+                    logger.error("[AUTO] node %s is NOT released (wait tag missed?) — hard stop",
+                                 _wr.get("node"))
+                    await motion.set_brake(state)
+                    current_target_speed = 0.0
+                    state.target_speed   = 0.0
+                    pid.reset()
+                    last_valid_pv = None
+                    ff_filtered   = 0.0
+                    release_held  = True
+                await asyncio.sleep(config.DT)
+                continue
+            if release_held:
+                logger.info("[AUTO] released by the fleet manager — driving on")
+                await motion.set_forward(state, 0.0)
+                release_held = False
 
             # ── Sequence stop ─────────────────────────────────────────────────
             if state.sequence_stop:
@@ -424,6 +451,8 @@ async def auto_mode(state, engine=None):
                     lidar_cap = target_speed * config.LIDAR_OUTER_PERCENT / 100.0
                 if lidar_cap is not None and target_speed > lidar_cap:
                     target_speed = lidar_cap
+                if _wr:
+                    target_speed = 0.0            # VDA 5050: brake to the wait point
                 if current_target_speed < target_speed:
                     current_target_speed += config.accel_rate(state.speed_mode) * _rdt
                     if current_target_speed > target_speed:
@@ -440,6 +469,18 @@ async def auto_mode(state, engine=None):
                     current_target_speed -= decel_rate * _rdt
                     if current_target_speed < target_speed:
                         current_target_speed = target_speed
+
+                if _wr and current_target_speed <= 0.0:
+                    logger.warning("[AUTO] stopped at %s — waiting for release by the fleet manager "
+                                   "(next node %s)", _wr.get("node"), _wr.get("next"))
+                    await motion.set_brake(state)
+                    state.target_speed = 0.0
+                    pid.reset()
+                    last_valid_pv = None
+                    ff_filtered   = 0.0
+                    release_held  = True
+                    await asyncio.sleep(config.DT)
+                    continue
 
                 base_rpm = motion.mps_to_rpm(current_target_speed)
 

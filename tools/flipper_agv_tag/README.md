@@ -23,7 +23,7 @@ say "API mismatch": update the Flipper to that Unleashed release, or rebuild (be
 | Menu | What it does |
 |---|---|
 | **Read tag** | Hold the tag flat on the back of the Flipper. Shows `AGV tag 00AC`, its route name, block 0 and block 2 with **OK** (the TZBOT will read it) or **BAD!** (wrong check value, the TZBOT will not). **Copy** = write the same number to another tag; on a BAD tag the button is **Fix** = rewrite this tag correctly. **Again** = read the next tag. |
-| **Write route tag** | List of all AGV1 route tags (speed zones, forks 1–12, lines 1–12, track, branch exit, straight zone, stations, checkpoint, homepost). Pick one, hold the tag to the Flipper. |
+| **Write route tag** | List of all AGV1 route tags (speed zones, forks 1–12, lines 1–12, track, branch exit, straight zone, stations, checkpoint, homepost) and, since version 1.2, the fleet-manager traffic tags: Wait branch 1–12 (`00E1`…`00EC`), Wait main 1–12 (`01E1`…`01EC`), Exit merge 1–12 (`00F1`…`00FC`). Pick one, hold the tag to the Flipper. |
 | **Write number (hex)** | Type any number, e.g. `00 15`, then hold the tag. |
 
 After a write the app reads the tag again and shows **Written 00AC — Read back: OK** with both blocks

@@ -650,7 +650,7 @@ The AGV can be driven by a fleet manager (master control) over **VDA 5050 2.0.0*
 
 | Topic | Direction | What |
 |---|---|---|
-| `order` | fleet → AGV | Route as nodes (= RFID tags) and edges (= tape). The first node that is a line (`00AA`/`00C1` …, `point_1`, a line name, or `NODE_TARGETS`) selects the line like HOME; the operator then presses **START on the AGV** (`START_ON_ORDER` false; HOME shows PRESS START). Finished at the homepost. |
+| `order` | fleet → AGV | Route as nodes (= RFID tags) and edges (= tape). The line (like HOME): the first node that names one (`NODE_TARGETS` such as branch wait tag `00E1` → CABANG 1, `point_1`, a line name); else a main-line wait tag `01E1` … (`"main"`) = main loop; else the first fork / C-tag (`00AA`/`00C1` …). An order update keeps the line; the operator then presses **START on the AGV** (`START_ON_ORDER` false; HOME shows PRESS START). Finished at the homepost. |
 | `instantActions` | fleet → AGV | `startPause` (hold on the spot, brakes on, stays RUNNING), `stopPause`, `cancelOrder` (end AUTO → ARMED), `stateRequest`, `factsheetRequest` |
 | `state` | AGV → fleet | Every change and every `STATE_PERIOD_S`: order, last tag (`lastNodeId`), nodes still to go, driving, paused, errors, E-stop, mode |
 | `connection` | AGV → fleet | ONLINE / OFFLINE / CONNECTIONBROKEN (MQTT last will), retained |
@@ -659,7 +659,7 @@ The AGV can be driven by a fleet manager (master control) over **VDA 5050 2.0.0*
 Safety: orders are refused in MANUAL, EMERGENCY and SYSTEM ERROR and while AUTO already runs without an order; nothing
 from the fleet can clear an emergency (cancelOrder is not a RESET). A RESET on the AGV ends a fleet pause; RESET while
 an order runs ends the order. Node / edge actions (pick, drop …) are not supported yet and are reported FAILED. HOME
-shows **FLEET: ONLINE · ORDER … → line · PRESS START / PAUSED** next to CABANG AKTIF.
+shows **FLEET: ONLINE · ORDER … → line · PRESS START / PAUSED / WAIT FOR RELEASE** next to CABANG AKTIF.
 
 **Setup (broker on the AGV PC):**
 ```bash
@@ -677,8 +677,59 @@ broker for several AGVs, set `BROKER_HOST` to its IP and give every AGV its own 
 pip install paho-mqtt flask
 python3 tools/vda5050_fleet_test.py --broker <AGV IP>      # open http://localhost:8090
 ```
-It lists every AGV on the broker with its state; choose a line → **SEND ORDER** (`<last tag> → line tags → 0000`),
-**PAUSE / RESUME / CANCEL ORDER**.
+It lists every AGV on the broker with its state; choose a line or the main loop → **SEND ORDER**,
+**PAUSE / RESUME / CANCEL ORDER**, and runs the traffic manager below (`--merges`, `--virtual`, `--routes`: see
+`--help`).
+
+### Traffic control (two or more AGVs on one route)
+
+The fleet manager decides who goes first; the AGV only obeys **released** nodes. An order's nodes up to the last
+released one are the *base*, the rest the *horizon* (`released: false`). The AGV:
+
+* reads its **last released node** while later nodes are not released → slows down with `DECEL_RATE`, holds with
+  the brakes on, still RUNNING. State: `driving` false, `newBaseRequest` true, info `waitingForRelease`. HOME:
+  **WAIT FOR RELEASE at 01E1** (amber).
+* gets an **order update** (same `orderId`, `orderUpdateId` + 1, starting at that last released node) releasing more →
+  drives on by itself, no START. If the update comes before it gets there, it does not stop at all.
+* reads a node that is **not released** (wait tag missed) → hard stop at once, error `nodeNotReleased`, red on HOME;
+  it drives on when the fleet releases that part.
+* keeps waiting if the broker is lost. RESET / cancelOrder end AUTO as usual; PAUSE still works.
+* An order with every node released behaves exactly as before.
+
+**Tags at each merge** (merge k = where CABANG k joins the main line again; IDs are free on the route):
+
+| Tag | Where | k = 1 … 12 |
+|---|---|---|
+| Branch wait | in branch k, before the merge | `00E1` … `00E9`, `00EA`, `00EB`, `00EC` |
+| Main-line wait | on the main line, before merge k | `01E1` … `01EC` |
+| Exit | on the main line after the merge, both AGVs fully clear | `00F1` … `00FC` |
+
+![Traffic tags at a merge](docs/images/traffic_merge.png)
+
+* Put a **SLOW tag `0014` before every wait tag**: at SLOW the AGV stops within ~0.1 m of the tag (MEDIUM 0.5 m/s
+  needs ~0.85 m at 0.15 m/s²). The stop must end before the **clearance point** (where the branch is AGV width +
+  0.3 m from the main line).
+* Lay wait tags as **double tags** (same ID 20–30 cm apart): one missed read is then harmless.
+* Every node in an order needs a **unique ID**. Tags that repeat (`0014`, `0015`, `00BB` …) do their speed / track
+  job but are never nodes. Do not use fork / C-tags of other lines as nodes in a main-loop order — the line is taken
+  from the wait tags (`NODE_TARGETS` in the profile: `00Ek` → `point_k`, `01Ek` → `"main"`).
+* Both AGVs must use the **same broker** (AGV2 profile: `vda5050.BROKER_HOST` = the broker PC, `ENABLED` true,
+  `SERIAL_NUMBER` KIM2A-2).
+
+**Test fleet traffic manager** (`tools/fleet_traffic.py`): one AGV per merge zone. An order is sent released up to
+its first wait tag; an AGV that is RUNNING and has passed the node before that wait tag asks for the zone; a free zone
+goes to the asker chosen by the **priority rule** (first come first served / main line first / branch first / AGV
+priority number); the AGV gets the zone by an order update up to its next wait tag; the zone is free again when it
+reports the exit tag. An AGV asks for its next zone only after leaving the previous one, so there is no deadlock.
+
+```bash
+python3 tools/vda5050_fleet_test.py --broker <broker IP> --merges 1            # merge 1 has its tags laid
+python3 tools/vda5050_fleet_test.py --broker <broker IP> --merges 1 --virtual 1   # + a virtual AGV to test with one real AGV
+```
+Default routes assume each branch joins the main line right after itself (fork k, branch k, merge k, fork k+1 …):
+main loop `0000 → 01E1 → 00F1 → … → 0000`, line k `… → 00Ek → 00Fk → …`. Other layouts: `--routes routes.json`
+(`{"point_1": ["0000", "00E1", "00F1", "0000"], "main": [...]}`). The virtual AGV
+(`tools/vda5050_virtual_agv.py`) runs the real AGV's VDA 5050 code and reads one tag every 3 s.
 
 ## 12. PLC interface
 
