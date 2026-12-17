@@ -54,6 +54,7 @@ class SequenceEngine:
 
         # name → epoch at which the cooldown expires (0.0 = never triggered yet)
         self._cooldowns: dict = {}
+        self._skip_log: dict = {}       # sequence name -> (reason, monotonic) of the last INFO "NOT run"
 
         # rfid_then_marker: name → seq_def for sequences that have been RFID-armed
         # and are waiting for their marker
@@ -119,9 +120,11 @@ class SequenceEngine:
 
     def _category_enabled(self, seq: dict) -> bool:
         """True if the feature flag for this sequence's category is on."""
-        if self._category(seq) == "navigation":
-            return config.NAV_ENABLED
-        return config.SEQ_ENABLED
+        on = config.NAV_ENABLED if self._category(seq) == "navigation" else config.SEQ_ENABLED
+        if not on and self._state.current_mode == "running":
+            self._skip(seq, f"{'RFID navigation (NAV)' if self._category(seq) == 'navigation' else 'RFID sequences (SEQ)'}"
+                            " is switched OFF on PARAMS")
+        return on
 
     # ── Public trigger interface (called by rfid_processor and auto_mode) ────
 
@@ -272,6 +275,22 @@ class SequenceEngine:
 
     # ── Internal helpers ──────────────────────────────────────────────────────
 
+    def _skip(self, seq: dict, why: str):
+        """A matching trigger was ignored. RFID-triggered sequences are logged at
+        INFO (once per reason, then every 10 s) so "tag read but nothing
+        happened" can be seen in the normal log / ERRORS page; the rest at
+        DEBUG. Short waits (cooldown) stay at DEBUG."""
+        name = seq["name"]
+        rfid = seq.get("trigger", {}).get("type") in ("rfid", "rfid_then_marker")
+        last = self._skip_log.get(name)
+        now = time.monotonic()
+        if rfid and not why.startswith("cooldown") and (last is None or last[0] != why or now - last[1] > 10.0):
+            self._skip_log[name] = (why, now)
+            logger.info("[SEQ] tag %s: '%s' NOT run — %s",
+                        seq.get("trigger", {}).get("rfid_tag"), name, why)
+        else:
+            logger.debug("[SEQ] '%s' ignored — %s", name, why)
+
     def _check_preconditions(self, seq: dict, now: float) -> bool:
         """Returns True if the sequence may fire (mode + cooldown checks)."""
         # Branch gating (CABANG picked on the HMI / keypad):
@@ -282,6 +301,7 @@ class SequenceEngine:
         trig = seq.get("trigger", {})
         target = getattr(self._state, "selected_fork_target", None)
         if trig.get("requires_target") and trig["requires_target"] != target:
+            # Normal: another line's fork / C-tag on the way - no INFO spam.
             logger.debug("[SEQ] '%s' ignored — needs CABANG %s, selected %s",
                          seq["name"], trig["requires_target"], target)
             return False
@@ -292,8 +312,11 @@ class SequenceEngine:
 
         required_mode = seq.get("requires_mode")
         if required_mode and self._state.current_mode != required_mode:
-            logger.debug("[SEQ] '%s' ignored — mode is '%s', need '%s'",
-                         seq["name"], self._state.current_mode, required_mode)
+            if self._state.current_mode in ("running", "armed"):
+                self._skip(seq, f"mode is {self._state.current_mode}, needs {required_mode}")
+            else:
+                logger.debug("[SEQ] '%s' ignored — mode is '%s', need '%s'",
+                             seq["name"], self._state.current_mode, required_mode)
             return False
 
         # Optional "requires_speed": only fire in these speed modes (e.g. the
@@ -303,19 +326,16 @@ class SequenceEngine:
             if isinstance(req_speed, str):
                 req_speed = [req_speed]
             if self._state.speed_mode not in req_speed:
-                logger.debug("[SEQ] '%s' ignored — speed is %s, need %s",
-                             seq["name"], self._state.speed_mode, "/".join(req_speed))
+                self._skip(seq, f"speed is {self._state.speed_mode}, needs {'/'.join(req_speed)}")
                 return False
 
         cooldown_exp = self._cooldowns.get(seq["name"], 0.0)
         if now < cooldown_exp:
-            logger.debug("[SEQ] '%s' ignored — cooldown %.1fs remaining",
-                         seq["name"], cooldown_exp - now)
+            self._skip(seq, f"cooldown {cooldown_exp - now:.1f} s left")
             return False
 
         if self._active_sequence is not None:
-            logger.debug("[SEQ] '%s' ignored — '%s' already running",
-                         seq["name"], self._active_sequence)
+            self._skip(seq, f"sequence '{self._active_sequence}' is still running")
             return False
 
         return True
