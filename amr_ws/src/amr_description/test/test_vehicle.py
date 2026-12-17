@@ -65,7 +65,8 @@ def test_vehicle_file_matches_urdf_profile_and_footprint(profile):
 
 def test_amr_qr_specified_values():
     args = vehicle.xacro_args("amr-qr-01", SHARE)
-    assert float(args["laser_x"]) == pytest.approx(0.81)
+    # 0.81 with the nanoScan3; the Wonsor trial bracket (branch amr-wonsor) puts it at 0.770
+    assert float(args["laser_x"]) == pytest.approx(0.770)
     assert float(args["track_width"]) == pytest.approx(0.37652)
     assert float(args["chassis_length"]) == pytest.approx(1.18)
     assert float(args["chassis_width"]) == pytest.approx(0.675)

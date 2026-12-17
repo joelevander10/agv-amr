@@ -1,6 +1,36 @@
 # Wonsor LR-S005 mounts (trial)
 
-## Wall bracket: taped to a vertical face BEHIND the scanner
+## For AMR QA (meja 2 tingkat v3): `wonsor_amr_qa_bracket.step` / `.stl`
+
+Fitted to the AMR's STEP model. **Take off the steel nanoScan3 bracket first.** Then tape this
+printed L-bracket (3M VHB) to the plates behind it:
+- the lower frame plate: the bracket's lower back face;
+- the blue lidar plate: the raised pad on the upper back face. The pad makes up the 3 mm step
+  between the two plates, so both carry tape.
+
+The Wonsor stands upright on the shelf, bolted with **3 × M5 × 10 button head (ISO 7380)** from
+below. Their heads sit in 3.2 mm counterbores, so the underside stays flat.
+
+Checked against the CAD (no part touches):
+
+| | |
+|---|---|
+| Scanner top vs the front cover's lower edge | 4.5 mm clear |
+| Shelf bottom vs the bumper's top edge | 2.2 mm clear |
+| Shelf sides vs the bumper's front lips | about 4 mm each side (the shelf is 110 mm wide, the back plate 130 mm) |
+| Scan plane | 125 mm above the floor, through the front opening. Clear of the AMR's own body to ±105° |
+| Scanner front | about where the old bracket's front edge was |
+| Cable | The connector points back into a 48 × 32 mm cut-out in the bracket, which lines up with the opening in the frame plate behind it |
+
+**Software, on the amr-wonsor branch**, in `amr_description/config/vehicle.amr-qr-01.yaml`:
+`laser_x: 0.770` and `laser_z: 0.035`. That is the rotation axis 0.770 m ahead of the drive
+axle and the scan plane 125 mm above the floor. Measure on the AMR afterwards, from the
+engraved **+**.
+
+**Print it lying on its side** (a side face on the bed), so the L-shape lies in every layer. Use
+PETG or ASA, 5 walls, 40 %+ infill, no supports.
+
+## Generic wall bracket: taped to a vertical face BEHIND the scanner
 
 `wonsor_wall_bracket.step` / `.stl`: an L-bracket, 145 × 130 × 110 mm. The back plate (130 ×
 110 mm) goes on the AMR's vertical face with **3M VHB tape**. The scanner bolts onto the shelf
@@ -30,7 +60,8 @@ the AMR.
 | `wonsor_tape_adapter.step` / `.stl` | The plate |
 | `wonsor_fit_test_2mm.step` / `.stl` | 2 mm plate with only the holes and markings: print it first to check the holes line up |
 | `wonsor_mount.py` | CadQuery source. Change `HOLE_FRONT`, `HOLE_REAR`, `T` and run it again |
-| `wonsor_wall_bracket.py` | CadQuery source of the wall bracket (uses `wonsor_mount.py`) |
+| `wonsor_wall_bracket.py` | CadQuery source of the generic wall bracket (uses `wonsor_mount.py`) |
+| `wonsor_amr_qa_bracket.py` | CadQuery source of the AMR QA bracket (uses `wonsor_mount.py`) |
 
 - **Holes** come from the manual's drawing (§3): one M5 on the centre line 26 mm ahead of the
   rotation axis, two at 34 mm behind it and 70 mm apart. The drawing does not give exact

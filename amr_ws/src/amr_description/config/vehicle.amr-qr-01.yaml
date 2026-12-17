@@ -19,9 +19,10 @@ xacro:
   # with footprint.amr-qr-01.yaml.
   chassis_x: 0.27
   chassis_z: 0.05            # MEASURE (visual only)
-  laser_x: 0.81              # specified: drive axle to lidar
+  laser_x: 0.770             # Wonsor trial (branch amr-wonsor): the printed AMR QA bracket from the
+                             # STEP model puts its axis 0.770 m ahead of the axle (nanoScan3: 0.81)
   laser_y: 0.0               # MEASURE (assumed on the centreline)
-  laser_z: 0.02              # MEASURE: scan-plane height above the floor minus 0.09
+  laser_z: 0.035             # Wonsor trial: scan plane 125 mm above the floor (nanoScan3: 0.02)
   laser_yaw: 0.0             # VERIFY
   imu_x: 0.0                 # specified: at the axle centre
   imu_y: 0.0

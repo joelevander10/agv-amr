@@ -23,11 +23,13 @@ SHELF_T = 10.0  # 5.5 counterbore + 4.5 under the screw head
 FRONT_EXTRA = 8.0  # shelf ahead of the scanner
 WIDTH = 130.0  # along Y; the back plate is as wide (tape area)
 BACK_T = 8.0
-BACK_H = 110.0  # back plate height, DOWN from the shelf's top face (tape area WIDTH x BACK_H)
-LEG_DOWN = True  # False: the back plate goes UP behind the scanner (stays below the scan plane)
+BACK_H = 110.0  # LEG_DOWN: back plate height, down from the shelf's top face
+LEG_DOWN = False  # True: the back plate hangs below the shelf; False: it rises behind the scanner
+BACK_UP = 136.5  # not LEG_DOWN: back plate top above the shelf's top face (behind the scanner the
+# Wonsor is blind - it scans 45..315 deg - so the plate may rise above the scan plane)
 GUSSET_T = 8.0
 GUSSET_X = 70.0  # how far forward the gussets reach under the shelf
-CABLE_SLOT = (34.0, 50.0)  # X x Y slot in the shelf behind the scanner, for the cable
+CABLE_SLOT = None  # (X, Y) slot in the shelf behind the scanner for the cable; None = none
 ENGRAVE = 0.6
 
 X_WALL = BODY_X_REAR - GAP
@@ -44,8 +46,7 @@ def bracket():
     if LEG_DOWN:
         back = box(X_WALL, X_WALL + BACK_T, -Y1, Y1, -BACK_H, 0.0)
     else:
-        top = min(BACK_H - SHELF_T, SCAN_PLANE_Z - 15.0)  # never into the scan plane
-        back = box(X_WALL, X_WALL + BACK_T, -Y1, Y1, -SHELF_T, top)
+        back = box(X_WALL, X_WALL + BACK_T, -Y1, Y1, -SHELF_T, BACK_UP)
     b = shelf.union(back)
     # gussets: right triangles under the shelf (LEG_DOWN) or above it at the sides (up)
     for yc in (-Y1 + GUSSET_T / 2, Y1 - GUSSET_T / 2):
@@ -66,11 +67,12 @@ def bracket():
         cb = cb.union(slot2d(base(), x, y, 2 * SLOT, CBORE_D, False).extrude(CBORE_H + 1))
     b = b.cut(tool).cut(cb)
     # cable slot behind the scanner
-    sx, sy = CABLE_SLOT
-    xc = (X_WALL + BACK_T + BODY_X_REAR) / 2
-    b = b.cut(base().center(xc, 0).slot2D(sy, sx, angle=90).extrude(SHELF_T + 2))
+    if CABLE_SLOT:
+        sx, sy = CABLE_SLOT
+        xc = (X_WALL + BACK_T + BODY_X_REAR) / 2
+        b = b.cut(base().center(xc, 0).slot2D(sy, sx, angle=90).extrude(SHELF_T + 2))
     # cable-tie slots in the back plate, for a backup strap
-    for zc in ((-BACK_H + 15, -40) if LEG_DOWN else (15,)):
+    for zc in ((-BACK_H + 15, -40) if LEG_DOWN else (BACK_UP - 15, BACK_UP - 55)):
         for yc in (-Y1 + 18, Y1 - 18):
             b = b.cut(
                 cq.Workplane("YZ").workplane(offset=X_WALL - 1).center(yc, zc).slot2D(12, 5, angle=90).extrude(BACK_T + 2)
