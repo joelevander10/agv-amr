@@ -298,7 +298,7 @@
       "requires_mode": "running"
     },
     {
-      "_comment": "MEDIUM CURVE (2026-12-17, was SLOW zone 2): put 001C at the start of a curve driven at MEDIUM. MEDIUM speed with the responsive MEDIUM CURVE gains (pid_tuning *_MEDIUM_CURVE, PARAMS > PID GAINS - MEDIUM CURVE) until the next speed change; put 0015 (MEDIUM, calm straight gains) on the straight after the curve.",
+      "_comment": "MEDIUM CURVE (2026-12-17, was SLOW zone 2): put 001C at the start of a curve driven at MEDIUM. MEDIUM speed with the responsive MEDIUM CURVE gains (pid_tuning *_MEDIUM_CURVE, PARAMS > PID GAINS - MEDIUM CURVE) until the next speed change; put 0015 (MEDIUM, calm straight gains) on the straight after the curve. Inside the curve the speed counts as MEDIUM_CURVE: the MEDIUM marker rules (left -> HIGH, right -> SLOW) do not act there.",
       "name": "medium_curve",
       "category": "navigation",
       "trigger": { "type": "rfid", "rfid_tag": "001C" },

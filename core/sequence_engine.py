@@ -281,13 +281,16 @@ class SequenceEngine:
         happened" can be seen in the normal log / ERRORS page; the rest at
         DEBUG. Short waits (cooldown) stay at DEBUG."""
         name = seq["name"]
-        rfid = seq.get("trigger", {}).get("type") in ("rfid", "rfid_then_marker")
+        rfid = (seq.get("trigger", {}).get("type") in ("rfid", "rfid_then_marker")
+                or "MEDIUM_CURVE" in why)          # a marker ignored in a MEDIUM curve: show it too
         last = self._skip_log.get(name)
         now = time.monotonic()
         if rfid and not why.startswith("cooldown") and (last is None or last[0] != why or now - last[1] > 10.0):
             self._skip_log[name] = (why, now)
-            logger.info("[SEQ] tag %s: '%s' NOT run — %s",
-                        seq.get("trigger", {}).get("rfid_tag"), name, why)
+            trg = seq.get("trigger", {})
+            what = (f"tag {trg.get('rfid_tag')}" if trg.get("rfid_tag")
+                    else f"{trg.get('marker_side', '?')} marker")
+            logger.info("[SEQ] %s: '%s' NOT run — %s", what, name, why)
         else:
             logger.debug("[SEQ] '%s' ignored — %s", name, why)
 
@@ -321,12 +324,18 @@ class SequenceEngine:
 
         # Optional "requires_speed": only fire in these speed modes (e.g. the
         # marker pair that slows HIGH -> MEDIUM is ignored at other speeds).
+        # MEDIUM with the curve gains (tag 001C) counts as "MEDIUM_CURVE", so
+        # the MEDIUM marker rules (left -> HIGH, right -> SLOW) do not act
+        # inside a MEDIUM curve; list "MEDIUM_CURVE" to let a rule act there.
         req_speed = seq.get("requires_speed")
         if req_speed:
             if isinstance(req_speed, str):
                 req_speed = [req_speed]
-            if self._state.speed_mode not in req_speed:
-                self._skip(seq, f"speed is {self._state.speed_mode}, needs {'/'.join(req_speed)}")
+            speed = self._state.speed_mode
+            if speed == "MEDIUM" and getattr(self._state, "curve_gains", False):
+                speed = "MEDIUM_CURVE"
+            if speed not in req_speed:
+                self._skip(seq, f"speed is {speed}, needs {'/'.join(req_speed)}")
                 return False
 
         cooldown_exp = self._cooldowns.get(seq["name"], 0.0)

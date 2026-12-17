@@ -512,7 +512,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
 <table class="keep"><colgroup><col style="width:14%"><col style="width:16%"><col style="width:12%"><col style="width:58%"></colgroup>
   <tr><th><b>Tag</b></th><th><b>Speed</b></th><th><b>Cooldown</b></th><th><b>Use</b></th></tr>
   <tr><td><b>0014</b></td><td>SLOW</td><td>—</td><td>Before curves and stations (no curve feed-forward)</td></tr>
-  <tr><td><b>001C</b></td><td>MEDIUM curve</td><td>—</td><td>Start of a curve driven at MEDIUM: MEDIUM with the responsive MEDIUM CURVE gains until the next speed change. Put 0015 on the straight after the curve (calm MEDIUM gains again).</td></tr>
+  <tr><td><b>001C</b></td><td>MEDIUM curve</td><td>—</td><td>Start of a curve driven at MEDIUM: MEDIUM with the responsive MEDIUM CURVE gains until the next speed change; the MEDIUM marker rules do not act in the curve. Put 0015 on the straight after the curve (calm MEDIUM gains, markers act again).</td></tr>
   <tr><td><b>0015</b></td><td>MEDIUM</td><td>—</td><td>Medium-speed sections</td></tr>
   <tr><td><b>0016</b></td><td>HIGH</td><td>—</td><td>Long straights</td></tr>
 </table>
@@ -652,7 +652,7 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
 <h2>9.1 Live tuning</h2>
 <p>PARAMS → LIVE TUNING changes speeds, ramps, PID gains, clamps, wheel balance and feedforward. Press <b>APPLY</b>: the values work at once and are saved on the AGV in <code>data/tuning_agv1_kim.json</code>, which overrides the profile after a restart. <b>RESET TO PROFILE</b> deletes the saved file. Tuning is locked while RUNNING, in EMERGENCY and during the auto-tune.</p>
 <h4>MEDIUM: straight and curve gains</h4>
-<p>MEDIUM has two PID gain sets. <b>PID GAINS — MEDIUM (straight)</b> (KP 1.15, TD 0.30, N 20) is calm, for MEDIUM on straights: after the HIGH → MEDIUM marker pair, tag 0015 and the line tags. <b>PID GAINS — MEDIUM CURVE</b> (KP 2.4, TD 1.651, N 30) is responsive, for curves driven at MEDIUM: tag <b>001C</b> at the start of the curve switches to it, and it stays until the next speed change. Put 0015 on the straight after the curve to go back to the calm gains. HOME shows <b>MEDIUM CURVE</b> in the speed field while the curve gains are in use. Strong curve gains on a straight make the AGV swing from side to side, which is why they are separate.</p>
+<p>MEDIUM has two PID gain sets. <b>PID GAINS — MEDIUM (straight)</b> (KP 1.15, TD 0.30, N 20) is calm, for MEDIUM on straights: after the HIGH → MEDIUM marker pair, tag 0015 and the line tags. <b>PID GAINS — MEDIUM CURVE</b> (KP 2.4, TD 1.651, N 30) is responsive, for curves driven at MEDIUM: tag <b>001C</b> at the start of the curve switches to it, and it stays until the next speed change. Put 0015 on the straight after the curve to go back to the calm gains. HOME shows <b>MEDIUM CURVE</b> in the speed field while the curve gains are in use. Inside the curve the MEDIUM marker rules do not act (left marker → HIGH, right marker → SLOW); they work again after 0015. Strong curve gains on a straight make the AGV swing from side to side, which is why they are separate.</p>
 <div class="callout warn">
 <h4>Keep the profile up to date</h4>
 <p>Values changed on PARAMS live only on that AGV. Copy them into the profile (and the second AGV's profile) so a new installation or a RESET TO PROFILE does not bring back old values.</p>

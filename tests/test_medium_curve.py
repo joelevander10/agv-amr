@@ -32,3 +32,25 @@ def test_001c_uses_curve_gains_then_0015_calm(monkeypatch):
 def test_profile_values():
     assert (config.KP_MEDIUM, config.TD_MEDIUM) != (config.KP_MEDIUM_CURVE, config.TD_MEDIUM_CURVE)
     assert modes._mode_gains("HIGH", True)[:2] == (config.KP, config.TD)   # curve flag only matters at MEDIUM
+
+
+def test_medium_marker_rules_do_not_act_in_a_medium_curve(monkeypatch):
+    monkeypatch.setattr(config, "NAV_ENABLED", True)
+
+    async def go():
+        st = AMRState()
+        st.current_mode = "running"
+        st.speed_mode = "HIGH"
+        eng = SequenceEngine(st, config.SEQUENCES)
+        await eng.on_rfid_tag("001C")                  # MEDIUM curve
+        await asyncio.sleep(0.05)
+        await eng.on_marker("right_only", held_s=0.6)  # would be MEDIUM -> SLOW
+        await eng.on_marker("left_only", held_s=0.6)   # would be MEDIUM -> HIGH
+        await asyncio.sleep(0.05)
+        assert st.speed_mode == "MEDIUM" and st.curve_gains
+        await eng.on_rfid_tag("0015")                  # straight MEDIUM again
+        await asyncio.sleep(0.05)
+        await eng.on_marker("right_only", held_s=0.6)
+        await asyncio.sleep(0.05)
+        assert st.speed_mode == "SLOW"                 # marker rule acts on the straight
+    asyncio.run(go())
