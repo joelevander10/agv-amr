@@ -52,6 +52,7 @@ async def rfid_processor(state, engine):
     while True:
         tag = await state.rfid_queue.get()
         state.latest_rfid_tag = tag
+        state.rfid_tag_count += 1
         logger.debug("[RFID] Tag read: %s", tag)
 
         # PID auto-tune drives its own test — tags (speed zones, set_track,

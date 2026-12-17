@@ -17,7 +17,7 @@
 <table class="coverkv">
   <tr><td>Units</td><td>AGV1 KIM2A (profile <code>agv1_kim</code>) and AGV2 on Kayaba hardware (profile <code>agv2_kim</code>)</td></tr>
   <tr><td>Controller software</td><td>repo agv-amr, branch agv-kim2a (14 Dec 2026)</td></tr>
-  <tr><td>Edition</td><td>1.9 — 16 December 2026</td></tr>
+  <tr><td>Edition</td><td>2.0 — 17 December 2026</td></tr>
   <tr><td>Prepared by</td><td>Jo'el Evander</td></tr>
 </table>
 
@@ -356,6 +356,16 @@ agv1-kim ALL=(root) NOPASSWD: /usr/bin/systemctl restart agv-controller.service<
   <li>Report any warning seen on the ERRORS page or unusual behaviour to maintenance.</li>
 </ol>
 
+<h2>5.10 Fleet manager (VDA 5050)</h2>
+<p>A fleet manager (master control) can send the AGV on a trip over Wi-Fi with the <b>VDA 5050 2.0.0</b> standard: JSON messages through an MQTT broker (Mosquitto on the AGV PC, <code>vda5050</code> block in the profile). The route is a list of <b>nodes</b> (the RFID tags) and <b>edges</b> (the tape between them).</p>
+<table class="keep"><colgroup><col style="width:26%"><col style="width:74%"></colgroup>
+  <tr><th><b>From the fleet manager</b></th><th><b>What the AGV does</b></th></tr>
+  <tr><td>Order (nodes and edges)</td><td>Selects the line of the first line node (fork tag 00AA…, C-tag 00C1…, or line name) like Pilih Cabang, and in ARMED presses START. Each tag it passes is reported; the order is finished at the homepost.</td></tr>
+  <tr><td>startPause / stopPause</td><td>Holds AUTO on the spot with the brakes on (still RUNNING) / drives on. RESET on the AGV also ends the pause.</td></tr>
+  <tr><td>cancelOrder</td><td>Ends AUTO and goes back to ARMED, like RESET.</td></tr>
+  <tr><td>State (AGV → fleet)</td><td>Mode, last tag, tags still to go, driving / paused, errors, emergency, lidar stop: on every change and every 10 s.</td></tr>
+</table>
+<p>HOME shows <b>FLEET: ONLINE · ORDER … → line</b> (and <b>PAUSED</b>) next to CABANG AKTIF. Orders are refused in MANUAL, EMERGENCY and SYSTEM ERROR, and while AUTO runs without an order. The fleet manager can never clear an emergency: that is always RESET on the AGV. Pick / drop actions in orders are not supported yet. Without a real fleet manager, <code>python3 tools/vda5050_fleet_test.py --broker &lt;AGV IP&gt;</code> on any PC opens a test page (http://localhost:8090) to send orders and pause / resume / cancel; setup in the README, chapter 11b.</p>
 <h1>6. USB keypad</h1>
 <p>The USB keypad works like the panel and the MANUAL page. <b>Hold</b> keys act only while held; <b>press</b> keys act once. Keys for functions the AGV does not have are ignored with a log message.</p>
 <figure><img src="fig/p18_07.png" style="width:400pt"><figcaption>Figure 9. Keypad map by function.</figcaption></figure>

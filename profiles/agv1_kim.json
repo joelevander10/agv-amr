@@ -186,6 +186,22 @@
     "STRAIGHT_ZONE_MAX_M": 3.0
   },
 
+  "vda5050": {
+    "_comment": "VDA 5050 2.0.0 fleet manager link over MQTT (core/vda5050.py). Topics <INTERFACE_NAME>/v2/<MANUFACTURER>/<SERIAL_NUMBER>/order | instantActions | state | connection | factsheet. BROKER_HOST 127.0.0.1 = Mosquitto on this AGV PC (sudo apt install mosquitto; allow other PCs: see README). An order selects the line (first node that is a line: NODE_TARGETS, point_n, a line name, or a C-tag like 00C1) and presses START in ARMED (START_ON_ORDER). instantActions: startPause / stopPause / cancelOrder / stateRequest / factsheetRequest. MANUAL, EMERGENCY, SYSTEM ERROR refuse orders; nothing from the fleet can clear an emergency. Test fleet page: python3 tools/vda5050_fleet_test.py --broker <ip>.",
+    "ENABLED": true,
+    "BROKER_HOST": "127.0.0.1",
+    "BROKER_PORT": 1883,
+    "INTERFACE_NAME": "uagv",
+    "MANUFACTURER": "IGP",
+    "SERIAL_NUMBER": "KIM2A-1",
+    "STATE_PERIOD_S": 10,
+    "START_ON_ORDER": true,
+    "_comment_node_targets": "Extra node names for lines, e.g. {\"STATION_SCB\": \"point_1\"}. Without this, nodes 00C1..00CB / point_1.. / the line names already work.",
+    "NODE_TARGETS": {},
+    "_comment_battery": "KIM2A has no battery reading: this fixed value is reported as batteryCharge.",
+    "BATTERY_CHARGE": 100,
+    "FACTSHEET": {"seriesName": "AGV KIM2A", "seriesDescription": "Magnetic tape AGV with RFID route tags (IGP)", "agvClass": "CARRIER", "maxLoadMass": 0, "accelerationMax": 0.5, "decelerationMax": 0.5, "width": 0, "length": 0, "heightMin": 0, "heightMax": 0}
+  },
   "hmi": {
     "_comment": "Web HMI: operator sees HOME, MANUAL, ERRORS; ENGINEER button + this 4-digit PIN shows every page. Engineering mode ends after ENGINEER_TIMEOUT_S unused.",
     "ENGINEER_PIN": "5555",

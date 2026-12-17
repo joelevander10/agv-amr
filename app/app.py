@@ -211,6 +211,7 @@ def _build_state_snapshot():
         "sequence_request":     s.plc_sequence_request,
         "seq_pulse_active":     s.plc_sequence_request is not None,
         "latest_rfid_tag":      s.latest_rfid_tag,
+        "vda":                  getattr(s, "vda_status", None),
         "web_button_mode":      s.web_button_mode,
         "web_btn_manual":       s.web_btn_manual,
         "web_btn_emergency":    s.web_btn_emergency,

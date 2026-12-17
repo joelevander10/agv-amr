@@ -617,6 +617,7 @@
   <span id="fork-target-status"></span>
   <span class="drive-label" style="margin-left:20px;">CABANG AKTIF:</span>
   <span class="drive-value" id="fork-target-display">—</span>
+  <span id="vda-status" style="margin-left:20px;font-weight:bold;display:none"></span>
 </div>
 
 <div class="columns">
@@ -879,6 +880,20 @@ function fetchState() {
       const forkTarget = agv.selected_fork_target;
       const forkLabel  = forkTarget ? (CABANG_NAMES[forkTarget] || 'CABANG ' + forkTarget.replace('point_', '')) : '—';
       forkTargetEl.textContent = forkLabel;
+
+      // VDA 5050 fleet manager link (only when vda5050.ENABLED)
+      const vdaEl = document.getElementById('vda-status');
+      const vda = agv.vda;
+      if (vda && vda.enabled) {
+        vdaEl.style.display = 'inline';
+        let t = 'FLEET: ' + (vda.connected ? 'ONLINE' : 'OFFLINE (' + vda.broker + ')');
+        if (vda.order_id) t += ' · ORDER ' + vda.order_id + (vda.line ? ' → ' + vda.line : '');
+        if (vda.paused) t += ' · PAUSED';
+        vdaEl.textContent = t;
+        vdaEl.style.color = !vda.connected ? '#808080' : vda.paused ? '#c00000' : '#006000';
+      } else {
+        vdaEl.style.display = 'none';
+      }
 
       document.getElementById('ts').textContent = new Date().toLocaleTimeString();
     })

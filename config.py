@@ -392,6 +392,24 @@ WATCHDOG_DI_TIMEOUT_S   = _wd.get("DI_TIMEOUT_S",   1.0)
 WATCHDOG_CAN_TIMEOUT_S  = _wd.get("CAN_TIMEOUT_S",  1.0)
 WATCHDOG_RFID_TIMEOUT_S = _wd.get("RFID_TIMEOUT_S", 5.0)
 
+# ── VDA 5050 2.0.0 (fleet manager over MQTT, core/vda5050.py) ────────────────
+_vda = _params.get("vda5050", {}) or {}
+VDA_ENABLED         = bool(_vda.get("ENABLED", False))
+VDA_BROKER_HOST     = str(_vda.get("BROKER_HOST", "127.0.0.1"))
+VDA_BROKER_PORT     = int(_vda.get("BROKER_PORT", 1883))
+VDA_INTERFACE_NAME  = str(_vda.get("INTERFACE_NAME", "uagv"))
+VDA_MANUFACTURER    = str(_vda.get("MANUFACTURER", "IGP"))
+VDA_SERIAL_NUMBER   = str(_vda.get("SERIAL_NUMBER", "KIM2A-1"))
+VDA_STATE_PERIOD_S  = float(_vda.get("STATE_PERIOD_S", 10.0))
+VDA_START_ON_ORDER  = bool(_vda.get("START_ON_ORDER", True))
+VDA_NODE_TARGETS    = dict(_vda.get("NODE_TARGETS", {}) or {})
+VDA_BATTERY_CHARGE  = float(_vda.get("BATTERY_CHARGE", 100.0))
+VDA_FACTSHEET       = dict(_vda.get("FACTSHEET", {}) or {})
+for _k, _v in VDA_NODE_TARGETS.items():
+    if not (str(_v).startswith("point_") or any(s.get("trigger", {}).get("requires_target") == _v
+                                                for s in _params.get("sequences", []))):
+        raise ValueError(f"vda5050.NODE_TARGETS {_k!r} -> {_v!r}: not a fork target (point_n)")
+
 # ── Hardware poll intervals ────────────────────────────────────────────────────
 _timing = _params.get("timing", {})
 DI_POLL_INTERVAL = _timing.get("DI_POLL_INTERVAL", 0.02)

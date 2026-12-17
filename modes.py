@@ -160,6 +160,21 @@ async def auto_mode(state, engine=None):
                 await asyncio.sleep(config.DT)
                 continue
 
+            # ── VDA 5050 pause (fleet manager startPause) ─────────────────────
+            # Hold on the spot, brakes on, still RUNNING; stopPause (or a RESET
+            # on the AGV) drives on.
+            if state.vda_pause:
+                if not was_sequence_stopped:
+                    logger.warning("[AUTO] PAUSED by the fleet manager (VDA 5050) — holding.")
+                    await motion.set_brake(state)
+                    current_target_speed = 0.0
+                    pid.reset()
+                    last_valid_pv = None
+                    ff_filtered   = 0.0
+                    was_sequence_stopped = True
+                await asyncio.sleep(config.DT)
+                continue
+
             # ── Sequence stop ─────────────────────────────────────────────────
             if state.sequence_stop:
                 if not was_sequence_stopped:
@@ -941,6 +956,11 @@ async def mode_manager(state, engine=None, manager=None):
             state.kb_reset_request = False
             reset_rising = True
 
+        # A RESET on the AGV also ends a fleet-manager (VDA 5050) pause.
+        if reset_rising and state.vda_pause:
+            state.vda_pause = False
+            logger.info("VDA 5050 pause ended by RESET on the AGV.")
+
         # G key (keyboard/keypad) = one START press. Only ARMED acts on it
         # (same tape check as the START button); anywhere else it is dropped.
         if state.kb_start_request:
@@ -1122,6 +1142,7 @@ async def mode_manager(state, engine=None, manager=None):
                 logger.info("START — launching AUTO mode (speed %s).", state.speed_mode)
                 state.end_run_request = None
                 run_started_at     = time.time()
+                state.last_run_end = None
                 active_task        = asyncio.create_task(auto_mode(state, engine=engine))
                 current_mode       = "running"
                 state.current_mode = current_mode
@@ -1176,6 +1197,7 @@ async def mode_manager(state, engine=None, manager=None):
                 await _cancel_active()
                 await _flush_and_brake()
                 _reset_sequence_state()
+                state.last_run_end = "homepost"
                 # The next trip starts here: use the homepost start speed
                 # (not HIGH) even if the sensor no longer sees the marker pair.
                 state.speed_mode   = config.HOMEPOST_START_SPEED
@@ -1188,8 +1210,24 @@ async def mode_manager(state, engine=None, manager=None):
             await _cancel_active()
             await _flush_and_brake()
             _reset_sequence_state()
+            state.last_run_end = "reset"
             current_mode       = "armed"
             state.current_mode = current_mode
             logger.info("ARMED. Press START to run again.")
+
+        elif current_mode == "running" and state.vda_cancel_request:
+            # Fleet manager cancelOrder (VDA 5050): end AUTO like RESET, but it
+            # is NOT a RESET (cannot clear an emergency or the keyboard E-stop).
+            state.vda_cancel_request = False
+            logger.warning("VDA 5050 cancelOrder — stopping AUTO, returning to ARMED.")
+            await _cancel_active()
+            await _flush_and_brake()
+            _reset_sequence_state()
+            state.last_run_end = "cancel"
+            current_mode       = "armed"
+            state.current_mode = current_mode
+
+        if current_mode != "running" and state.vda_cancel_request:
+            state.vda_cancel_request = False      # stale: AUTO already ended
 
         await asyncio.sleep(0.01)

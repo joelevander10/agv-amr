@@ -14,5 +14,6 @@ pyserial>=3.5.0
 Flask>=3.0.0
 matplotlib>=3.8.0
 numpy>=1.21          # PID auto-tune model fit (autotune.py); comes with matplotlib
+paho-mqtt>=1.6       # VDA 5050 fleet manager link (core/vda5050.py), only if vda5050.ENABLED
 # USB keypad on the AGV PC (drivers/keypad_evdev.py) — Linux only
 evdev>=1.6.0; sys_platform == "linux"

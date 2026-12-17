@@ -140,6 +140,12 @@ class AMRState:
         # what the TZBOT reports right now (drivers/rfid_tzbot.py): id, strength, t (epoch)
         self.tzbot_live    = None
         self.tzbot_iface   = None    # TZBOT link in use: "rs485" / "can" (rfid.TZBOT_INTERFACE "auto")
+        self.rfid_tag_count = 0      # +1 per tag handled by rfid_processor (repeat reads of one tag too)
+        # VDA 5050 fleet manager (core/vda5050.py)
+        self.vda_pause          = False   # startPause: AUTO holds on the spot (RUNNING stays)
+        self.vda_cancel_request = False   # cancelOrder: end AUTO -> ARMED (only acted on while RUNNING)
+        self.vda_status         = None    # for the HMI
+        self.last_run_end       = None    # why AUTO last ended: "homepost" | "reset" | "cancel"
         self.latest_rfid_tag: str | None = None  # last tag seen (hex string)
         self.sensor_queue = asyncio.Queue()  # CAN magnetic sensor readings
 

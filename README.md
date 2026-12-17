@@ -642,6 +642,43 @@ are ignored while a trolley station is armed or docking (`IGNORE_AT_STATIONS`) �
 
 ![Auto-tune](docs/images/hmi_autotune.png)
 
+## 11b. Fleet manager (VDA 5050)
+
+The AGV can be driven by a fleet manager (master control) over **VDA 5050 2.0.0** (`core/vda5050.py`, profile block
+`vda5050`). Messages are JSON over MQTT, topics `uagv/v2/IGP/KIM2A-1/<topic>`:
+
+| Topic | Direction | What |
+|---|---|---|
+| `order` | fleet → AGV | Route as nodes (= RFID tags) and edges (= tape). The first node that is a line (`00AA`/`00C1` …, `point_1`, a line name, or `NODE_TARGETS`) selects the line like HOME; in ARMED the AGV presses START itself. Finished at the homepost. |
+| `instantActions` | fleet → AGV | `startPause` (hold on the spot, brakes on, stays RUNNING), `stopPause`, `cancelOrder` (end AUTO → ARMED), `stateRequest`, `factsheetRequest` |
+| `state` | AGV → fleet | Every change and every `STATE_PERIOD_S`: order, last tag (`lastNodeId`), nodes still to go, driving, paused, errors, E-stop, mode |
+| `connection` | AGV → fleet | ONLINE / OFFLINE / CONNECTIONBROKEN (MQTT last will), retained |
+| `factsheet` | AGV → fleet | Tape AGV (PHYSICAL_LINE_GUIDED, RFID), speeds, supported actions, retained |
+
+Safety: orders are refused in MANUAL, EMERGENCY and SYSTEM ERROR and while AUTO already runs without an order; nothing
+from the fleet can clear an emergency (cancelOrder is not a RESET). A RESET on the AGV ends a fleet pause; RESET while
+an order runs ends the order. Node / edge actions (pick, drop …) are not supported yet and are reported FAILED. HOME
+shows **FLEET: ONLINE · ORDER … → line · PAUSED** next to CABANG AKTIF.
+
+**Setup (broker on the AGV PC):**
+```bash
+sudo apt install mosquitto
+pip install paho-mqtt
+# let other PCs (the fleet manager) connect - LAN only, no password:
+printf 'listener 1883 0.0.0.0\nallow_anonymous true\n' | sudo tee /etc/mosquitto/conf.d/agv.conf
+sudo systemctl restart mosquitto
+```
+Profile: `"vda5050": {"ENABLED": true, "BROKER_HOST": "127.0.0.1", "SERIAL_NUMBER": "KIM2A-1", …}`. With a central
+broker for several AGVs, set `BROKER_HOST` to its IP and give every AGV its own `SERIAL_NUMBER`.
+
+**Test fleet page** (any PC with Python, or the AGV itself):
+```bash
+pip install paho-mqtt flask
+python3 tools/vda5050_fleet_test.py --broker <AGV IP>      # open http://localhost:8090
+```
+It lists every AGV on the broker with its state; choose a line → **SEND ORDER** (`<last tag> → line tags → 0000`),
+**PAUSE / RESUME / CANCEL ORDER**.
+
 ## 12. PLC interface
 
 Mitsubishi FX5U, SLMP every 20 ms. R = AGV reads, R/W = AGV writes.
