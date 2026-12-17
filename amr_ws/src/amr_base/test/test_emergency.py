@@ -1,7 +1,7 @@
 """amr_base.emergency: the PC's emergency picture (emergency-suite plan §3, owner 2026-10-30).
 
-Every transition, and the two ways the Flexi Soft may drive Q3 (bench question Q1): unlatched
-(Q3 follows the button) and latched (Q3 active until the PLC is reset). Owner 2026-11-16: only
+Every transition, and the two ways the E-stop signal may behave: unlatched (the direct contact
+follows the button; no safety PLC since 2026-12-17) and latched (active until something resets it). Owner 2026-11-16: only
 the safety controller's signal makes an emergency; a blind panel (DIO gap) changes nothing.
 `estop=False` below means the signal is active (Inputs.estop_ok False)."""
 
@@ -101,13 +101,13 @@ def test_unlatched_sequence_press_release_reset():
 
 
 def test_latched_sequence_one_reset_press_is_enough():
-    """Q3 stays LOW until Reset: the edge lands while DI09 is LOW, DI09 rises after it."""
+    """A latched signal stays active until Reset: the edge lands while it is active, it clears after."""
     e = normal_at()
     tick(e, 1.0, estop=False, sto=True)
-    tick(e, 5.0, estop=False, sto=True)  # released, but Q3 latched: PC cannot tell
+    tick(e, 5.0, estop=False, sto=True)  # released, but the signal latched: PC cannot tell
     assert tick(e, 6.0, estop=False, reset=True, sto=True) is None  # the edge does nothing visible
     assert e.state == ACTIVE
-    tick(e, 6.4, sto=True)  # the PLC reset raised Q3
+    tick(e, 6.4, sto=True)  # the latch was reset: the signal clears
     assert e.state == RESETTING
     tick(e, 6.6, sto=False)
     assert e.state == NORMAL
@@ -132,7 +132,7 @@ def test_a_reset_with_the_signal_active_does_nothing():
 
 
 def test_a_premature_reset_then_a_quick_release_ends_in_reset_failed():
-    """Unlatched Q3, Reset with the E-stop still in (Q4: the PLC ignores it), released inside
+    """Unlatched contact, Reset with the E-stop still in (it does nothing), released inside
     the window: the PC goes RESETTING, the drives never leave STO, so 'press Reset again'."""
     e = normal_at()
     tick(e, 1.0, estop=False, sto=True)

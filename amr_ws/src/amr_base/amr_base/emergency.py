@@ -6,9 +6,10 @@
     RESETTING     Reset seen with the signal clear: waiting for the drives to leave STO
     RESET_FAILED  the drives still held STO panel.estop_reset_timeout_s after the Reset
 
-The signal is Flexi Soft Q3 on panel.di_estop. Owner 2026-11-16: Q3 HIGH = E-stop triggered,
-LOW / no signal = normal (panel.estop_active_high; the polarity is the profile's). It is
-INFORMATIONAL, not a safety function: STO is the Flexi Soft's, in hardware.
+The signal is a third NC contact block of the E-stop button on panel.di_estop (no safety PLC
+since 2026-12-17): HIGH = released, LOW = pressed or wire broken (panel.estop_active_high false;
+the polarity is the profile's). It is INFORMATIONAL, not a safety function: the button's other two
+NC poles cut HWTO1/HWTO2 of both drives directly, in hardware.
 
 Inputs per tick: the panel image valid AND fresh, `estop_ok` = the signal NOT active, filtered by
 the adapter (active over estop_confirm_scans, clear over debounce_scans), the Reset edge, and
@@ -17,29 +18,31 @@ be observed).
 
     from          when                                         to
     any           signal active on a valid, fresh image        ACTIVE (immediate)
-    ACTIVE        signal clear, a Reset edge within the timeout RESETTING     (latched Q3)
-    ACTIVE        signal clear, no recent Reset                RESET_NEEDED   (unlatched Q3)
+    ACTIVE        signal clear, a Reset edge within the timeout RESETTING     (latched signal)
+    ACTIVE        signal clear, no recent Reset                RESET_NEEDED   (unlatched: the contact)
     RESET_NEEDED  Reset edge                                   RESETTING
     RESETTING     drives not holding STO, or unobservable      NORMAL
     RESETTING     still holding STO at the deadline            RESET_FAILED
     RESET_FAILED  Reset edge                                   RESETTING
     RESET_FAILED  drives leave STO (a late reset)              NORMAL
 
-Only the safety controller's signal makes an emergency (owner 2026-11-16). A panel image that is
+Only the E-stop signal makes an emergency (owner 2026-11-16). A panel image that is
 invalid or stale (boot, a DIO comms gap) changes NOTHING here: the state holds as it was, and the
 link loss is PANEL_STALE / DIO_LINK_LOST's to report. Every consumer already ignores
 PanelState.emergency unless the image is valid and fresh. Boot starts NORMAL. An E-stop pressed
-and released entirely inside a comms gap is therefore never shown; the drives' own STO state and
-the Flexi Soft's reset still govern motion.
+and released entirely inside a comms gap is therefore never shown; the drives' own STO state
+still governs motion.
 
-Works whichever way the Flexi Soft drives Q3 (bench question Q1):
-  * unlatched: Q3 follows the button. Press -> ACTIVE, twist out -> RESET_NEEDED, Reset ->
-    RESETTING -> NORMAL once the drives leave Switch on disabled.
-  * latched: Q3 stays active until the PLC is reset, so the PC cannot tell "still pressed" from
+Without a safety PLC nothing in hardware latches the E-stop: twisting it out closes HWTO again at
+once. This state machine is then the only restart interlock - the drives stay unpowered until
+Reset, and motion still needs Start (AUTO) or the manual lease. It works both ways:
+  * unlatched (the direct contact): the signal follows the button. Press -> ACTIVE, twist out ->
+    RESET_NEEDED, Reset -> RESETTING -> NORMAL once the drives leave Switch on disabled.
+  * latched (a latching relay or controller): the signal stays active until it is reset, so the PC cannot tell "still pressed" from
     "released". The Reset edge then lands while the signal is still active and changes nothing
     on its own, but it is remembered for reset_timeout_s; when the signal clears inside that
     window the state goes straight to RESETTING, so one press is enough.
-A Reset with the E-stop still in does nothing either way; with an unlatched Q3 and a release
+A Reset with the E-stop still in does nothing either way; with an unlatched signal and a release
 inside the window it ends in RESET_FAILED ("press Reset again"), which is the truth.
 
 Consumers: arm_policy (no power), gating (no motion), the supervisor (no lease), the executor
@@ -59,7 +62,7 @@ NAMES = {
     RESETTING: "RESETTING",
     RESET_FAILED: "RESET_FAILED",
 }
-STO_STATE = "Switch on disabled"  # CiA-402, both drives while the Flexi Soft holds HWTO
+STO_STATE = "Switch on disabled"  # CiA-402, both drives while HWTO is open (E-stop / OSSD)
 STO_LINKS = ("standby", "armed")  # drive_node link states whose drive states are evidence
 
 
@@ -111,7 +114,7 @@ class Emergency:
         self.timeout = float(reset_timeout_s)
         self.state = NORMAL
         self.since = 0.0  # monotonic time of the last transition
-        self._reset_t: float | None = None  # last Reset edge while ACTIVE (latched Q3)
+        self._reset_t: float | None = None  # last Reset edge while ACTIVE (latched signal)
         self._deadline = 0.0
 
     def step(self, now: float, i: Inputs) -> str | None:
@@ -121,7 +124,7 @@ class Emergency:
         if not i.estop_ok:
             if self.state == ACTIVE:
                 if i.reset_edge:
-                    self._reset_t = now  # does nothing now; a latched Q3 clears after it
+                    self._reset_t = now  # does nothing now; a latched signal clears after it
                 return None
             return self._go(now, ACTIVE, "E-stop pressed")
         s = self.state

@@ -51,7 +51,7 @@ EVENTLOG_STATUS = "eventlog/recorder"  # event_recorder_node's /diagnostics stat
 
 
 # PanelState.emergency (amr_interfaces/msg/PanelState.msg, emergency-suite plan Part B, kyb
-# contract). The PC's picture only: the stop itself is the Flexi Soft's STO, in hardware.
+# contract). The PC's picture only: the stop itself is the hardwired STO (E-stop NC poles on HWTO).
 EMG_NORMAL, EMG_ACTIVE, EMG_RESET_NEEDED, EMG_RESETTING, EMG_RESET_FAILED = range(5)
 EMG_NAMES = {
     EMG_NORMAL: "NORMAL",
@@ -406,7 +406,7 @@ def headline(state: dict[str, Any], rows: list[dict]) -> dict:
 # ---- the Home status tile (manuals/emergency-suite-plan.md Part A) ----------------------------
 # One full-width tile, one state. Colour is the meaning: green = normal, yellow = abnormal (blinking:
 # not localized), red = stopped for something only a person or a restart fixes, grey = not up yet.
-# The E-stop (Part B, 2026-11-16: DI09 = Flexi Soft Q3, PanelState.emergency) is the one row above
+# The E-stop (Part B, 2026-11-16: DI09 = E-stop NC contact, PanelState.emergency) is the one row above
 # `fault`: red, the banner's content (base.html hides its own banner on Home). Without a fresh, valid
 # panel it shows through what it causes - an estop hold (stopped) or SAFETY_RESET_NEEDED (attention).
 TILE_OK, TILE_WARN, TILE_ERROR, TILE_OFF = "ok", "warn", "error", "off"

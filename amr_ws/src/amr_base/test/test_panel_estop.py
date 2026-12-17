@@ -1,7 +1,8 @@
 """Emergency-suite plan Part B E1/E3 (2026-11-16): the DI09 E-stop signal in the panel adapter, the
 outputs while not NORMAL, the transition events, and the PanelState contract. Without ROS.
-Owner 2026-11-16: DI09 HIGH = E-stop pressed, LOW / no signal = normal (informational); a DIO gap is
-never an E-stop."""
+No safety PLC (2026-12-17): DI09 is a third NC contact of the E-stop button, HIGH = released, LOW =
+pressed or wire broken (informational; the other two NC poles cut HWTO). A DIO gap is never an E-stop.
+`_di(pressed)` writes the level the profile's polarity gives; `_raw(high)` writes a raw level."""
 
 import pathlib
 
@@ -18,7 +19,14 @@ _ACQ = [0]
 def _di(pressed=False, fwd=False):
     bits = [False] * 16
     bits[config.PANEL_DI_AUTO] = not config.PANEL_AUTO_WHEN_ON  # selector at MANUAL
-    bits[E], bits[F] = pressed, fwd  # HIGH = pressed (panel.estop_active_high)
+    bits[E] = pressed if config.PANEL_ESTOP_ACTIVE_HIGH else not pressed  # the profile's polarity
+    bits[F] = fwd
+    return bits
+
+
+def _raw(high):
+    bits = _di()
+    bits[E] = high
     return bits
 
 
@@ -30,16 +38,17 @@ def _snap(di, comms=True, new=True):
 
 
 def _adapter(**kw):
-    # These tests are the signal path: on, whatever the profile says (both profiles bypass it
-    # for now, emergency-suite plan §9). The bypass has its own tests below.
+    # These tests are the signal path: on, whatever the profile says. The bypass has its own
+    # tests below.
     kw.setdefault("estop_signal_enabled", True)
     return panel_io.PanelAdapter(debounce_scans=2, estop_confirm_scans=2, **kw)
 
 
-def test_the_profile_bypasses_the_signal_for_now():
-    """Owner 2026-11-17 (plan §9): DI09 read LOW with the E-stop pressed on agv-01's first run."""
-    assert config.PANEL_ESTOP_SIGNAL_ENABLED is False
-    assert panel_io.PanelAdapter().estop_signal_enabled is False
+def test_the_profile_reads_the_signal():
+    """No safety PLC: nothing in hardware latches the E-stop, so the signal is read and the
+    emergency state machine is the restart interlock (Reset before power)."""
+    assert config.PANEL_ESTOP_SIGNAL_ENABLED is True
+    assert panel_io.PanelAdapter().estop_signal_enabled is True
 
 
 def test_a_bypassed_signal_is_never_read():
@@ -64,16 +73,16 @@ def test_panel_node_logs_the_bypass():
     assert "PANEL_ESTOP_SIGNAL_ENABLED" in src and "BYPASSED" in src
 
 
-def test_the_profile_wires_di09_active_high_with_a_two_scan_filter():
-    assert config.PANEL_DI_ESTOP == 9 and config.PANEL_ESTOP_ACTIVE_HIGH is True
+def test_the_profile_wires_di09_active_low_with_a_two_scan_filter():
+    assert config.PANEL_DI_ESTOP == 9 and config.PANEL_ESTOP_ACTIVE_HIGH is False
     assert (config.PANEL_ESTOP_CONFIRM_SCANS, config.PANEL_ESTOP_RESET_TIMEOUT_S) == (2, 3.0)
     ad = panel_io.PanelAdapter(estop_signal_enabled=True)
-    assert (ad.estop_confirm_scans, ad.estop_active_high) == (2, True)
+    assert (ad.estop_confirm_scans, ad.estop_active_high) == (2, False)
 
 
 def test_active_needs_confirm_scans_and_clear_needs_debounce():
-    """One HIGH scan (a Q3 test pulse) is not an emergency; two are. Clearing needs
-    debounce_scans LOW scans."""
+    """One active scan (a test pulse or contact bounce) is not an emergency; two are. Clearing
+    needs debounce_scans clear scans."""
     ad = _adapter()
     f = ad.tick(_snap(_di()))
     f = ad.tick(_snap(_di()))  # the first valid image: clear, no boot-time emergency
@@ -106,24 +115,31 @@ def test_a_dio_gap_holds_the_signal_as_it_was():
     assert not f.valid and not f.estop_ok, "pressed stays pressed while blind"
 
 
-def test_a_broken_wire_reads_normal():
-    """Owner 2026-11-16: LOW / no signal = normal. The signal is informational; STO is the
-    Flexi Soft's in hardware, so the PC does not make a wire break an emergency."""
+def test_a_broken_wire_is_an_emergency():
+    """NC contact, active LOW: a broken wire reads like a pressed button and holds the vehicle
+    until it is repaired and Reset is pressed."""
     ad = _adapter()
     for _ in range(4):
-        f = ad.tick(_snap(_di(pressed=False)))
-    assert f.valid and f.estop_ok
+        f = ad.tick(_snap(_raw(False)))
+    assert f.valid and not f.estop_ok
 
 
 def test_the_polarity_is_the_profile_s():
-    """A bench that finds the Flexi Soft driving Q3 the other way round flips
-    panel.estop_active_high; no code change."""
+    """NC contact (HIGH = released) or NO contact (HIGH = pressed) is panel.estop_active_high;
+    no code change."""
     ad = _adapter(estop_active_high=False)
     for _ in range(3):
-        f = ad.tick(_snap(_di(pressed=True)))  # DI09 HIGH = OK in that wiring
+        f = ad.tick(_snap(_raw(True)))  # DI09 HIGH = released (NC)
     assert f.valid and f.estop_ok
     for _ in range(2):
-        f = ad.tick(_snap(_di(pressed=False)))
+        f = ad.tick(_snap(_raw(False)))
+    assert not f.estop_ok
+    ad = _adapter(estop_active_high=True)
+    for _ in range(3):
+        f = ad.tick(_snap(_raw(False)))  # DI09 LOW = released (NO)
+    assert f.valid and f.estop_ok
+    for _ in range(2):
+        f = ad.tick(_snap(_raw(True)))
     assert not f.estop_ok
 
 
@@ -216,7 +232,8 @@ def test_a_transition_is_published_on_its_tick():
 
 
 def test_the_machine_runs_on_the_adapter_s_frames():
-    """Unlatched Q3, end to end on PanelFrames: press, release, Reset, drives out of STO."""
+    """The direct contact (unlatched), end to end on PanelFrames: press, release, Reset, drives
+    out of STO."""
     ad, e = _adapter(), emergency.Emergency(3.0)
     t = [0.0]
 
@@ -229,7 +246,7 @@ def test_the_machine_runs_on_the_adapter_s_frames():
     step(False)
     assert e.state == NORMAL
     step(True, sto=True)
-    assert e.state == NORMAL, "one HIGH scan"
+    assert e.state == NORMAL, "one active scan"
     step(True, sto=True)
     assert e.state == ACTIVE
     step(False, sto=True)

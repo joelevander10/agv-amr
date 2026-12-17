@@ -16,7 +16,7 @@
 {% block scripts %}<script>
 const lamp = (on, cls) => `<span class="lamp ${cls || ''} ${on ? 'on' : ''}" title="${on ? 'on' : 'off'}"></span>`;
 const ch = (p, i) => `${p}${String(i).padStart(2, '0')}`;
-// DI09 E-stop signal (Flexi Soft Q3, informational): active = HIGH unless the profile's
+// DI09 E-stop signal (E-stop NC contact, informational): active = HIGH unless the profile's
 // panel.estop_active_high says otherwise (owner 2026-11-16). The channel is the profile's
 // panel.di_estop; without it, the input whose name says E-stop. Active is shown red, with the
 // controller's derived emergency state (PanelState.emergency) beside it.

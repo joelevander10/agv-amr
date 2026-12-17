@@ -54,7 +54,7 @@ passed AND the drives report torque. Without torque within premove_timeout_s the
 skip the warning: nobody pressed anything.
 
 Emergency (emergency-suite plan Part B E5, owner O-3 2026-11-16; kyb c36c8d2). The E-stop is KNOWN
-from the panel: PanelState.emergency (DI09 = Flexi Soft Q3, amr_base/emergency.py) on a fresh, valid
+from the panel: PanelState.emergency (DI09 = E-stop NC contact, amr_base/emergency.py) on a fresh, valid
 image. It never ends the run: a moving run (the pre-move warning included) holds as `estop`, any
 other hold is relabelled `estop` (nothing resumes by itself), READY and PAUSED keep their state.
 After release + Reset the operator presses Start: the warning runs and the route continues where it

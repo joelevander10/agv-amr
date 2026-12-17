@@ -134,7 +134,7 @@ def test_pendant_levels_and_log():
 
 
 def test_a_pendant_held_at_power_on_or_reconnect_must_be_released_first():
-    """WP-A6 (owner, 2026-10-25): no enabling device and the FX3 does not see the pendant, so a
+    """WP-A6 (owner, 2026-10-25): no enabling device and the safety circuit does not see the pendant, so a
     direction already held when the image (re)baselines publishes idle until let go once."""
     ad = panel_io.PanelAdapter(start_hold_scans=0, debounce_scans=2, pendant=True)
     f = ad.tick(_snap(_pdi(fwd=True)))

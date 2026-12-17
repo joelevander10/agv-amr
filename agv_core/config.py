@@ -89,7 +89,7 @@ panel.di_manual_arm
 
     *** Power is not motion. *** A powered manual vehicle holds zero; every
     millimetre still needs a jog HELD (a stream older than 0.2 s is zero). And nothing here can
-    power through the safety chain: an FX3 demand leaves the drives in ETO, the
+    power through the safety chain: an open E-stop or OSSD circuit leaves the drives in ETO, the
     enable fails, and it is retried on a slow backoff, never latched.
 
 panel.estop_signal_enabled
@@ -100,24 +100,24 @@ panel.estop_signal_enabled
     validated either way (the channel stays reserved). Turn it on per unit after the check in §9.4.
 
 panel.di_estop / estop_active_high / estop_confirm_scans / estop_reset_timeout_s
-    E-stop signal (emergency-suite plan Part B, 2026-11-16): Flexi Soft Q3 on DI09. Owner
-    2026-11-16: HIGH = E-stop triggered, LOW / no signal = normal (estop_active_high true), and
-    the signal is INFORMATIONAL, not a safety function - a broken wire reads normal. Unlatched
-    (Q3 follows the button), test pulses off. A COM1 input (DI09-DI0F): DI07 is COM0 and does
+    E-stop signal (emergency-suite plan Part B; no safety PLC since 2026-12-17): a third NC
+    contact block on the E-stop button, 1P24 -> NC -> DI09. HIGH = released, LOW = pressed or
+    wire broken (estop_active_high false), so a broken wire holds the vehicle. The signal is
+    INFORMATIONAL, not a safety function: the button's two other NC poles cut HWTO1/HWTO2
+    directly. Unlatched (follows the button). A COM1 input (DI09-DI0F): DI07 is COM0 and does
     not read a sourcing output, DI08 is Manual Arm. Required while panel.enabled.
     amr_base/emergency.py turns it, the Reset edge and the drives' STO state into
     PanelState.emergency; while that is not NORMAL the drives are not powered, the mux selects
     nothing, the supervisor withholds the lease and every DIO output is LOW. Only this signal
     makes an emergency: an invalid or stale panel image (a DIO gap) holds the state as it was.
 
-    estop_active_high: the polarity, so a bench that finds the Flexi Soft program the other way
-    round is a profile edit (the 2026-11-15 drawings say ON = not pressed; the owner's
-    2026-11-16 answer is HIGH = pressed).
+    estop_active_high: the polarity. false for the NC contact above (HIGH = released); true only
+    for a NO contact (HIGH = pressed), where a broken wire would read normal.
 
     estop_confirm_scans: the signal must read active this many consecutive valid scans before
-    the PC calls it an emergency (kyb, 2026-11-02: one-scan Q3 test pulses tripped it). Capped
+    the PC calls it an emergency (kyb, 2026-11-02: one-scan test pulses tripped it). Capped
     at 0.2 s of scans. Clearing needs debounce_scans. This filters only the PC's picture: STO is
-    the Flexi Soft's, in hardware, and nothing here delays it.
+    the E-stop's own NC poles on HWTO, in hardware, and nothing here delays it.
 
     estop_reset_timeout_s: after a Reset with the signal clear, how long the drives may stay in
     Switch on disabled (STO held) before the state reads RESET_FAILED ("press Reset again").
@@ -170,8 +170,8 @@ monitor.*
     Drive health monitoring - see manuals/obsolete/can-monitoring-plan.txt.
 
     *** DIAGNOSTIC ONLY. Nothing here may decide whether it is safe to move. ***
-    The safety chain is lidar/encoders -> FX3 -> HWTO1/HWTO2 -> STO, in
-    hardware. CAN is the channel beside it that records what happened and warns
+    The safety chain is E-stop and scanner OSSD -> HWTO1/HWTO2 -> STO, wired
+    directly in hardware (no safety PLC). CAN is the channel beside it that records what happened and warns
     before a trip.
 
     The analogue objects are polled ONE PER NODE per poll, round-robin
@@ -216,7 +216,7 @@ blind_run.*
 
     max_speed_mps caps the centre-path speed of a blind move on either backend
     (the commissioning node accepts up to this). Above ~0.4 m/s the protective
-    field sizing of the nanoScan3/FX3 must be confirmed first; that is a check
+    field sizing of the nanoScan3 must be confirmed first; that is a check
     on the vehicle, not something this file can know.
 
 pp.*
@@ -582,7 +582,7 @@ _SCHEMA = {
         # Start must stay pressed this long after its debounced edge before it counts (0 = the
         # edge alone). Noise and mispresses (owner 2026-12-09); see amr_base.panel_io.
         "start_hold_s":   ("PANEL_START_HOLD_S", float),
-        # E-stop signal, Flexi Soft Q3 (emergency-suite plan Part B; HIGH = pressed, owner 2026-11-16)
+        # E-stop signal, E-stop NC contact on DI09 (emergency-suite plan Part B; no safety PLC)
         # false = DI09 is not read (emergency-suite plan §9, owner 2026-11-17)
         "estop_signal_enabled": ("PANEL_ESTOP_SIGNAL_ENABLED", bool),
         "di_estop":       ("PANEL_DI_ESTOP", int),
@@ -1245,13 +1245,13 @@ def _validate(ns):
               "every jog press would also power the drives")
         check(g("PANEL_DI_ESTOP") not in jog,
               f"panel.di_estop ({g('PANEL_DI_ESTOP')}) is a pendant channel")
-    # E-stop signal (Flexi Soft Q3, emergency-suite plan Part B): a sourcing output reads only in
+    # E-stop signal (E-stop NC contact fed from 1P24, emergency-suite plan Part B): a sourcing input reads only in
     # the COM1 group, DI09-DI0F (DI07 is COM0, DI08 Manual Arm; unified plan Z, ex WP-Y1).
     # Required while the panel is read: there is no "no E-stop input" setting.
     check(not g("PANEL_ENABLED") or 9 <= g("PANEL_DI_ESTOP") <= 15,
           f"panel.di_estop ({g('PANEL_DI_ESTOP')}) must be a COM1 input DI09-DI0F (9..15) "
-          "while panel.enabled: Q3 sources 24 V, which COM0 (DI00-DI07) does not read")
-    # The confirm filter delays only the PC's picture (never the Flexi Soft's STO): cap it so a
+          "while panel.enabled: the E-stop contact sources 24 V, which COM0 (DI00-DI07) does not read")
+    # The confirm filter delays only the PC's picture (never the hardwired STO): cap it so a
     # real press is still seen within 0.2 s.
     check(1 <= g("PANEL_ESTOP_CONFIRM_SCANS")
           and g("PANEL_ESTOP_CONFIRM_SCANS") * g("DIO_SCAN_PERIOD_S") <= 0.2 + 1e-9,

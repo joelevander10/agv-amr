@@ -1,8 +1,8 @@
 """Drive health monitoring: the analogue and motion objects, polled by SDO.
 
 *** DIAGNOSTIC AND LOGGING ONLY. *** Nothing here may decide whether it is safe
-to move. The safety chain is lidar/encoders -> FX3 -> HWTO1/HWTO2 -> STO, wired
-in hardware. This is the channel beside it that says what happened and warns
+to move. The safety chain is E-stop and scanner OSSD -> HWTO1/HWTO2 -> STO, wired
+in hardware (no safety PLC). This is the channel beside it that says what happened and warns
 before a trip (manuals/obsolete/can-monitoring-plan.txt section 0).
 
 WHY ROUND-ROBIN AND NOT A BURST
@@ -51,8 +51,8 @@ OBJECTS = [
     (0x406C, "load", "Load factor", "i32", 0.1, "%", SHOULD),
 
     # -- Tier 4, motion feedback. Motor-side ABZO encoder, upstream of the
-    #    1:30 gearhead, and NOT safety rated - do not confuse it with the SIL 3
-    #    wheel encoders feeding the FX3.
+    #    1:30 gearhead, and NOT safety rated. There is no safety speed monitor
+    #    (the FX3-MOC0 and its wheel encoders were removed with the safety PLC).
     (0x4073, "pos_dev", "Position deviation", "i32", 1.0, "", SHOULD),
     (0x4075, "spd_dev", "Speed deviation", "i32", 1.0, "", SHOULD),
 

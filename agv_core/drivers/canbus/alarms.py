@@ -5,7 +5,7 @@ Standalone like the rest of canbus/: it must never import config, so the bench
 scripts and the web app share one definition of what an alarm code means.
 
 *** DIAGNOSTIC ONLY. *** Nothing decoded here may gate motion. The safety chain
-is lidar/encoders -> FX3 -> HWTO1/HWTO2 -> STO with EDM wired back as hardware.
+is E-stop and scanner OSSD -> HWTO1/HWTO2 -> STO in hardware (no safety PLC, EDM not read).
 CAN is the logging and display channel beside it (can-monitoring-plan.txt s.0).
 
 Codes are from can-monitoring-plan.txt section 3, which tiers them MUST / SHOULD
@@ -54,7 +54,7 @@ EMCY_CODES = {
     0xFF26: ("Motor overheat", "error", MUST, ""),
     0xFF20: ("Overcurrent", "error", MUST, "not resettable; non-excitation"),
     0xFF30: ("Overload", "warn", SHOULD, "sustained torque demand"),
-    0xFF31: ("Overspeed", "error", MUST, "cross-check against the FX3 SLS limit"),
+    0xFF31: ("Overspeed", "error", MUST, "no safety speed monitor (safety PLC removed): check the commanded speed"),
 
     # -- drivetrain and feedback -------------------------------------------
     0xFF10: ("Position deviation", "warn", SHOULD,

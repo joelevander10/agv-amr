@@ -22,7 +22,7 @@ test_scanner_health.py: confirm them with `ros2 topic echo --once /diagnostics` 
 StatusOverview (the driver's status_overview service, a CoLa2 read) adds config_state; the
 caller asks for it at readiness and on a level change, never per tick.
 
-Nothing here decides motion. The stop is the scanner's OSSD pair into the FX3; these rows say
+Nothing here decides motion. The stop is the scanner's OSSD pair into the drives' HWTO; these rows say
 WHY the field reads violated (a dirty window looks like an obstacle), so they rank above
 FIELD_PROTECTIVE / FIELD_BLOCKED: every row here except SCANNER_DIRTY is an ERROR.
 """

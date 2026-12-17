@@ -84,7 +84,7 @@ def test_lidar_stop_holds_then_resumes_by_itself_after_two_clear_seconds():
     n = node()
     tick(n, torque=True, field=True)
     assert n.fsm.state == fsm.EXECUTING
-    # the protective field trips, the FX3 drops HWTO: the drives report torque off
+    # the protective field trips, the OSSD drops HWTO: the drives report torque off
     tick(n, field=False)
     tick(n, torque=False, wheels=False)
     assert n.fsm.state == fsm.BLOCKED and n.hold_cause == "field"

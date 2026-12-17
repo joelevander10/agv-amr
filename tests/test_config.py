@@ -219,10 +219,11 @@ def test_config_profile():
             lambda d: d["panel"].update(di_manual_arm=d["pendant"]["di_fwd"]), "pendant channel")
     refuses("the retired panel.manual_auto_arm is refused",
             lambda d: d["panel"].update(manual_auto_arm=True), "unknown key")
-    # Emergency suite Part B E1 (2026-11-16): DI09 is the Flexi Soft's Q3, the E-stop signal, HIGH =
-    # pressed (owner 2026-11-16, informational). COM1 only (DI09-DI0F): DI07 is COM0, DI08 Manual Arm.
-    check("DI09 is the E-stop input, active HIGH",
-          config.PANEL_DI_ESTOP == 9 and config.PANEL_ESTOP_ACTIVE_HIGH,
+    # Emergency suite Part B E1, no safety PLC (2026-12-17): DI09 is a third NC contact of the E-stop
+    # button, HIGH = released, so active LOW (informational). COM1 only (DI09-DI0F): DI07 is COM0,
+    # DI08 Manual Arm.
+    check("DI09 is the E-stop input, active LOW (NC contact)",
+          config.PANEL_DI_ESTOP == 9 and config.PANEL_ESTOP_ACTIVE_HIGH is False,
           f"{config.PANEL_DI_ESTOP} {config.PANEL_ESTOP_ACTIVE_HIGH}")
     for other in ("di_reset", "di_start", "di_auto", "di_manual_arm"):
         refuses(f"an E-stop input on panel.{other} is refused",
@@ -235,9 +236,10 @@ def test_config_profile():
             lambda d: d["panel"].update(di_estop=99), "di_estop")
     refuses("a profile without panel.di_estop is refused",
             lambda d: d["panel"].pop("di_estop"), "missing key")
-    # Emergency-suite plan §9 (owner 2026-11-17): the signal is bypassed on both units for now.
-    check("the E-stop signal is bypassed (panel.estop_signal_enabled false)",
-          config.PANEL_ESTOP_SIGNAL_ENABLED is False, str(config.PANEL_ESTOP_SIGNAL_ENABLED))
+    # No safety PLC (2026-12-17): nothing in hardware latches the E-stop, so the signal is read and
+    # the software emergency state is the restart interlock (Reset before power).
+    check("the E-stop signal is read (panel.estop_signal_enabled true)",
+          config.PANEL_ESTOP_SIGNAL_ENABLED is True, str(config.PANEL_ESTOP_SIGNAL_ENABLED))
     refuses("a profile without panel.estop_signal_enabled is refused",
             lambda d: d["panel"].pop("estop_signal_enabled"), "missing key")
     refuses("panel.estop_signal_enabled as a string is refused",

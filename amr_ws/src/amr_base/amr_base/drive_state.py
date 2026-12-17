@@ -7,7 +7,7 @@ The state strings are cia402.decode_state()'s, as drive_node publishes them.
 from __future__ import annotations
 
 OPERATION_ENABLED = "Operation enabled"
-SWITCH_ON_DISABLED = "Switch on disabled"  # STO held by the safety chain (FX3), or not yet reset
+SWITCH_ON_DISABLED = "Switch on disabled"  # STO held by the safety chain (E-stop / OSSD on HWTO), or not yet reset
 # drive_node's standby (2026-10-08): linked, power stage off on purpose. Not an emergency.
 STANDBY_STATES = ("Ready to switch on", "Switched on")
 # DriveStatus.left/right_state for a node whose TPDO1 stopped: its cached statusword is not

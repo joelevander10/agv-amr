@@ -61,17 +61,17 @@ def _rows() -> tuple[Alarm, ...]:
         # ---- safety stops and holds: the vehicle is fine, something is in the way ----
         a("FIELD_BLOCKED", INFO, "auto", "Stopped: something is in the safety field",
           "Clear the area. The vehicle starts again by itself.",
-          "Scanner OSSD -> FX3 -> STO. Executor/line hold cause 'field'; auto-resume after the hold window."),
+          "Scanner OSSD -> E-stop NC -> HWTO -> STO (no safety PLC). Executor/line hold cause 'field'; auto-resume after the hold window."),
         a("ESTOP", ERROR, "reset_button", "EMERGENCY STOP",
           "Make the area safe. Release (twist) the E-stop button, then press the yellow Reset button "
           "on the cabinet.",
-          "DI09 (panel.di_estop, Flexi Soft Q3) active - HIGH, owner 2026-11-16 - on a valid panel image "
-          "(emergency plan Part B). A DIO gap is never this (PANEL_STALE). STO is the Flexi Soft's; "
+          "DI09 (panel.di_estop, E-stop NC contact) active on a valid panel image "
+          "(emergency plan Part B). A DIO gap is never this (PANEL_STALE). STO is cut by the E-stop's own NC poles on HWTO; "
           "the PC withholds power and the lease, inhibits the mux and holds any run as 'estop' (ESTOP_HOLD; an emergency never ends a run, owner O-3 2026-11-16)."),
-        # Emergency suite Part B (2026-11-16, kyb contract): PanelState.emergency from DI09 (Q3).
+        # Emergency suite Part B (2026-11-16, kyb contract): PanelState.emergency from DI09 (E-stop NC contact).
         a("ESTOP_RESET_NEEDED", WARN, "reset_button", "E-stop released: press Reset",
           "Press the yellow Reset button on the cabinet.",
-          "DI09 (panel.di_estop, Flexi Soft Q3) is clear again but no Reset edge has been seen "
+          "DI09 (panel.di_estop, E-stop NC contact) is clear again but no Reset edge has been seen "
           "since the emergency (amr_base/emergency.py RESET_NEEDED)."),
         a("ESTOP_RESET_FAILED", ERROR, "engineer", "Reset did not take",
           "Check the E-stop is released and press Reset again. If it repeats, call the engineer.",
@@ -82,10 +82,10 @@ def _rows() -> tuple[Alarm, ...]:
           "The run's 'estop' hold (owner policy, emergency plan §4: an emergency never ends a run). "
           "Shown once the emergency is NORMAL again; never resumes by itself."),
         a("SAFETY_CHAIN_STOP", WARN, "start_button", "Stopped: the safety circuit removed the drive power",
-          "Check around the vehicle (rear scanner, safety relay). Once it is clear, press Start.",
+          "Check around the vehicle (rear scanner, E-stop and HWTO wiring). Once it is clear, press Start.",
           "Hold cause 'chain' (2026-11-16): the drives lost torque with the E-stop NOT pressed (DI09 clear "
-          "on a fresh panel) and the front protective field clear - a rear OSSD or another Flexi Soft "
-          "input. Never resumes by itself (station-call O8); becomes 'field' if the front field shows "
+          "on a fresh panel) and the front protective field clear - a rear OSSD or a break in the "
+          "HWTO wiring. Never resumes by itself (station-call O8); becomes 'field' if the front field shows "
           "violated within 0.5 s (reported late), 'estop' if DI09 goes active."),
         a("PATH_BLOCKED", WARN, "start_button", "Stopped: the way ahead is blocked",
           "Clear the route, then press Start.",
@@ -148,8 +148,8 @@ def _rows() -> tuple[Alarm, ...]:
         # ---- the drives ----
         a("SAFETY_RESET_NEEDED", WARN, "start_button", "Motors are off: the safety circuit needs a reset",
           "Press the yellow Reset button on the cabinet.",
-          "Both drives in 'Switch on disabled' (statusword 0x1270): STO held by the FX3, arming retries "
-          "every 2 s and succeeds the moment the chain closes."),
+          "Both drives in 'Switch on disabled' (statusword 0x1270): STO held (E-stop pressed or OSSD off; "
+          "no safety PLC), arming retries every 2 s and succeeds the moment the chain closes."),
         a("DRIVE_ALARM", ERROR, "power_cycle", "Drive alarm",
           "Switch the drives off and on, wait for them to boot, then the engineer presses Recover.",
           "CANopen EMCY latched; 40C0h (alarm reset) is on the write deny-list, so only a power cycle "
@@ -214,7 +214,7 @@ def _rows() -> tuple[Alarm, ...]:
           "No /scan at all: the nanoScan3 driver could not reach 192.168.3.2:6060 (cable, power, "
           "netplan) or AMR_LIDAR=false. The driver is an OPTIONAL launch member, so nothing faults "
           "and nothing else reports it - this row is the only place it shows. The vehicle's STOP is "
-          "the scanner's OSSD pair into the FX3 and is unaffected by the data link; mapping, "
+          "the scanner's OSSD pair into the drives' HWTO and is unaffected by the data link; mapping, "
           "navigation and localisation are dead without it."),
         a("SCANNER_STALE", WARN, "engineer", "The safety scanner stopped sending data",
           "The vehicle can still be driven by hand. Call the engineer before running a mission.",
@@ -228,7 +228,7 @@ def _rows() -> tuple[Alarm, ...]:
           "Clean the scanner's front cover with a soft clean cloth, then press Reset if asked.",
           "The nanoScan3 reports a contamination ERROR ('Contamination error' True in the driver's State "
           "diagnostics): it has switched its OSSD pair off, so the protective field reads violated and the "
-          "FX3 takes the torque. The detail names the scanner and its IP. If cleaning does not clear it, "
+          "drives' HWTO takes the torque. The detail names the scanner and its IP. If cleaning does not clear it, "
           "the optics cover may be scratched or the scanner needs its cover calibration: engineer."),
         a("SCANNER_DIRTY", WARN, "auto", "The safety scanner's window is getting dirty",
           "Clean the scanner's front cover at the next stop, before it stops the vehicle.",
@@ -430,7 +430,7 @@ def _rows() -> tuple[Alarm, ...]:
         a("REAR_SCANNER_SILENT", WARN, "auto", "No data from the rear scanner",
           "Call maintenance.",
           "trolley_node saw no /rear/scan within rear.stale_s, a malformed scan, or a repeated scan counter. "
-          "The state goes UNKNOWN and needs a full debounce to leave. The stop path is the FX3, not this."),
+          "The state goes UNKNOWN and needs a full debounce to leave. The stop path is the OSSD into HWTO, not this."),
         a("AT_STATION", INFO, "start_button", "Parked at a station",
           "Press Start when the station work is done; it moves after the start delay.",
           "A trip's machine stop (position engine): a measured stop over stop_distance_m, then a "

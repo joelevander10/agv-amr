@@ -5,7 +5,7 @@
 
 TROLLEY DETECTION IS NOT PERSONNEL PROTECTION. A person in the zone reads as a trolley, and this
 cannot tell them apart. It is an interlock on the operator's procedure. The rear safety field does the
-protecting, in the scanner OSSD -> FX3 -> STO chain, and nothing in this file is in that chain.
+protecting, in the scanner OSSD -> HWTO -> STO chain, and nothing in this file is in that chain.
 
 THE CASE GATE. Reading one field index does not prove which monitoring case is active: a towing case
 with a reduced field left selected after unhitching would read clear with a person at the hitch. So

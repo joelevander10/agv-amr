@@ -35,7 +35,7 @@ def test_the_standby_estop_reaches_normal_after_reset():
     t += 0.1
     e.step(t, emergency.Inputs(True, True, True, True))         # Reset: RESETTING
     assert e.state == emergency.RESETTING
-    d.sto = False                                               # the Flexi Soft lets go of STO
+    d.sto = False                                               # E-stop released, OSSD on: HWTO closes
     for _ in range(10):
         t += 0.1
         for n in r.due(t, e.state, "standby", d.state):

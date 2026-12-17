@@ -33,7 +33,7 @@ for a physical Start once its cause is gone, then the pre-move warning.
               the field is proven clear; if the field state goes unknown while
               held, it becomes a `prereq` hold
   estop       the E-stop: PanelState.emergency not NORMAL on a fresh, valid panel image
-              (DI09 = Flexi Soft Q3, emergency-suite plan Part B E5). Only while the panel
+              (DI09 = E-stop NC contact, emergency-suite plan Part B E5). Only while the panel
               cannot say (stale, invalid) is it still guessed from drive torque gone with
               the field clear. Needs a physical Start once NORMAL; never by itself
               (auto_resume_estop true is refused at startup). See EMERGENCY below
@@ -86,7 +86,7 @@ leaves HOME with no Start: `_order_start` is the only new way into ARMED, has on
 `tick`, under IDLE/DONE, pinned by test_the_order_entry_has_one_call_site) and always passes "start".
 A request lives for one tick and a refused one stores nothing, as a refused press does. It cannot
 resume a hold, leave any other stop or pause anything. This adds a reason to move and no protection:
-protection stays with the scanner OSSD, FX3 and STO chain. With `calling` off nothing here is reached,
+protection stays with the scanner OSSD -> HWTO -> STO chain. With `calling` off nothing here is reached,
 and the rear lidar is never read.
 
 EMERGENCY (emergency-suite plan Part B E5, owner O-3 2026-11-16). An E-stop never ends a run: RUNNING
@@ -128,7 +128,7 @@ STATE_NAMES = wire.LINE_NAMES
 _PARK_CAUSES = ("field",)
 # An "estop" hold parks HIGH too, and decides at the resume (2026-10-23, operator:
 # a protective stop must not reset HIGH). A protective trip removes torque through the
-# FX3, and the drive report can arrive before /output_paths shows the field: the tick then
+# OSSD on HWTO, and the drive report can arrive before /output_paths shows the field: the tick then
 # sees torque off with the field still clear and calls it an E-stop. A field violation
 # reported within FIELD_RACE_S of such a hold proves it was the protective field, and the
 # resume restores HIGH; otherwise it was a real E-stop and the resume departs NORMAL.

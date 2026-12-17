@@ -193,7 +193,7 @@ def create_app(
 
     def _emergency_refusal() -> str:
         """Web motion requests refused while not NORMAL (emergency-suite plan Part B E6). The
-        mux inhibit and the Flexi Soft's STO are the real guards; this is the reason."""
+        mux inhibit and the hardwired STO are the real guards; this is the reason."""
         st = adapter.state()
         return alarmview.emergency_refusal(st) if isinstance(st, dict) else ""
 

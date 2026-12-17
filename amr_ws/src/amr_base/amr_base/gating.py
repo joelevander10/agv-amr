@@ -421,7 +421,7 @@ def select(
 
 # --- scanner fields (2026-10-02) ----------------------------------------------
 #
-# The nanoScan3's OSSD pair into the FX3 is the STOP; nothing here replaces it.
+# The nanoScan3's OSSD pair into the drives' HWTO is the STOP; nothing here replaces it.
 # This is the software side that also tries: an AUTO source is zeroed while the
 # protective field is violated, and scaled while a warning field is occupied
 # (warning 1, outer: x0.5; the lower wins). A warning field whose factor is 0 is a

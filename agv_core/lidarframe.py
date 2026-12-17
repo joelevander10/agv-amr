@@ -1,7 +1,7 @@
 """Decode the SICK nanoScan3 UDP data telegram. Bytes in, dicts out.
 
 *** THIS IS NOT A SAFETY FUNCTION. *** The stop comes from the scanner's OSSD
-pair, hardwired into the FX3, which drops the drives' STO. The manual is explicit
+pair, hardwired through the E-stop NC poles into the drives' HWTO (STO). The manual is explicit
 that the Ethernet data "must not be used for safety-related applications".
 Everything decoded here is for navigation, display and logging.
 

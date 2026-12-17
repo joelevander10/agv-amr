@@ -27,8 +27,8 @@ on port 5001, and one *mode layer* at a time.
 >
 > **The nanoScan3 is owned by the ROS stack** (`sick_safetyscanners2`); its
 > liveness is read from `/amr/localization_state`. The protective-field
-> outputs reach the drives through the FX3 in hardware, and the software only
-> *reads* them (`/output_paths`) to explain a stop.
+> outputs (OSSD pair) go straight to the drives' HWTO inputs in hardware, and the
+> software only *reads* them (`/output_paths`) to explain a stop.
 
 | | |
 |---|---|
@@ -70,12 +70,24 @@ is a servo lock, not a free shaft. Only the drive's `FREE` input releases the
 brake, and `FREE` is on the CAN write deny-list. A disarmed vehicle cannot be
 pushed either.
 
-**Nothing in this repo is in the safety path.** The chain is lidar/encoders →
-FX3 → HWTO1/HWTO2 → STO, wired in hardware with EDM returned to the FX3. Nothing
-read over CAN or Ethernet is rated, redundant or certified, and nothing here may
-decide whether it is safe to move. What the software adds is *recovery*: after
-a lidar stop it resumes by itself once the field is clear; after the E-stop
-button it waits for Start.
+**Nothing in this repo is in the safety path.** There is **no safety PLC** (removed
+2026-12-17, AGV Goodyear). The chain is wired directly: nanoScan3 OSSD1.A → E-stop NC
+pole 1 → HWTO1 of both drives, OSSD1.B → E-stop NC pole 2 → HWTO2 of both drives. EDM is
+not monitored. Nothing read over CAN or Ethernet is rated, redundant or certified, and
+nothing here may decide whether it is safe to move. What the software adds is *recovery*:
+after a lidar stop it resumes by itself once the field is clear; after the E-stop
+button it waits for Reset and Start.
+
+**Without the PLC, nothing in hardware latches the E-stop.** Twisting the button out
+closes HWTO again at once. The software is then the only restart interlock: the E-stop's
+third NC contact on DI09 (`panel.estop_signal_enabled` true, active LOW) keeps the drives
+unpowered until Reset, and motion still needs Start or the manual lease. **Also gone with
+the PLC:** the safely-limited speed (1.1 m/s, FX3-MOC0 with two DFS60S safety encoders) and
+standstill monitoring. Nothing replaces them; see Known gaps. Whether this wiring is
+acceptable for the site (ISO 3691-4, IEC 60204-1) is a risk-assessment decision, not this
+repo's. Wiring: `documentation/electrical/01-schematic/io-mapping.md`. **First power-up:**
+on the IO page, DI09 must read HIGH with the E-stop released and LOW with it pressed. Until that
+wire is fitted the vehicle stays in EMERGENCY (an open DI09 reads like a pressed button).
 
 ---
 
@@ -295,8 +307,8 @@ move in the profile.
   unvalidated** (operator decision 2026-10-08, manuals/tracked-speed-plan-1-no-slam.md D2;
   raised to 2850 r/min by the owner 2026-11-17): the nanoScan3 field set
   (`lidar.zones_validated` false) and the STO stopping distance from 0.90 m/s
-  are a floor check before the first HIGH run. There is no FX3 encoder speed monitoring
-  yet. HIGH needs a mission `high_zone` (MLS outer/inner marker codes); `basic-high-*` carry
+  are a floor check before the first HIGH run. There is no safety speed monitoring at all
+  (the safety PLC and its encoders were removed 2026-12-17); an overspeed is not caught. HIGH needs a mission `high_zone` (MLS outer/inner marker codes); `basic-high-*` carry
   one (codes 2/1), so HIGH runs wherever those marker pairs are laid.
 - **`6064h` scaling is unverified** beyond the commissioning runs.
 - **Backlash is unmeasured.** The encoders are motor-side of a 30:1 gearhead.

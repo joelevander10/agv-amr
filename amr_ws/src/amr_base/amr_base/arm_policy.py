@@ -15,7 +15,7 @@ wheel counts flowing, so "at Home", station parking and a vehicle pushed by hand
 measured while nothing is powered.
 
 This is NOT a safety function and decides nothing about whether moving is safe: the
-FX3 takes STO in hardware whatever this says, and motion still needs the panel, the
+E-stop and the scanner OSSD take STO in hardware whatever this says, and motion still needs the panel, the
 lease, the permit and a fresh command (gating.py). This only keeps the power stage off
 while nobody is asking for it. Every unknown answers "no power": a stale or invalid
 panel, a stale request, an unknown selector.

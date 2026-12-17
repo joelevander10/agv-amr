@@ -27,8 +27,8 @@ Policy that lives here, and nowhere else on the ROS side:
     once Start has stayed pressed that long after its debounced rising edge. Released, an invalid
     image, or Reset or any other input changing before then drops the press: the operator presses
     again. start_held stays the level (the At home combination times that). Only removes authority.
-  * E-stop signal (panel.di_estop, DI09 = Flexi Soft Q3, emergency-suite plan Part B). Owner
-    2026-11-16: active = HIGH (panel.estop_active_high), LOW / no signal = normal; informational,
+  * E-stop signal (panel.di_estop, DI09 = E-stop NC contact, emergency-suite plan Part B). The
+    polarity is panel.estop_active_high (false for the NC contact: LOW = pressed); informational,
     not safety. Filtered both ways (active over estop_confirm_scans, clear over debounce_scans)
     on valid images only. An invalid or stale image HOLDS the last belief: a DIO gap is never an
     E-stop. panel_node feeds it to amr_base.emergency.
@@ -149,8 +149,8 @@ class PanelAdapter:
         # power-on powers the drives once the image is valid - power is not motion.
         self.manual_arm = panel_core.DebouncedLevels((config.PANEL_DI_MANUAL_ARM,), scans)
         self._last_arm: bool | None = None
-        # E-stop signal (DI09, Flexi Soft Q3): active needs estop_confirm_scans (kyb 2026-11-02:
-        # one-scan Q3 test pulses), clear needs debounce_scans. Counted on valid images only; an
+        # E-stop signal (DI09, E-stop NC contact): active needs estop_confirm_scans (kyb 2026-11-02:
+        # one-scan test pulses), clear needs debounce_scans. Counted on valid images only; an
         # invalid image or a comms gap holds the belief (owner 2026-11-16: not an E-stop).
         self.estop_scans = scans
         self.estop_confirm_scans = max(1, int(estop_confirm_scans))
@@ -172,7 +172,7 @@ class PanelAdapter:
         # Pendant release-before-use (owner decision 2026-10-25, unified plan WP-A6): a direction
         # held when the pendant becomes able to drive - the image (re)baselined, the published
         # selector turning MANUAL, Manual Arm switching on - publishes idle until it has been
-        # read LOW once. There is no enabling device and the FX3 does not see the pendant.
+        # read LOW once. There is no enabling device and the safety circuit does not see the pendant.
         self._must_release: set[str] = set()
 
     @staticmethod

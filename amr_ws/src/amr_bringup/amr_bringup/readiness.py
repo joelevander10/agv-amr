@@ -26,7 +26,7 @@ def drives_ok(operational: bool, link_state: str, left_state: str, right_state: 
 
     Since the drives are powered only on demand (amr_base.arm_policy), "not operational" is
     the normal idle state: standby with both drives Ready to switch on is fine. Switch on
-    disabled (STO held by the FX3), a fault, a fully disarmed link or anything unknown is not.
+    disabled (STO held: E-stop or OSSD), a fault, a fully disarmed link or anything unknown is not.
     """
     if operational:
         return True

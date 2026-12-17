@@ -6,7 +6,7 @@ standalone scanner + TF session use lidar.launch.py. ROS owns UDP 6060.
 The driver aborts (exit -6) if the scanner is unreachable when it starts - a
 cable out at boot left it dead until the next service restart (2026-10-02). It
 respawns instead, so plugging the cable back in recovers the data link by itself.
-The STOP path (OSSD pair into the FX3) does not depend on this node.
+The STOP path (OSSD pair into the drives' HWTO) does not depend on this node.
 
 Addresses (WP-P10, 2026-11-16): the profile's lidar.sensor_ip / host_ip / port
 (agv_core.scanner_config), passed after the yaml so the profile wins; the yaml keeps the rest.

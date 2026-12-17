@@ -16,7 +16,7 @@ The physical controls remain authoritative:
 - **MANUAL** permits bounded browser jog or a held commissioning plan.
 - **AUTO** permits a run only after a fresh physical **Start** edge. With `station.enabled` true,
   and only then, an accepted station order also leaves HOME, once, through the 2.5 s horn.
-- E-stop and the FX3/STO chain remain the immediate physical stop path.
+- The E-stop and the scanner OSSD, wired directly to the drives' HWTO (no safety PLC), remain the immediate physical stop path.
 - A stale panel, supervisor lease, drive state or command inhibits motion.
 
 The web app is `http://192.168.2.110:5001/`. Its tabs are **Home**, **Run** (tape
@@ -212,7 +212,7 @@ reads off, plus Start, Reset, the selector or a pendant button). Two guards disc
 the selector and a pendant button changing together are withheld for 1.5 s, and a Start or
 Reset edge in the same or the next scan as any other input change is ignored. Both log a
 `PANEL` warning "panel image suspect: ... (raw DI 0x....)"; if a real press was ignored,
-press again. These guards only take authority away; the FX3/STO path is unaffected.
+press again. These guards only take authority away; the hardwired HWTO/STO path is unaffected.
 
 **Pendant.** The hard-wired jog pendant on the DIO island works under the same
 authority as the jog pad (selector **MANUAL**, Manual Arm on, no fault) and
@@ -531,10 +531,12 @@ block and the catalogue disagree). The laminated card is `--card`.
 
 ### After an E-stop: release, Reset, Start (emergency-suite plan Part B, 2026-11-16)
 
-The PC reads the E-stop from DI09 (Flexi Soft Q3, `panel.di_estop`; HIGH = pressed, LOW or no
-signal = normal, owner 2026-11-16; informational only). A DIO link gap is never an E-stop. The Flexi Soft has
-already taken STO in hardware; the PC only explains the stop and adds no-motion layers (no
-drive power, no lease, the mux selects nothing, all panel outputs LOW). Every web page but Home
+The PC reads the E-stop from DI09 (a third NC contact on the E-stop button, `panel.di_estop`; HIGH
+= released, LOW = pressed or wire broken; informational only). A DIO link gap is never an E-stop. The
+button's other two NC poles have already cut HWTO in hardware (no safety PLC). Nothing in hardware
+latches it, so the PC's Reset step below is what keeps the drives off after the button is released;
+the PC also adds the no-motion layers (no drive power, no lease, the mux selects nothing, all panel
+outputs LOW). Every web page but Home
 shows a red **EMERGENCY STOP** banner with the time since and three steps, ticked as they are
 done; Home shows the same in its status tile. There is no web Reset: only the cabinet button.
 
@@ -543,8 +545,8 @@ done; Home shows the same in its status tile. There is no web Reset: only the ca
 2. **Press the yellow RESET on the cabinet.** The banner says "resetting…" while the drives leave
    STO (drive_node sends Shutdown to standby drives after the Reset), then clears. If it says
    **Reset did not take** (`ESTOP_RESET_FAILED`, after `panel.estop_reset_timeout_s`), check the
-   E-stop is out and press Reset again; if it repeats, call the engineer (FX3 diagnostics, both
-   drives' statusword on Monitor).
+   E-stop is out and press Reset again; if it repeats, call the engineer (the protective field, the
+   HWTO wiring, both drives' statusword on Monitor).
 3. **Press START.** An E-stop never ends a run (owner O-3): a moving run (LINE, NAVIGATION, a
    station trip) stopped in the `estop` hold (`ESTOP_HOLD`) and now continues where it stopped,
    after the pre-move warning, at NORMAL speed on tape. The Reset in step 2 does not abort it.
@@ -568,7 +570,7 @@ engineer's note. Generated from `agv_core/alarms.py`.
 | `CAN_BUS_LOST` | error | No frames on the drive bus | Check the CAN cable and the drives' power. It clears when the bus answers again. | DeviceHealth can_bus LOST, or the correlator: both drives and the MLS track lost within 1 s (agv_core.health.classify), so the shared cause is the bus, its adapter or the 24 V to the drives, not three devices. The drive link itself faults on its own rules (DRIVE_SILENT). |
 | `IO_ISLAND_LOST` | error | No link to the I/O island | Check the I/O island's power and its network cable to the PC. It clears when it answers. | DeviceHealth dio LOST/STALE: no successful Modbus scan of the DIO module (dio.ip) within the panel's source age. The panel image is invalid meanwhile: no motion authority (PANEL_STALE, PANEL_LINK_LOST). |
 | `MLS_OFFLINE` | error | The tape sensor is offline | Check the tape sensor's cable and power. It clears when the sensor answers again. | Correlator: the MLS track and the MLS gyro lost within 1 s, so it is the sensor (node 10), its cable or its supply, not the two readings. drive_node probes it every 5 s. |
-| `SCANNER_CONTAMINATED` | error | Stopped: the safety scanner's window is dirty | Clean the scanner's front cover with a soft clean cloth, then press Reset if asked. | The nanoScan3 reports a contamination ERROR ('Contamination error' True in the driver's State diagnostics): it has switched its OSSD pair off, so the protective field reads violated and the FX3 takes the torque. The detail names the scanner and its IP. If cleaning does not clear it, the optics cover may be scratched or the scanner needs its cover calibration: engineer. |
+| `SCANNER_CONTAMINATED` | error | Stopped: the safety scanner's window is dirty | Clean the scanner's front cover with a soft clean cloth, then press Reset if asked. | The nanoScan3 reports a contamination ERROR ('Contamination error' True in the driver's State diagnostics): it has switched its OSSD pair off, so the protective field reads violated and the drives' HWTO takes the torque. The detail names the scanner and its IP. If cleaning does not clear it, the optics cover may be scratched or the scanner needs its cover calibration: engineer. |
 | `SUPPLY_TOO_LOW` | error | The battery is too low to start a run | Charge the battery. A new run starts once the voltage is back above the limit. | Drive main supply at or below monitor.bus_v_trip_low (a placeholder until set from the BMS cut-off): a NEW run is refused. A run already going is not stopped by it; the drives' own undervoltage alarm is the backstop. Same detection latency as SUPPLY_LOW. |
 | `DEPARTURE_CANCELLED` | warn | Automatic departure cancelled | Clear the cause. The station can send it again. | The warning of a station order ended before motion (field, trolley, torque wait, selector, Reset). HOLDOFF and SETTLING follow; a torque-wait cancel also latches TORQUE_TIMEOUT until a physical Reset edge. |
 | `DIO_LINK_LOST` | warn | The control panel link dropped | Check the I/O island's power and its network cable to the PC. It clears when it answers. | panel_node: the DIO image stopped being current input (no successful Modbus scan of dio.ip within panel.source_max_age_s, or the socket closed); the text has the driver's reason and the address. The panel image is invalid from this edge: no motion authority. |
@@ -581,7 +583,7 @@ engineer's note. Generated from `agv_core/alarms.py`.
 | `PP_ABANDONED` | warn | A blind move was abandoned | Nothing to do. | Blind-run move dropped (authority lost or the owner disarmed). |
 | `PP_REFUSED` | warn | A blind move was refused | Nothing to do; ask the engineer if it was expected. | Blind-run move refused by the drive owner. |
 | `PP_VETOED` | warn | A blind move was stopped before it started | Nothing to do; ask the engineer if it was expected. | Blind-run move vetoed at start: authority re-read after the drive setup (audit R02) no longer allowed it; the veto's controlwords were sent. |
-| `REAR_SCANNER_SILENT` | warn | No data from the rear scanner | Call maintenance. | trolley_node saw no /rear/scan within rear.stale_s, a malformed scan, or a repeated scan counter. The state goes UNKNOWN and needs a full debounce to leave. The stop path is the FX3, not this. |
+| `REAR_SCANNER_SILENT` | warn | No data from the rear scanner | Call maintenance. | trolley_node saw no /rear/scan within rear.stale_s, a malformed scan, or a repeated scan counter. The state goes UNKNOWN and needs a full debounce to leave. The stop path is the OSSD into HWTO, not this. |
 | `SCANNER_DIRTY` | warn | The safety scanner's window is getting dirty | Clean the scanner's front cover at the next stop, before it stops the vehicle. | Contamination WARNING in the driver's State diagnostics: the scanner still runs. Left alone it becomes SCANNER_CONTAMINATED, which stops the vehicle. |
 | `SERVICE_CRASHED` | warn | The vehicle software restarted itself | If the drives do not arm, switch them off and on. Tell the engineer if it keeps happening. | A marker from THIS boot survived (same kernel boot_id): the supervisor died and systemd's Restart=on-failure or the 30 s watchdog (SIGINT, ordered teardown) brought it back; the text names systemd's $SERVICE_RESULT from last_stop.json. 8130h is possible: a base killed without its teardown (SIGKILL, OOM, a stop past the 12 s orphan budget) leaves the drives' 1016h to time out, and that latch needs a power cycle. journalctl -u amr.service -b has the reason. |
 | `SOURCE_TIMED_OUT` | warn | The command stopped arriving | Press and hold again. If a page is jogging, check the Wi-Fi link. | The selected stream went stale (cmd_timeout_s 0.2 s): closed tab, dropped Wi-Fi or a released button - indistinguishable to the vehicle, by design. |
@@ -597,7 +599,7 @@ engineer's note. Generated from `agv_core/alarms.py`.
 | `DEVICE_HEALTH` | info | A device link changed | Nothing to do. | event_recorder: a DeviceHealth row reached OK or ABSENT with no code standing before it (the first row of each device at start). |
 | `DIO_LINK_OK` | info | The control panel link is up | Nothing to do. | panel_node: DIO scans are current again; the panel re-baselines (no edge from a held button) before the image is valid. |
 | `DIO_SCAN_RETRIED` | info | The I/O island link is flaky | Nothing to do now. If it keeps showing, have the I/O island cable checked. | DeviceHealth dio DEGRADED: a scan failed and the immediate retry on a new socket saved it, or the link dropped, within the last 10 minutes (dio retries_10min / drops_10min). No stop came of it; a rising count is a connector going bad. |
-| `FIELD_BLOCKED` | info | Stopped: something is in the safety field | Clear the area. The vehicle starts again by itself. | Scanner OSSD -> FX3 -> STO. Executor/line hold cause 'field'; auto-resume after the hold window. |
+| `FIELD_BLOCKED` | info | Stopped: something is in the safety field | Clear the area. The vehicle starts again by itself. | Scanner OSSD -> E-stop NC -> HWTO -> STO (no safety PLC). Executor/line hold cause 'field'; auto-resume after the hold window. |
 | `FIELD_WARNING` | info | Slowed or stopped: something is in a warning field | Clear the area ahead; auto speed returns by itself when the warning fields clear. | cmd_mux scales every AUTO source while a warning field is occupied: warning 1 (outer, 1.77 m ahead) x0.5, warning 2 (inner, 0.97 m) a deceleration stop within 0.40 m, the stricter winning; the slowdown and the recovery ramp over 1 s. Paths and factors: amr_bringup/config/scanner_fields.yaml. |
 | `HOME_TROLLEYS_CONFIRMED` | info | Trolleys off at HOME confirmed | The next station call may now leave HOME. | A physical START at HOME after a trip's arrival or a service start, with station calling on and no rear lidar (station.no_trolley_run): it clears NOT_READY TROLLEY_NOT_CONFIRMED and restarts SETTLING. It never moves the vehicle (manuals/home-start-confirm-plan.md). |
 | `INHIBITED` | info | Motion is held by the supervisor | Wait for the mode change to finish. | Lease allowed = 0: a transaction, a save, STARTING, FAULT or STOPPING. |
@@ -633,8 +635,8 @@ engineer's note. Generated from `agv_core/alarms.py`.
 | `PATH_BLOCKED` | warn | Stopped: the way ahead is blocked | Clear the route, then press Start. | Nav2 controller aborted the step (hold cause 'controller'); bounded retries, then FAULT. Waits for Start since 2026-10-28: only the protective field resumes by itself (owner decision, unified plan WP-A2). |
 | `PAYLOAD_UNCONFIRMED` | warn | Stopped before the U-turn: a release is not recorded | Check the trolley is released, confirm it on Run → Calls, then press Start. | Line layer hold cause 'payload' (tracked plan 4, site D9/D10): a trip reached its U-turn with a release stop not served, so a trolley may still be attached. No sensor sees the trolley: the confirmation on Run → Calls is the record. Start alone does not pivot. |
 | `POSITION_UNSURE` | warn | Stopped: not sure enough where it is on the tape | Check the AGV is clear of any released trolley, then press Start to pivot. | Line layer hold cause 'position' (tracked plan 4, 2026-11-06): before a mid-line U-turn with the tape locator's sigma over sigma_junction_m, once, so the operator's Start decides; or no locator on this trip's route (At home). AMCL no longer holds stops, orders or the tape end. |
-| `SAFETY_CHAIN_STOP` | warn | Stopped: the safety circuit removed the drive power | Check around the vehicle (rear scanner, safety relay). Once it is clear, press Start. | Hold cause 'chain' (2026-11-16): the drives lost torque with the E-stop NOT pressed (DI09 clear on a fresh panel) and the front protective field clear - a rear OSSD or another Flexi Soft input. Never resumes by itself (station-call O8); becomes 'field' if the front field shows violated within 0.5 s (reported late), 'estop' if DI09 goes active. |
-| `SAFETY_RESET_NEEDED` | warn | Motors are off: the safety circuit needs a reset | Press the yellow Reset button on the cabinet. | Both drives in 'Switch on disabled' (statusword 0x1270): STO held by the FX3, arming retries every 2 s and succeeds the moment the chain closes. |
+| `SAFETY_CHAIN_STOP` | warn | Stopped: the safety circuit removed the drive power | Check around the vehicle (rear scanner, E-stop and HWTO wiring). Once it is clear, press Start. | Hold cause 'chain' (2026-11-16): the drives lost torque with the E-stop NOT pressed (DI09 clear on a fresh panel) and the front protective field clear - a rear OSSD or a break in the HWTO wiring. Never resumes by itself (station-call O8); becomes 'field' if the front field shows violated within 0.5 s (reported late), 'estop' if DI09 goes active. |
+| `SAFETY_RESET_NEEDED` | warn | Motors are off: the safety circuit needs a reset | Press the yellow Reset button on the cabinet. | Both drives in 'Switch on disabled' (statusword 0x1270): STO held (E-stop pressed or OSSD off; no safety PLC), arming retries every 2 s and succeeds the moment the chain closes. |
 | `TRACK_LOST` | warn | Stopped: the tape is not under the sensor | Push the vehicle back onto the tape, then press Start. | Line layer hold cause 'track': MLS reports no track for longer than the loss grace. |
 | `TRIP_HELD_MANUAL` | warn | Held: the selector went to MANUAL during the trip | Jog as needed, then AUTO and press Start. If Run shows 'position needed', use I am at there. | Line layer hold cause 'manual' (trip-recovery D3): the trip is kept. After the spell the position is trusted for up to 2 m of wheel travel and 30 deg of turn; beyond that the trip needs I am at. |
 | `TRIP_OFF_TAPE` | warn | Stopped: the tape is not under the sensor (the trip is kept) | Put the vehicle back on the tape (MANUAL if needed), then AUTO and press Start. | Line layer hold cause 'off_tape' (trip-recovery R3): tape lost, a corner or a post-U-turn search that did not find it. It was a FAULT that ended the trip. |
@@ -648,8 +650,8 @@ engineer's note. Generated from `agv_core/alarms.py`.
 
 | Code | Level | Operator sees | Operator does | Engineer's note |
 |---|---|---|---|---|
-| `ESTOP` | error | EMERGENCY STOP | Make the area safe. Release (twist) the E-stop button, then press the yellow Reset button on the cabinet. | DI09 (panel.di_estop, Flexi Soft Q3) active - HIGH, owner 2026-11-16 - on a valid panel image (emergency plan Part B). A DIO gap is never this (PANEL_STALE). STO is the Flexi Soft's; the PC withholds power and the lease, inhibits the mux and holds any run as 'estop' (ESTOP_HOLD; an emergency never ends a run, owner O-3 2026-11-16). |
-| `ESTOP_RESET_NEEDED` | warn | E-stop released: press Reset | Press the yellow Reset button on the cabinet. | DI09 (panel.di_estop, Flexi Soft Q3) is clear again but no Reset edge has been seen since the emergency (amr_base/emergency.py RESET_NEEDED). |
+| `ESTOP` | error | EMERGENCY STOP | Make the area safe. Release (twist) the E-stop button, then press the yellow Reset button on the cabinet. | DI09 (panel.di_estop, E-stop NC contact) active on a valid panel image (emergency plan Part B). A DIO gap is never this (PANEL_STALE). STO is cut by the E-stop's own NC poles on HWTO; the PC withholds power and the lease, inhibits the mux and holds any run as 'estop' (ESTOP_HOLD; an emergency never ends a run, owner O-3 2026-11-16). |
+| `ESTOP_RESET_NEEDED` | warn | E-stop released: press Reset | Press the yellow Reset button on the cabinet. | DI09 (panel.di_estop, E-stop NC contact) is clear again but no Reset edge has been seen since the emergency (amr_base/emergency.py RESET_NEEDED). |
 
 ### Cleared by: ack
 
@@ -737,7 +739,7 @@ engineer's note. Generated from `agv_core/alarms.py`.
 | `EVENTLOG_WRITE_FAILED` | warn | The event record is not being saved | Call the engineer: the vehicle's storage may be full. | event_recorder could not append to <state_dir>/logs/recorded_events.jsonl (disk full, permissions). Raised once on the failing edge, cleared once on the next good write. Driving is not affected; the evidence for the next stop is. |
 | `FIELD_UNKNOWN` | warn | Stopped: no safety-scanner field data | Check the scanner cable and that its driver is running (Home → More). | Supervised AUTO is zeroed with no fresh /output_paths: a field state nobody can see is not clear. The OSSD stop path does not depend on this data link. |
 | `MLS_TEMP` | warn | The line sensor is outside its temperature range | Call the engineer: the line sensor is too hot or too cold. | 2070h:01 outside the sensor's own thresholds 2070h:07..2070h:06 (manual 8.7), read every 60 s and at once after a temperature event. Clears itself when back inside. |
-| `SCANNER_SILENT` | warn | The safety scanner is not sending data | The vehicle can still be driven by hand. Call the engineer before running a mission. | No /scan at all: the nanoScan3 driver could not reach 192.168.3.2:6060 (cable, power, netplan) or AMR_LIDAR=false. The driver is an OPTIONAL launch member, so nothing faults and nothing else reports it - this row is the only place it shows. The vehicle's STOP is the scanner's OSSD pair into the FX3 and is unaffected by the data link; mapping, navigation and localisation are dead without it. |
+| `SCANNER_SILENT` | warn | The safety scanner is not sending data | The vehicle can still be driven by hand. Call the engineer before running a mission. | No /scan at all: the nanoScan3 driver could not reach 192.168.3.2:6060 (cable, power, netplan) or AMR_LIDAR=false. The driver is an OPTIONAL launch member, so nothing faults and nothing else reports it - this row is the only place it shows. The vehicle's STOP is the scanner's OSSD pair into the drives' HWTO and is unaffected by the data link; mapping, navigation and localisation are dead without it. |
 | `SCANNER_STALE` | warn | The safety scanner stopped sending data | The vehicle can still be driven by hand. Call the engineer before running a mission. | /scan arrived and then stopped: driver died mid-run, or the Ethernet link dropped. Expected /scan rate is ~17 Hz (skip: 1, every 2nd of the scanner's ~34 Hz). |
 | `TRACK_RATE_LOW` | warn | Stopped: the tape sensor is too slow | Call the engineer: the tape sensor is not keeping up. | Line hold cause 'rate': track_hz below the PID's rate gate (SDO fallback reads ~10 Hz). |
 

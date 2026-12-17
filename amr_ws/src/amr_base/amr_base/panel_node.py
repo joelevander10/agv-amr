@@ -11,7 +11,7 @@
            (/cmd_wheel_vel) is retired (lean plan D16, WP-C7, 2026-11-16)
     the DIO link (dio.DioLink snapshot)
         -> /amr/device_health (DeviceHealth `dio`, 2 Hz + edges; unified plan WP-H1)
-    DI09 (panel.di_estop, Flexi Soft Q3, HIGH = E-stop) + Reset + /drives/status
+    DI09 (panel.di_estop, E-stop NC contact) + Reset + /drives/status
         -> PanelState.estop_ok / emergency (amr_base/emergency.py) and the ESTOP* events, every
            transition logged; while not NORMAL every coil this node drives is LOW
            (emergency-suite plan Part B, 2026-11-16)
