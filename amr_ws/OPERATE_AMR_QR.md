@@ -211,6 +211,8 @@ revision never changes; the new one is `rev N+1`. Nothing moves the vehicle.
 | **Clear dynamic** | Undo a dynamic mark (make it static again) | Removes the mark |
 | **Paint free** | A big object that is gone for good | Cells become free floor |
 | **Erase to unknown** | Safe erase when unsure | Cells become unknown (routes still refused unless dynamic) |
+| **Tolerance zone** (2026-12-07) | A spot (often a corner) that keeps losing its position although the map is right | The map does not change. While the AMR is inside the zone, a position correction is accepted with a poorer scan fit (45 % on mapped walls instead of 75 %, up to 0.40 m / 8° instead of 0.30 m / 5°). Beams through mapped walls still stop it. Keep zones small: everywhere else the check stays strict. Drawn hatched blue |
+| **Clear tolerance** | Undo a tolerance zone | Removes the zone from these cells |
 
 Each rectangle is one edit; later ones win where they overlap; Undo / Redo / × remove
 edits. After saving: on **Routes**, open each route on the new revision, **Validate**,
@@ -255,6 +257,30 @@ Maps → **Edit areas** on the revision you run on → **Changes seen during run
 **Show** zooms to the area; **Mark dynamic** adds a Dynamic area edit over it (pending, like
 a drawn one: Save as new revision); **Re-map box** adds it to the Re-map boxes. It needs a few
 runs before the picture means much, and knows only the stretches the AMR drives.
+
+### 3c-2. Localisation quality along the routes (2026-12-07)
+
+While the AMR runs routes localised (`READY`), the localisation monitor also grades every
+**0.5 m** it drives by how well it knows where it is: the share of the scan on mapped walls at
+each check (once per 0.25 m / 15° of travel), the corrections it had to verify there
+(`LOC_CORRECTED`) and the places it lost its position. Kept per map revision
+(`~/.amr/loc_quality/<map>-rev<N>.npz`), older checks fade (half every 7 days).
+
+| Colour | Means |
+|---|---|
+| **green** (good) | the scan fits well (on average ≥ 75 % on mapped walls) |
+| **yellow** (weak) | the fit is often under 75 % - a correction here would not be accepted and could stop the AMR - or corrections were needed here |
+| **red** (bad) | poor fit (under 60 %, or mostly under 75 %), or the AMR lost its position here |
+
+- **Routes** page: tick **Localisation quality** (under Measure) to see the colours under the
+  routes of the map picked; the line under it names the weakest spot.
+- **Maps → Edit areas → Localisation quality**: the same colours, and the weak spots `L1`, `L2`, …
+  worst first, each with what to do: **Show**, **Tolerance zone** or **Mark dynamic** (adds that
+  edit over the spot; Save as new revision). Look at **Alarms → Localisation losses → Show on
+  map** for that spot first: objects that come and go → Dynamic area; a lasting change → Re-map
+  area; still losing its position although the map is right → Tolerance zone, and a slow zone
+  through it on the route.
+- A new revision starts from nothing (its map is different): run a few loops before reading it.
 
 ### 3d. Re-map area: bring a changed stretch up to date
 
@@ -650,8 +676,9 @@ line for the correction. The event in "What happened" carries the same summary a
 report's name.
 
 **Small corrections are not losses.** AMCL keeps correcting the wheel odometry; in a long aisle
-or after a little wheel slip that correction can come in one step. A step over 0.15 m / 5° is
-only a loss when the scan does not back it up. Up to **0.30 m** (and under 5°), when the scan
+or after a little wheel slip that correction can come in one step. A step over **0.20 m** / 5°
+(the AMR QR's trigger since 2026-12-07, `monitor_overrides` in `navigation_layer.launch.py`;
+0.15 m before, and still on gvievo-01) is only a loss when the scan does not back it up. Up to **0.30 m** (and under 5°), when the scan
 fitted the map (≥ 75 % on mapped walls; 80 % until 2026-11-11) just before it AND the next scan after it fits too
 (within 1.5 s), the AMR keeps going: the step is logged as **`LOC_CORRECTED`** (yellow row in
 **Localisation losses**, at most one report every 30 s). Over 0.30 m, over 5°, a poor fit before
@@ -663,7 +690,15 @@ odometry, not the AMR: until 2026-11-12 encoder readings were timed when the sof
 them, and that jitter made the odometry speed spike and over-read the distance. They are now
 timed by the CAN frame's own arrival stamp, and both wheels are aligned to the same moment.
 The limits are `jump_verified_max_m`, `jump_fit_min`, `jump_verify_s` in
-`amr_localization/readiness.py`.
+`amr_localization/readiness.py`. Inside a **Tolerance zone** (§3a) the check uses `zone_fit_min`
+(45 %), `zone_verified_max_m` (0.40 m) and `zone_angle_rad` (8°) instead; the loss report and the
+`LOC_CORRECTED` row say "tolerance zone".
+
+**Grey area does not count against the fit (2026-12-07).** The "% on mapped walls" counts only
+beams that end on mapped cells (walls or mapped floor). A beam that ends in unknown (grey,
+never-mapped) area or off the map is neither a fit nor a misfit and is left out - but never more
+than half of the beams, so a position so wrong that most of the scan lands in grey still scores
+low. Objects standing on mapped floor still lower it (mark them Dynamic area).
 
 **Corrections are worked in smoothly (2026-11-12).** The AMR steers by its position on the map.
 AMCL used to move that position at once at every update (every 5 cm); where most of the scan is

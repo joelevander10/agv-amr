@@ -185,8 +185,9 @@ amr.service
 3. **Speed** follows S-curve profiles: start 0.2 m/s², braking 0.25 m/s², jerk 0.4 m/s³. Braking for a stop begins about 1.2 m before it at 0.7 m/s.
 4. **At the end of each step** the position is verified (≤ 0.20 m / 8°). Otherwise `EXEC_ENDPOINT_MISSED`.
 5. **The localisation monitor** watches AMCL against the scan:
-   - a correction over 0.15 m / 5° is a `LOC_JUMP`;
-   - unless it is ≤ 0.30 m and the scan fits ≥ 75 % before and after, in which case it is logged as `LOC_CORRECTED` and the run continues;
+   - a correction over 0.20 m / 5° is a `LOC_JUMP`;
+   - unless it is ≤ 0.30 m and the scan fits ≥ 75 % before and after, in which case it is logged as `LOC_CORRECTED` and the run continues (inside a **tolerance zone**: ≤ 0.40 m / 8° with ≥ 45 %);
+   - beams that end in grey (never-mapped) area do not count against the fit;
    - on a loss, the AMR stops, relocalises itself in place (up to 3 times per run) and continues.
 6. **Corrections are worked in smoothly** while moving (`pose_smoother`), and taken at once at standstill.
 
@@ -509,6 +510,8 @@ Open `http://<robot-ip>:5001/`. The engineer view needs `Op` in the header and t
 | **Edit areas → Static obstacle** | A permanent thing the survey missed, or a no-go block |
 | **Edit areas → Dynamic area** | Things that come and go (trolleys, pallets). Localisation ignores them; routes may pass (yellow). **Check it is clear before START.** |
 | **Edit areas → Paint free / Erase to unknown** | An object that is gone for good / unsure |
+| **Edit areas → Tolerance zone** | A spot that keeps losing its position although the map is right: inside it a correction is accepted with a poorer scan fit (45 %, up to 0.40 m / 8°). Keep it small |
+| **Edit areas → Localisation quality** | Green / yellow / red per 0.5 m the AMR drives (scan fit, corrections, losses), with the weak spots worst first and a Tolerance zone / Mark dynamic button each. Also on the Routes page (tick **Localisation quality**) |
 | **Rotate map** | Straighten the map along a long wall (Reference line) |
 | **Re-map area** | A stretch really changed: Continue mapping through it, then draw **Re-map boxes**, **Preview**, **Save re-mapped revision** |
 | **Changes seen during runs** | Red = mapped but gone, yellow = there but not mapped. Use **Mark dynamic** or **Re-map box** |
@@ -647,7 +650,8 @@ After changing the profile, restart the service and check the Params page.
 | File | What |
 |---|---|
 | `amr_bringup/launch/navigation_layer.launch.py` (`executor_overrides`) | AMR QR executor limits: `verify_position_m` 0.20, start gate, `auto_reloc_max` 3, home slow |
-| `amr_localization/amr_localization/readiness.py` | Localisation jump limits (`jump_*`) |
+| `amr_localization/amr_localization/readiness.py` | Localisation jump limits (`jump_*`, tolerance zone `zone_*`) |
+| `amr_bringup/launch/navigation_layer.launch.py` (`monitor_overrides`) | AMR QR localisation trigger `jump_dist_m` 0.20 |
 | `amr_bringup/config/nanoscan3.amr-qr-01.yaml` | Scanner IP and port |
 | `amr_bringup/config/scanner_fields.amr-qr-01.yaml` | Which output path is warning / protective |
 | `amr_description/config/vehicle.amr-qr-01.yaml`, `footprint.amr-qr-01.yaml` | Lidar mount, body footprint |
@@ -668,6 +672,7 @@ After changing the profile, restart the service and check the Params page.
 | `~/.amr/route_checkpoint.json` | Stopped route (for Continue route from here) |
 | `~/.amr/loc_losses/` | Localisation-loss reports (newest 50) |
 | `~/.amr/map_changes/` | Changes seen during runs, per revision |
+| `~/.amr/loc_quality/` | Localisation quality along the routes, per revision |
 | `~/.amr/logs/` | Event log, `cycle_times.jsonl`, `base.log`, `layer.log` |
 | `~/.amr/runs/<stamp>/` | Recordings made with `tools/run_log.sh` |
 | `journalctl -u amr.service` | Service log |
@@ -702,7 +707,7 @@ tar czf ~/amr-backup-$(date +%Y%m%d).tgz -C ~ amr_maps .amr
 | Drives `FAULT … AGAINST the command` | A sign in the profile is wrong | **Do not drive.** Recheck on blocks (Part E) |
 | `encoder feedback lost` / `I/O modules lost` | CAN or Modbus link dropped | Cables, `can0`, modules; then ack |
 | Run `BLOCKED`, lidar stop with nothing there | Field set or dirty scanner window | Clean the window; check `/output_paths` and the field set |
-| `LOC_JUMP` / Localisation `LOST` at the same place | Map no longer fits there (objects on mapped floor, few fixed walls) | Alarms → Localisation losses → **Show on map**. Red dots → **Dynamic area** or **Static obstacle**; add a **slow zone** through that spot; Re-map if it really changed |
+| `LOC_JUMP` / Localisation `LOST` at the same place | Map no longer fits there (objects on mapped floor, few fixed walls) | Alarms → Localisation losses → **Show on map**. Red dots → **Dynamic area** or **Static obstacle**; add a **slow zone** through that spot; Re-map if it really changed; still faulting → **Tolerance zone** over it. Edit areas → Localisation quality shows every weak spot |
 | `EXEC_ENDPOINT_MISSED` | Stopped > 0.20 m from a step end | Usually localisation at that spot; same as above |
 | Offset at the homepost | Floor mark not under the drawn start, or poor localisation at HP | Alarms → `RUN_SUMMARY` (started / last stop); re-mark the floor or redraw the start |
 | `turn centre drifted` | A wheel slipped or started late in a spin | Check the floor, load and wheels; Continue route |
