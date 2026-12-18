@@ -283,6 +283,22 @@ def crop(scan: Scan, a_min: float, a_max: float) -> tuple[float, list[float], li
     return scan.angle_min + i0 * scan.increment, scan.ranges_m[i0 : i1 + 1], scan.intensities[i0 : i1 + 1]
 
 
+def range_at(scan: Scan, deg: float, half_width_deg: float = 0.5) -> float:
+    """The median range (m) of the beams within +-half_width_deg of `deg` (ROS angle: 0 forward,
+    + left); inf when none of them returned. For bench checks (wonsor_dump --at)."""
+    a = math.radians(deg)
+    w = math.radians(half_width_deg)
+    vals = sorted(
+        r
+        for i, r in enumerate(scan.ranges_m)
+        if abs(scan.angle_min + i * scan.increment - a) <= w + 1e-12 and math.isfinite(r)
+    )
+    if not vals:
+        return math.inf
+    n = len(vals)
+    return vals[n // 2] if n % 2 else 0.5 * (vals[n // 2 - 1] + vals[n // 2])
+
+
 def build_packet(
     *,
     endian: str = ">",

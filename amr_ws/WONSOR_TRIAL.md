@@ -39,6 +39,59 @@ Source: *Wonsor LR-S005 Safety Laser Scanner User Manual* V1.01_20250808.
 
 ---
 
+## Step 0: Bench test, scanner alone (no AMR)
+
+Everything here runs on a laptop with Python 3. No ROS is needed, and macOS, Windows or Linux all
+work. Do it before taking anything off the AMR.
+
+**What you need:**
+- a 24 V supply (> 6 W);
+- the Ethernet cable, with a USB-Ethernet adapter for the laptop;
+- a tape measure, a box, a flat wall;
+- a multimeter or a 24 V lamp;
+- the Wonsor PC software (from the supplier; the manual's screenshots are Windows) to set the zones.
+
+**Wiring for the bench:**
+
+| Wire | To |
+|---|---|
+| Brown | +24 V |
+| Blue | 0 V |
+| Purple-Black (IN1−) and Grey-Black (IN2−) | +24 V (zone group 0, manual §5) |
+| Purple (IN1+) and Grey (IN2+) | 0 V |
+| All others | Insulate each end separately |
+
+**Laptop:**
+- set the Ethernet adapter to **192.168.1.10**, mask 255.255.255.0 (manual §7.2.1);
+- on a Mac: System Settings → Network → the USB LAN adapter → Details → TCP/IP → Manually;
+- allow Python through the firewall when asked.
+
+**Get the tool:** this repo on branch `amr-wonsor`. In GitHub Desktop: Current branch → `amr-wonsor`.
+
+```bash
+cd "AMR SLAM New Gen/amr_ws/src/amr_base"
+python3 -m amr_base.wonsor_dump --selftest      # no scanner: must print an object at +90 deg
+python3 -m amr_base.wonsor_dump                 # with the scanner
+pip3 install matplotlib                         # once, for --plot
+```
+
+| # | Test | How | Pass when |
+|---|---|---|---|
+| 1 | **Data arrives** (the deciding test) | `wonsor_dump` | Lines with "1621 beams …" (or whatever your unit's count is) and about **30 scans/s**. "nothing received" with ping OK: see Step 4 |
+| 2 | **Direction** | `wonsor_dump --at 0 --at 90` with a box 1 m ahead, then 1 m to the **left** | Ahead reads at 0°; left reads at **+90°**. If left reads −90°: `angle_sign: -1` |
+| 3 | **Distance accuracy** | `--at 0`, scanner square to a flat wall at 1.000 / 3.000 / 5.000 m (tape) | Mean within about ±30 mm of the tape (manual: ±30 mm typical) |
+| 4 | **Noise** | Same, read the "spread" over 100 scans | A few mm to about 10 mm on a light wall. Much more means a noisier map |
+| 5 | **Surfaces** | `--at 0` against black cardboard, shiny metal, glass, a dark pallet at 2–3 m | Still returns (not "no return") and no large jumps. These are what your floor has |
+| 6 | **The picture** | `wonsor_dump --plot`, walk around it | Walls straight, corners square, left is left, no phantom points |
+| 7 | **Record for later** | `wonsor_dump --csv bench.csv` for 30 s | A file to compare with the nanoScan3 or to send me |
+| 8 | **Zones and output bits** | Draw zones in the Wonsor software (protective about 1.0 m, warning about 1.8 m), write them, then watch `outputs` in `wonsor_dump` as a box moves in | One bit drops in the warning zone (= `ssd_bit`), another in the protective zone (= `ossd1_bit`) |
+| 9 | **OSSD electrically** | Multimeter between Red (OSSD1A) and 0 V, and Yellow (OSSD1B) and 0 V | **24 V** clear, **0 V** with the box in the protective zone, on both. It comes back by itself when clear (auto restart) |
+| 10 | **Response** | Box into the protective zone quickly | OSSD off within about 70 ms (2× sampling). A 24 V lamp on OSSD1A shows it |
+
+If tests 1–6 pass, the scanner is fit for mapping and navigation; mount it (Step 1 onward).
+If test 1 fails (no UDP data), ask the supplier how to turn on the Ethernet measurement output
+before going further.
+
 ## Step 1: Mount it
 
 - **Put it where the nanoScan3 is,** at the same height and facing forward, and keep the cable

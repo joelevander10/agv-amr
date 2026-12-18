@@ -124,3 +124,10 @@ def test_crop_keeps_the_published_window():
     assert abs(a0 - (-1.658)) <= s.increment and len(r) == len(i)
     assert abs(a0 + (len(r) - 1) * s.increment - 1.658) <= s.increment
     assert ws.crop(s, 2.0, 1.0)[1] == []
+
+
+def test_range_at_reads_the_beams_around_an_angle():
+    s = whole(ws.ScanAssembler(), packets(dist=lambda i: 1500 if 1074 <= i <= 1086 else 4000))
+    assert ws.range_at(s, 0.0) == 1.5  # +-0.5 deg around forward: all 1.5 m
+    assert ws.range_at(s, 30.0) == 4.0
+    assert math.isinf(ws.range_at(s, 170.0))  # outside the scan
