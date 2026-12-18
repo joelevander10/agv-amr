@@ -46,7 +46,8 @@ ap.add_argument("--profile", default=os.path.join(HERE, "..", "profiles", "agv1_
 ap.add_argument("--merges", default="1", help="merges with traffic tags laid, e.g. 1,3 (empty = none)")
 ap.add_argument("--virtual", type=int, default=0, help="start N virtual AGVs (VIRTUAL-1 ...)")
 ap.add_argument("--routes", default=None, help="JSON file with node lists per line")
-ap.add_argument("--rule", default="fifo", choices=("fifo", "main", "branch", "agv"))
+ap.add_argument("--rule", default="main", choices=("main", "fifo", "branch", "agv"),
+                help="priority at a merge (default main: main-line AGV first)")
 args = ap.parse_args()
 
 sys.path.insert(0, HERE)
@@ -211,7 +212,7 @@ button:active{border-style:inset}.go{background:#008000;color:#fff}.stop{backgro
 <div class="win"><div class="tb"><span>TRAFFIC</span><span id="tr-m"></span></div><div class="in">
 <label><input type="checkbox" id="tr-on" onchange="post('/api/traffic',{enabled:this.checked})"> traffic control (one AGV per merge zone)</label>
 &nbsp; Priority: <select id="tr-rule" onchange="post('/api/traffic',{rule:this.value})">
-<option value="fifo">first come first served</option><option value="main">main line first</option>
+<option value="main">main line first</option><option value="fifo">first come first served</option>
 <option value="branch">branch first</option><option value="agv">AGV priority number</option></select>
 <div id="tr-z" style="margin-top:8px"></div></div></div>
 <div class="win"><div class="tb"><span>LOG</span></div><div class="in"><div id="log"></div></div></div>

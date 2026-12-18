@@ -136,3 +136,10 @@ def test_armed_agv_does_not_lock_a_zone():
     a.state.current_mode = "running"
     out = tm.tick({"A": a.state_body()})
     assert len(out) == 1 and tm.holder == {1: "A"}
+
+
+def test_default_rule_is_main_line_first():
+    assert TrafficManager().rule == "main"
+    # branch AGV asked first, but both are asking at the decision: main line goes
+    waited = run(TrafficManager().rule, "B-branch", "A-main", together=True)
+    assert waited == {"B-branch"}

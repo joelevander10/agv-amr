@@ -718,7 +718,7 @@ released one are the *base*, the rest the *horizon* (`released: false`). The AGV
 
 **Test fleet traffic manager** (`tools/fleet_traffic.py`): one AGV per merge zone. An order is sent released up to
 its first wait tag; an AGV that is RUNNING and has passed the node before that wait tag asks for the zone; a free zone
-goes to the asker chosen by the **priority rule** (first come first served / main line first / branch first / AGV
+goes to the asker chosen by the **priority rule** (**main line first** = default / first come first served / branch first / AGV
 priority number); the AGV gets the zone by an order update up to its next wait tag; the zone is free again when it
 reports the exit tag. An AGV asks for its next zone only after leaving the previous one, so there is no deadlock.
 

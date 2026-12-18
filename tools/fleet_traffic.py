@@ -25,9 +25,10 @@ How it works
 An AGV asks for its next zone only after leaving the previous one, so two AGVs
 never block each other (no deadlock).
 
-Priority rules: fifo (first to ask), main (main-line AGV first), branch (AGV
-coming out of a branch first), agv (higher AGV priority number first); ties ->
-first to ask.
+Priority rules: main (default: an AGV on the main line goes before one coming
+out of a branch), fifo (first to ask), branch (AGV coming out of a branch
+first), agv (higher AGV priority number first); ties -> first to ask. A rule
+decides between AGVs that are asking; a free zone with only one asker goes to it.
 
 Routes (default; override with a JSON file {"point_3": [...], "main": [...]}):
 each branch is assumed to join the main line again right after itself (fork k,
@@ -104,7 +105,7 @@ class _Order:
 class TrafficManager:
     RULES = ("fifo", "main", "branch", "agv")
 
-    def __init__(self, rule="fifo", enabled=True, clock=time.monotonic):
+    def __init__(self, rule="main", enabled=True, clock=time.monotonic):
         self.rule, self.enabled, self.clock = rule, enabled, clock
         self.orders = {}       # agv key -> _Order
         self.holder = {}       # zone -> agv key
