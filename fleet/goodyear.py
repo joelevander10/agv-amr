@@ -56,8 +56,16 @@ POINTS = {
     "br_v1": [(790, 1117), (773, 1133), (748, 1133), (723, 1133), (707, 1117)],
     "br_v2": [(593, 1117), (577, 1133), (550, 1133), (523, 1133), (510, 1117)],
     "br_v3": [(413, 1117), (396, 1133), (371, 1133), (347, 1133), (330, 1117)],
-    "br_v4": [(262, 1117), (245, 1133), (220, 1132), (195, 1131), (183, 1110), (183, 1060), (190, 1025),
-              (212, 1012)],
+    "br_v4": [
+        (262, 1117),
+        (245, 1133),
+        (220, 1132),
+        (195, 1131),
+        (183, 1110),
+        (183, 1060),
+        (190, 1025),
+        (212, 1012),
+    ],
 }
 BRANCHES = {"br_paint", "br_v1", "br_v2", "br_v3", "br_v4", "br_v5"}
 HOME = {"up_d", "h12", "h23"}
@@ -91,23 +99,44 @@ def _vmi(n: int) -> list[str]:
 
 
 EDGES = {
-    "VMI1": _vmi(1), "VMI2": _vmi(2), "VMI3": _vmi(3), "VMI4": _vmi(4),
+    "VMI1": _vmi(1),
+    "VMI2": _vmi(2),
+    "VMI3": _vmi(3),
+    "VMI4": _vmi(4),
     "VMI5": _TO_VMI + ["short", "corr_a", "br_v5"] + _RETURN,
     "B1": _TO_VMI + ["short", "corr_a", "corr_b"] + _RETURN,
-    "B3": _SPUR, "B4": _SPUR, "B2": _SPUR, "F2.5": _SPUR,
+    "B3": _SPUR,
+    "B4": _SPUR,
+    "B2": _SPUR,
+    "F2.5": _SPUR,
 }
 # Where the AGV stops to swap lorries: (edge, fraction of the edge). On a branch the stop is pushed
 # far enough in that the whole train is off the main line (see dock_position).
 DOCKS = {
-    "VMI1": ("br_v1", 0.5), "VMI2": ("br_v2", 0.5), "VMI3": ("br_v3", 0.5), "VMI4": ("br_v4", 0.3),
-    "VMI5": ("br_v5", 0.5), "B1": ("down_b", 1.0), "B3": ("home_down", 1.0), "B4": ("up_a", 1.0),
-    "B2": ("spur_c", 0.0), "F2.5": ("spur_a", 1.0),
+    "VMI1": ("br_v1", 0.5),
+    "VMI2": ("br_v2", 0.5),
+    "VMI3": ("br_v3", 0.5),
+    "VMI4": ("br_v4", 0.3),
+    "VMI5": ("br_v5", 0.5),
+    "B1": ("down_b", 1.0),
+    "B3": ("home_down", 1.0),
+    "B4": ("up_a", 1.0),
+    "B2": ("spur_c", 0.0),
+    "F2.5": ("spur_a", 1.0),
 }
 PAINT_DOCK = ("br_paint", 0.5)
 # Calls: C/T s per tyre and loops per day at 12 tyres per lorry (proposal slide 2).
 LINES = {
-    "VMI1": (67, 76.42), "VMI2": (66, 76.42), "VMI3": (67, 76.42), "VMI4": (65, 76.42), "VMI5": (69, 76.42),
-    "B1": (97.8, 45.08), "B3": (97.8, 45.08), "B4": (97.8, 45.08), "B2": (97.8, 45.08), "F2.5": (360, 12.88),
+    "VMI1": (67, 76.42),
+    "VMI2": (66, 76.42),
+    "VMI3": (67, 76.42),
+    "VMI4": (65, 76.42),
+    "VMI5": (69, 76.42),
+    "B1": (97.8, 45.08),
+    "B3": (97.8, 45.08),
+    "B4": (97.8, 45.08),
+    "B2": (97.8, 45.08),
+    "F2.5": (360, 12.88),
 }
 
 
@@ -221,9 +250,16 @@ def crossings(line: str, train: float = TRAIN) -> list[dict]:
             continue
         zid = vda_zone_id(z)
         prev = r.spans[k - 1] if k else None
-        cur = {"zone": zid, "kind": kinds[zid], "approach": "branch" if prev is not None and prev.branch
-               and kinds[zid] != BRANCH_ZONE else "main", "S_in": sp.s0, "S_out": sp.s1,
-               "after_stop": sum(1 for p, _ in r.stops if p <= sp.s0 + 1e-6)}
+        cur = {
+            "zone": zid,
+            "kind": kinds[zid],
+            "approach": "branch"
+            if prev is not None and prev.branch and kinds[zid] != BRANCH_ZONE
+            else "main",
+            "S_in": sp.s0,
+            "S_out": sp.s1,
+            "after_stop": sum(1 for p, _ in r.stops if p <= sp.s0 + 1e-6),
+        }
         out.append(cur)
     return out
 

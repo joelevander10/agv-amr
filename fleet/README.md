@@ -49,6 +49,13 @@ python3 -m fleet.station --config fleet/station.example.json   # page: http://<s
   - Shows each zone's holder, plus waiting requests with their approach.
   - Has Clear / Revoke buttons that need "checked on the floor" ticked, and the log.
   - `GET /status.json` gives the same data as JSON.
+  - A **live map** of the layout: zones coloured free / asked / held, and every AGV whose
+    `agvPosition.mapId` is `goodyear-layout` (the virtual AGVs; a real AGV reports its own SLAM map, which
+    needs a transform first).
+  - A **stopped** timer per AGV on a job: how long it has stood at its last node. It turns orange after
+    90 s, and red with "on the lane" when the AGV waits at a dock on a lane (B1, B3, B4, B2, F2.5), where
+    it blocks every AGV behind it.
+  - Jobs done, late calls and the mean call-to-HOME time.
 - **Saved** in `state_dir/station.json` on every change: zone holders, open calls, the HOME queue,
   running jobs. After a restart it waits 3 s for the AGVs' states before granting anything (13.9).
 - **Link rules** (13.5): after a station reconnect, an AGV restart (headerId went back) or 60 s without
@@ -73,6 +80,45 @@ the line called again before its last call was served.
 Traffic costs little: about 0.1 min per job at zone gates and less behind other trains. The limit is
 fleet capacity. At 0.7 m/s with 12-tyre lorries the three AGVs are 97% busy and about 1.5% of calls
 come late. 16-tyre lorries give margin.
+
+## Live simulation: the real station with three virtual AGVs
+
+```bash
+pip install paho-mqtt
+python3 -m fleet.live_sim                     # x10, operator 45-180 s at the line, automatic calls
+python3 -m fleet.live_sim --operator manual   # you press Start for each AGV at its line
+python3 -m fleet.live_sim --calls manual      # you press the call buttons on the station page
+python3 -m fleet.live_sim --speed 1           # real time
+```
+
+It opens two pages:
+
+- **http://localhost:8090**, the main station page as on the plant. The station runs as its own process
+  (`fleet.station`) with `send_orders` on.
+- **http://localhost:8091**, the floor. It shows what each AGV is doing, the operator's Start buttons,
+  switches for automatic calls and the operator, and a button per line to call it.
+
+What it runs:
+
+- **Broker**: a broker already on `--broker` (default `127.0.0.1:1883`, Mosquitto for example).
+  Otherwise the built-in `fleet/mini_broker.py`.
+- **Virtual AGVs** (`fleet/virtual_agv.py`): each has its own MQTT session (`connection` with a last
+  will, `state` at 1 Hz and on every change, `order` and `responses` in).
+  - Each takes a Goodyear order only if it is at the front of HOME, and refuses others with an
+    `orderError` that names the order.
+  - On the floor each one moves the way `zone_sim` does: zone requests 10 m ahead, stop at a zone edge
+    until granted, release once the tail is out, and the scanner keeps 1 m to the train ahead.
+- **The line workflow**: the AGV stops at the dock, the trolley is unhitched, the operator hitches the
+  next one and presses Start. With `--operator lo-hi` the operator takes a random time in that range.
+  With `--operator manual` the AGV waits for the Start button.
+- **Calls** at the proposal's rates, sent to the station page the way a call button box would send them.
+
+`--speed` runs the station's clock and the floor faster together. The station's config gets
+`time_scale`, so its timings (5 s fresh grant, 60 s link gap) scale too. The station log then shows the
+simulated clock. At most x100. If the computer cannot keep up, the program says so.
+
+`python3 -m fleet.test_live` runs the same parts without a broker, on a simulated clock, plus a test of
+the built-in broker.
 
 ## Vehicle work before the station drives the AGVs
 

@@ -173,15 +173,13 @@ def run(
             t += every * rnd.uniform(1 - jitter, 1 + jitter)
     calls.sort()
 
+    durations = {"hook": hook, "paint": paint, "swap": swap}
     states, header = {}, {a.name: 0 for a in agvs}
     resp = {line: [] for line in gy.LINES}
     violations, cycles, ci, now, missed = [], [], 0, 0.0, 0
     next_state = next_rec = 0.0
     last_move, stuck = 0.0, False
-    home_start = {
-        line: r.length - sum(sp.s1 - sp.s0 for sp in r.spans if sp.id.split("#")[0] in HOME_EDGES)
-        for line, r in routes.items()
-    }
+    home_start = home_starts(routes)
     while now < T:
         while ci < len(calls) and calls[ci][0] <= now:
             ok, _ = disp.call(calls[ci][1], calls[ci][0])
@@ -206,65 +204,7 @@ def run(
                 cycles.append((now, c))
         moved = False
         for a in agvs:
-            a.moving = False
-            a.status = "home" if not a.line else "drive"
-            if a.line:
-                a.busy += dt
-            if a.dwell > 0:
-                a.status = a.stop_label or "stop"
-                a.dwell -= dt
-                if a.dwell <= 0:
-                    p, label = a.stops.pop(0)
-                    if label == "hook":
-                        a.lorry = True
-                    elif label == "paint drop":
-                        a.lorry = False
-                        a.last_node = gy.PAINT_NODE
-                        a.remaining = [gy.HOME_NODE]
-                    else:
-                        a.last_node = gy.dock_node(a.line)
-                        a.remaining = [gy.PAINT_NODE, gy.HOME_NODE]
-                    for c in a.crossings:  # leaving a stop within LEAD of a zone: ask now (13.2)
-                        if c["rid"] is None and p <= c["S_in"] and c["S_in"] - p <= LEAD:
-                            a.ask(c)
-                continue
-            if a.stops and a.s >= a.stops[0][0] - 1e-6:
-                label = a.stops[0][1]
-                a.dwell = hook if label == "hook" else paint if label == "paint drop" else swap
-                a.stop_label = {"hook": "hook", "paint drop": "paint"}.get(label, "swap")
-                a.status = a.stop_label
-                continue
-            # requests on the move, releases
-            for c in a.crossings:
-                if c["rid"] is None and not c["done"] and a.s >= c["S_in"] - LEAD:
-                    a.ask(c)
-                if c["rid"] and not c["done"] and a.s - a.train >= c["S_out"] + 0.1:
-                    a.entries.pop(c["rid"], None)
-                    c["done"] = True
-            goal = a.route.length
-            if a.stops:
-                goal = min(goal, a.stops[0][0])
-            for c in a.crossings:  # a zone edge not granted: measured stop before it
-                if not c["done"] and a.entries.get(c["rid"]) != GRANTED and a.s <= c["S_in"]:
-                    goal = min(goal, c["S_in"] - GATE)
-                    break
-            if a.s >= goal - 1e-6:
-                if a.s < a.route.length - 1e-6 and goal < a.route.length:
-                    a.gate_wait += dt if a.line else 0.0
-                    a.status = "gate" if a.line else "home"
-                _finish(a, home_start)
-                continue
-            ns = min(a.s + v * dt, goal)
-            ahead = footprint(a, home, a.s, ns + GAP)
-            if any(overlap(ahead, footprint(b, home)) for b in agvs if b is not a):
-                a.follow_wait += dt if a.line else 0.0
-                a.blocked_for += dt
-                a.status = "follow" if a.line else "queue"
-                _finish(a, home_start)
-                continue
-            a.blocked_for = 0.0
-            a.s = ns
-            a.moving = moved = True
+            moved |= step_agv(a, agvs, home, home_start, dt, v, durations)
         _check(agvs, home, now, violations)
         if record is not None and now >= next_rec:
             next_rec = now + 1.0
@@ -294,6 +234,81 @@ def run(
         "stuck": stuck,
         "events": za.events[-5:],
     }
+
+
+def home_starts(routes):
+    """Per line: s where its route enters the HOME slots (a job ends there once the stops are done)."""
+    return {
+        line: r.length - sum(sp.s1 - sp.s0 for sp in r.spans if sp.id.split("#")[0] in HOME_EDGES)
+        for line, r in routes.items()
+    }
+
+
+def step_agv(a, agvs, home, home_start, dt, v, durations, lead=LEAD):
+    """Move one AGV by dt: dwell at stops, ask for zones `lead` m ahead, stop at a zone edge until
+    GRANTED, drop the request once the tail is out, keep GAP to the train ahead. durations[label] is the
+    dwell for "hook", "paint" and "swap" (a number, or a callable(a) for a time drawn per stop; math.inf
+    waits until something sets a.dwell). Returns True if it moved."""
+    a.moving = False
+    a.status = "home" if not a.line else "drive"
+    if a.line:
+        a.busy += dt
+    if a.dwell > 0:
+        a.status = a.stop_label or "stop"
+        a.dwell -= dt
+        if a.dwell <= 0:
+            p, label = a.stops.pop(0)
+            if label == "hook":
+                a.lorry = True
+            elif label == "paint drop":
+                a.lorry = False
+                a.last_node = gy.PAINT_NODE
+                a.remaining = [gy.HOME_NODE]
+            else:
+                a.last_node = gy.dock_node(a.line)
+                a.remaining = [gy.PAINT_NODE, gy.HOME_NODE]
+            for c in a.crossings:  # leaving a stop within lead of a zone: ask now (13.2)
+                if c["rid"] is None and p <= c["S_in"] and c["S_in"] - p <= lead:
+                    a.ask(c)
+        return False
+    if a.stops and a.s >= a.stops[0][0] - 1e-6:
+        label = a.stops[0][1]
+        a.stop_label = {"hook": "hook", "paint drop": "paint"}.get(label, "swap")
+        d = durations[a.stop_label]
+        a.dwell = d(a) if callable(d) else d
+        a.status = a.stop_label
+        return False
+    for c in a.crossings:
+        if c["rid"] is None and not c["done"] and a.s >= c["S_in"] - lead:
+            a.ask(c)
+        if c["rid"] and not c["done"] and a.s - a.train >= c["S_out"] + 0.1:
+            a.entries.pop(c["rid"], None)
+            c["done"] = True
+    goal = a.route.length
+    if a.stops:
+        goal = min(goal, a.stops[0][0])
+    for c in a.crossings:  # a zone edge not granted: measured stop before it
+        if not c["done"] and a.entries.get(c["rid"]) != GRANTED and a.s <= c["S_in"]:
+            goal = min(goal, c["S_in"] - GATE)
+            break
+    if a.s >= goal - 1e-6:
+        if a.s < a.route.length - 1e-6 and goal < a.route.length:
+            a.gate_wait += dt if a.line else 0.0
+            a.status = "gate" if a.line else "home"
+        _finish(a, home_start)
+        return False
+    ns = min(a.s + v * dt, goal)
+    ahead = footprint(a, home, a.s, ns + GAP)
+    if any(overlap(ahead, footprint(b, home)) for b in agvs if b is not a):
+        a.follow_wait += dt if a.line else 0.0
+        a.blocked_for += dt
+        a.status = "follow" if a.line else "queue"
+        _finish(a, home_start)
+        return False
+    a.blocked_for = 0.0
+    a.s = ns
+    a.moving = True
+    return True
 
 
 def _finish(a, home_start):

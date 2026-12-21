@@ -39,8 +39,20 @@ class VirtualAgv:
         return gy.TRAIN if self.lorry else gy.BARE
 
 
-def run(v=0.5, cap=12, swap=60.0, hook=30.0, paint=20.0, hours=21.0, seed=1, jitter=0.25, peak=False,
-        dropouts=True, dt=0.5, lookahead=18.0):
+def run(
+    v=0.5,
+    cap=12,
+    swap=60.0,
+    hook=30.0,
+    paint=20.0,
+    hours=21.0,
+    seed=1,
+    jitter=0.25,
+    peak=False,
+    dropouts=True,
+    dt=0.5,
+    lookahead=18.0,
+):
     rnd = random.Random(seed)
     T = hours * 3600.0
     tm = TrafficManager(gy.zones(), lookahead=lookahead)
@@ -75,14 +87,19 @@ def run(v=0.5, cap=12, swap=60.0, hook=30.0, paint=20.0, hours=21.0, seed=1, jit
         # dispatch: the AGV standing at the end of its route (the front home slot) takes the oldest call
         for a in agvs:
             seen = tm.agvs[a.name]  # dispatch on what the station knows, and only to an AGV it can reach
-            if (a.job is None and pending and now >= a.offline_until and a.dwell <= 0
-                    and seen.s >= seen.route.length - 1e-3):
+            if (
+                a.job is None
+                and pending
+                and now >= a.offline_until
+                and a.dwell <= 0
+                and seen.s >= seen.route.length - 1e-3
+            ):
                 t_call, line = pending.pop(0)
                 tm.assign(a.name, routes[line], now)
                 a.route, a.s, a.until, a.job = routes[line], 0.0, 0.0, (line, t_call)
                 a.stops = list(routes[line].stops)
         grants = tm.step(now)
-        if (c := tm.deadlocks()):
+        if c := tm.deadlocks():
             cycles.append((now, c))
         moved = False
         for a in agvs:
@@ -130,13 +147,17 @@ def run(v=0.5, cap=12, swap=60.0, hook=30.0, paint=20.0, hours=21.0, seed=1, jit
         now += dt
     flat = sorted(x for v_ in resp.values() for x in v_)
     return {
-        "trips": trips, "calls": len(calls), "unserved": len(pending),
+        "trips": trips,
+        "calls": len(calls),
+        "unserved": len(pending),
         "util": statistics.mean(a.busy / now for a in agvs),
         "resp_mean": statistics.mean(flat) if flat else float("nan"),
         "resp_p95": flat[int(0.95 * len(flat))] if flat else float("nan"),
         "resp_max": flat[-1] if flat else float("nan"),
         "traffic_wait_per_trip": sum(a.traffic_wait for a in agvs) / max(trips, 1) / 60,
-        "violations": violations, "deadlocks": cycles, "stuck": stuck,
+        "violations": violations,
+        "deadlocks": cycles,
+        "stuck": stuck,
         "overruns": sum(x.overruns for x in tm.agvs.values()),
     }
 
@@ -166,12 +187,21 @@ def main():
     ap.add_argument("--no-dropouts", action="store_true")
     args = ap.parse_args()
     for seed in range(1, args.seeds + 1):
-        r = run(v=args.v, cap=args.cap, swap=args.swap, hours=args.hours, seed=seed, peak=args.peak,
-                dropouts=not args.no_dropouts)
-        print(f"seed {seed}: trips {r['trips']}/{r['calls']} unserved {r['unserved']} util {r['util']:.0%} "
-              f"call->arrive mean {r['resp_mean']:.1f} p95 {r['resp_p95']:.1f} max {r['resp_max']:.1f} min "
-              f"traffic {r['traffic_wait_per_trip']:.2f} min/trip | violations {len(r['violations'])} "
-              f"deadlocks {len(r['deadlocks'])} stuck {r['stuck']} overruns {r['overruns']}")
+        r = run(
+            v=args.v,
+            cap=args.cap,
+            swap=args.swap,
+            hours=args.hours,
+            seed=seed,
+            peak=args.peak,
+            dropouts=not args.no_dropouts,
+        )
+        print(
+            f"seed {seed}: trips {r['trips']}/{r['calls']} unserved {r['unserved']} util {r['util']:.0%} "
+            f"call->arrive mean {r['resp_mean']:.1f} p95 {r['resp_p95']:.1f} max {r['resp_max']:.1f} min "
+            f"traffic {r['traffic_wait_per_trip']:.2f} min/trip | violations {len(r['violations'])} "
+            f"deadlocks {len(r['deadlocks'])} stuck {r['stuck']} overruns {r['overruns']}"
+        )
 
 
 if __name__ == "__main__":

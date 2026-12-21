@@ -28,6 +28,7 @@ from urllib.parse import parse_qs
 
 from fleet import dispatch as dsp
 from fleet import goodyear as gy
+from fleet import layout as lay
 from fleet.zone_authority import ZoneAuthority
 
 STATE_FILE = "station.json"
@@ -58,6 +59,9 @@ class Station:
         self.conn = {}  # serial -> (connectionState, station time)
         self.header = collections.defaultdict(int)  # per (serial, topic)
         self.log = collections.deque(maxlen=200)
+        self.stopped = {}  # serial -> (lastNodeId, station time it stopped) while it has an order
+        self.late_calls = 0  # a line called again before its last call was served
+        self.time_scale = float(cfg.get("time_scale", 1.0))
         doc = self._load()
         stamp_fn = self.stamp
         self.disp = dsp.Dispatcher(
@@ -104,6 +108,12 @@ class Station:
             return
         if name == "state" and isinstance(doc, dict):
             self.states[serial] = (doc, now)
+            if doc.get("driving") or not doc.get("nodeStates"):  # stopped on a job only
+                self.stopped.pop(serial, None)
+            else:
+                node = doc.get("lastNodeId", "")
+                if self.stopped.get(serial, (None,))[0] != node:
+                    self.stopped[serial] = (node, now)
             self._respond(self.za.on_state(serial, doc, now))
         elif name == "connection" and isinstance(doc, dict):
             cs = doc.get("connectionState", "")
@@ -120,6 +130,8 @@ class Station:
         """From the web page. Returns (ok, text)."""
         if cmd == "call":
             ok, text = self.disp.call(args.get("line", ""), now)
+            if not ok and text.endswith("already called"):
+                self.late_calls += 1
         elif cmd == "cancel_call":
             ok = self.disp.cancel_call(args.get("line", ""))
             text = f"call {args.get('line')} cancelled" if ok else "no such call"
@@ -148,6 +160,7 @@ class Station:
 
     # ------------------------------------------------------------------ the tick
     def step(self, now):
+        self._now = now
         self._respond(self.za.tick(now))
         for agv, line, oid in self.disp.tick(self.states, now):
             body = dsp.order(self.man, agv, line, oid, self._next(agv, "order"), self.wall())
@@ -162,8 +175,11 @@ class Station:
     # ------------------------------------------------------------------ status
     def status(self, now):
         agvs = {}
+        lane_docks = {gy.dock_node(line) for line in lay.lane_docks()}
         for a in self.agvs:
             st, t = self.states.get(a, ({}, None))
+            pos = st.get("agvPosition") or {}
+            stop = self.stopped.get(a)
             agvs[a] = {
                 "heard_s": None if t is None else round(now - t, 1),
                 "connection": self.conn.get(a, ("?", 0))[0],
@@ -172,12 +188,31 @@ class Station:
                 "driving": st.get("driving"),
                 "mode": st.get("operatingMode", ""),
                 "errors": [e.get("errorType", "") for e in st.get("errors") or []],
+                "info": [
+                    i.get("infoDescription") or i.get("infoType", "") for i in st.get("information") or []
+                ],
+                "stopped_s": None if stop is None else round(now - stop[1], 1),
+                "on_lane": bool(stop) and stop[0] in lane_docks,
+                "loaded": bool(st.get("loads")),
+                "pos": [pos.get("x"), pos.get("y"), pos.get("theta")]
+                if pos.get("mapId") == lay.LAYOUT_MAP_ID and pos.get("positionInitialized", True)
+                else None,
             }
+        done = self.disp.done[-30:]
         return {
             "agvs": agvs,
             "dispatch": self.disp.status(now),
             "zones": self.za.status(now),
             "send_orders": self.send_orders,
+            "stats": {
+                "jobs_done": len(self.disp.done),
+                "late_calls": self.late_calls,
+                "call_to_home_min": round(sum(f - c for _l, c, f in done) / len(done) / 60, 1)
+                if done
+                else None,
+                "clock_s": round(now, 1),
+                "time_scale": self.time_scale,
+            },
             "log": list(self.log)[-40:],
         }
 
@@ -214,7 +249,13 @@ class Station:
             )
 
     def note(self, level, text):
-        line = f"{datetime.datetime.now().strftime('%H:%M:%S')} {level.upper():8s} {text}"
+        # In the live simulation (time_scale != 1) the log shows the simulated clock, not the wall clock.
+        stamp = (
+            datetime.datetime.now().strftime("%H:%M:%S")
+            if self.time_scale == 1
+            else "sim " + _clock(getattr(self, "_now", 0.0))
+        )
+        line = f"{stamp} {level.upper():8s} {text}"
         self.log.append(line)
         print(line, flush=True)
 
@@ -302,16 +343,10 @@ class PahoLink:
 
 
 # ---------------------------------------------------------------------------------- web page
-PAGE = """<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=2>
-<title>Goodyear station</title><style>
-body{{font:14px system-ui,sans-serif;margin:16px;color:#1b2430}} h1{{font-size:18px}}
-h2{{font-size:15px;margin:18px 0 6px}}
-table{{border-collapse:collapse}} td,th{{border:1px solid #cfd6df;padding:3px 8px;text-align:left}}
-th{{background:#1b3a5c;color:#fff}} .bad{{color:#a1271b;font-weight:600}} .ok{{color:#2f6f3a}}
-form{{display:inline;margin:0}} button{{margin:1px}} pre{{background:#f3f4f6;padding:8px;font-size:12px}}
-</style><h1>Goodyear main station</h1>{critical}
-<p>Orders are <b>{orders}</b>. Priority: main line first, then first called.</p>
-<h2>AGVs</h2><table><tr><th>AGV<th>heard<th>link<th>order<th>last node<th>driving<th>mode<th>errors</tr>
+PANEL = """{critical}
+<p>Orders are <b>{orders}</b>. Priority: main line first, then first called. {stats}</p>
+<h2>AGVs</h2><table><tr><th>AGV<th>heard<th>link<th>order<th>last node<th>driving<th>stopped<th>mode
+<th>errors</tr>
 {agvs}</table>
 <p>HOME queue (front first): <b>{home}</b>
 <form method=post action=/cmd><input type=hidden name=cmd value=home_order>
@@ -323,15 +358,120 @@ form{{display:inline;margin:0}} button{{margin:1px}} pre{{background:#f3f4f6;pad
 <h2>Waiting</h2><table><tr><th>AGV<th>zone<th>from<th>waited</tr>{waiting}</table>
 <h2>Log</h2><pre>{log}</pre>"""
 
+PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Goodyear station</title><style>
+body{{font:14px system-ui,sans-serif;margin:16px;color:#1b2430}} h1{{font-size:18px;margin:0 0 8px}}
+h2{{font-size:15px;margin:18px 0 6px}}
+table{{border-collapse:collapse}} td,th{{border:1px solid #cfd6df;padding:3px 8px;text-align:left}}
+th{{background:#1b3a5c;color:#fff}} .bad{{color:#a1271b;font-weight:600}} .ok{{color:#2f6f3a}}
+.warn{{color:#a15c00;font-weight:600}}
+form{{display:inline;margin:0}} button{{margin:1px}} pre{{background:#f3f4f6;padding:8px;font-size:12px}}
+#wrap{{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}} #mapbox{{flex:1 1 560px;max-width:760px}}
+#map{{width:100%;background:#f7f8fa;border:1px solid #cfd6df;border-radius:6px}}
+#panel{{flex:1 1 520px}} .key span{{display:inline-block;margin-right:10px;font-size:12px}}
+.key i{{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}}
+</style><h1>Goodyear main station</h1>
+<div id=wrap><div id=mapbox><canvas id=map width=760 height=700></canvas>
+<p class=key><span><i style="background:#2b6cb0"></i>agv1</span>
+<span><i style="background:#c05621"></i>agv2</span>
+<span><i style="background:#2f855a"></i>agv3</span><span><i style="background:#e8b4b4"></i>zone held</span>
+<span><i style="background:#f6d58e"></i>zone asked</span>
+<span><i style="background:#cfd6df"></i>zone free</span>
+<span>&#9632; red label: dock on the lane</span></p></div>
+<div id=panel>{panel}</div></div>
+<script>
+const C = ["#2b6cb0", "#c05621", "#2f855a", "#6b46c1"];
+let L = null, S = null;
+const cv = document.getElementById("map"), g = cv.getContext("2d");
+let k = 1, ox = 0, oy = 0;
+function fit() {{
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const p of Object.values(L.edges).flat()) {{ x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]);
+    x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }}
+  k = Math.min((cv.width - 40) / (x1 - x0), (cv.height - 40) / (y1 - y0));
+  ox = 20 - x0 * k + (cv.width - 40 - (x1 - x0) * k) / 2; oy = 20 - y0 * k;
+}}
+const X = p => p[0] * k + ox, Y = p => p[1] * k + oy;
+function line(pts, w, c) {{ g.beginPath();
+  pts.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p)));
+  g.lineWidth = w; g.strokeStyle = c; g.lineCap = "round"; g.lineJoin = "round"; g.stroke(); }}
+function draw() {{
+  if (!L) return;
+  g.clearRect(0, 0, cv.width, cv.height);
+  for (const pts of Object.values(L.edges)) line(pts, 9, "#dfe3e8");
+  const held = S ? S.zones.zones : {{}}, asked = new Set(S ? S.zones.waiting.map(w => w.zone) : []);
+  const names = S ? Object.keys(S.agvs) : [];
+  for (const z of L.zones) {{
+    const h = held[z.id];
+    line(z.pts, 9, h ? "#e8b4b4" : asked.has(z.id) ? "#f6d58e" : "#cfd6df");
+  }}
+  for (const pts of Object.values(L.edges)) line(pts, 1.5, "#8a96a3");
+  g.font = "11px system-ui"; g.textBaseline = "middle";
+  for (const m of L.marks) {{
+    g.fillStyle = m.on_lane ? "#a1271b" : "#1b2430";
+    g.fillRect(X(m.xy) - 2.5, Y(m.xy) - 2.5, 5, 5);
+    g.fillText(m.label, X(m.xy) + 6, Y(m.xy) - 7);
+  }}
+  for (const z of L.zones) {{
+    const h = held[z.id];
+    if (h) {{ const p = z.pts[Math.floor(z.pts.length / 2)];
+      g.fillStyle = C[names.indexOf(h.holder)] || "#000";
+      g.font = "bold 10px system-ui"; g.fillText(z.id, X(p) + 6, Y(p) + 8); g.font = "11px system-ui"; }}
+  }}
+  if (!S) return;
+  names.forEach((n, i) => {{
+    const a = S.agvs[n]; if (!a.pos || a.pos[0] == null) return;
+    const px = [a.pos[0] / L.mpp, -a.pos[1] / L.mpp], th = a.pos[2] || 0;
+    const cx = X(px), cy = Y(px), m = k / L.mpp;
+    g.save(); g.translate(cx, cy); g.rotate(-th);
+    if (a.loaded) {{ g.fillStyle = "#9aa5b1";
+      g.fillRect(-L.train_m * m, -0.45 * m, (L.train_m - L.bare_m - 0.25) * m, 0.9 * m); }}
+    g.fillStyle = C[i]; g.fillRect(-L.bare_m * m, -0.5 * m, L.bare_m * m, 1.0 * m);
+    g.restore();
+    g.beginPath(); g.arc(cx, cy, 3, 0, 7); g.fillStyle = "#fff"; g.fill();
+    g.fillStyle = C[i]; g.font = "bold 12px system-ui";
+    let tag = n; if (a.stopped_s != null) tag += " " + Math.round(a.stopped_s) + "s";
+    g.fillText(tag, cx + 8, cy + 10);
+  }});
+}}
+function busy() {{
+  const el = document.activeElement;
+  return (el && el.closest && el.closest("#panel form"))
+    || document.querySelector("#panel input[type=checkbox]:checked");
+}}
+async function poll() {{
+  try {{
+    S = await (await fetch("/status.json")).json();
+    if (!busy()) document.getElementById("panel").innerHTML = await (await fetch("/panel")).text();
+    draw();
+  }} catch (e) {{}}
+}}
+(async () => {{ try {{ L = await (await fetch("/layout.json")).json(); fit(); }} catch (e) {{}}
+  poll(); setInterval(poll, 1000); }})();
+</script>"""
 
-def render(s):
+
+def _clock(sec):
+    sec = int(sec)
+    return f"{sec // 3600}:{sec // 60 % 60:02d}:{sec % 60:02d}"
+
+
+def render_panel(s):
     e = html.escape
-    agvs = "".join(
-        f"<tr><td>{e(a)}<td>{'' if v['heard_s'] is None else str(v['heard_s']) + ' s'}"
-        f"<td>{e(v['connection'])}<td>{e(v['order'])}<td>{e(v['last_node'])}<td>{v['driving']}"
-        f"<td>{e(v['mode'])}<td class=bad>{e(', '.join(v['errors']))}</tr>"
-        for a, v in s["agvs"].items()
-    )
+    agv_rows = []
+    for a, v in s["agvs"].items():
+        stopped = ""
+        if v.get("stopped_s") is not None:
+            cls = "bad" if v["on_lane"] and v["stopped_s"] > 90 else "warn" if v["stopped_s"] > 90 else ""
+            stopped = f"<span class={cls}>{_clock(v['stopped_s'])}" + (" on the lane" if v["on_lane"] else "")
+            stopped += "</span>"
+            if v.get("info"):
+                stopped += f"<br><small>{e('; '.join(v['info']))}</small>"
+        agv_rows.append(
+            f"<tr><td>{e(a)}<td>{'' if v['heard_s'] is None else str(v['heard_s']) + ' s'}"
+            f"<td>{e(v['connection'])}<td>{e(v['order'])}<td>{e(v['last_node'])}<td>{v['driving']}"
+            f"<td>{stopped}<td>{e(v['mode'])}<td class=bad>{e(', '.join(v['errors']))}</tr>"
+        )
     d = s["dispatch"]
     calls = ", ".join(f"{e(c['line'])} ({c['waiting_s']:.0f} s)" for c in d["calls"]) or "none"
     btn = "".join(
@@ -383,10 +523,21 @@ def render(s):
         )
     if s["zones"]["deadlock"]:
         critical += f"<p class=bad>Wait-for cycle: {e(' -> '.join(s['zones']['deadlock']))}</p>"
-    return PAGE.format(
+    st = s.get("stats") or {}
+    stats = ""
+    if st:
+        stats = f"Jobs done <b>{st['jobs_done']}</b>, late calls <b>{st['late_calls']}</b>"
+        if st.get("call_to_home_min") is not None:
+            stats += f", call to HOME <b>{st['call_to_home_min']} min</b> (last 30)"
+        if st.get("time_scale", 1) != 1:
+            stats += (
+                f". <span class=warn>Simulation clock x{st['time_scale']:g}: {_clock(st['clock_s'])}</span>"
+            )
+    return PANEL.format(
         critical=critical,
         orders="SENT" if s["send_orders"] else "NOT sent (send_orders false)",
-        agvs=agvs,
+        stats=stats,
+        agvs="".join(agv_rows),
         home=e(", ".join(d["home_queue"])),
         calls=calls,
         call_buttons=btn,
@@ -395,6 +546,10 @@ def render(s):
         waiting=waiting,
         log=e("\n".join(reversed(s["log"]))),
     )
+
+
+def render(s):
+    return PAGE.format(panel=render_panel(s))
 
 
 def serve(port, inbox, snapshot):
@@ -413,6 +568,10 @@ def serve(port, inbox, snapshot):
         def do_GET(self):
             if self.path == "/status.json":
                 self._send(200, json.dumps(snapshot["status"], indent=1), "application/json")
+            elif self.path == "/layout.json":
+                self._send(200, json.dumps(lay.layout()), "application/json")
+            elif self.path == "/panel":
+                self._send(200, render_panel(snapshot["status"]), "text/html; charset=utf-8")
             elif self.path in ("/", "/index.html"):
                 self._send(200, render(snapshot["status"]), "text/html; charset=utf-8")
             else:
@@ -443,13 +602,19 @@ def main():
         cfg = json.load(fh)
     inbox = collections.deque()
     link = PahoLink(cfg, inbox)
-    st = Station(cfg, link, time.monotonic())
-    snapshot = {"status": st.status(time.monotonic())}
+    scale = float(cfg.get("time_scale", 1.0))  # simulation only (fleet/live_sim.py); 1 on the plant
+    t0 = time.monotonic()
+
+    def clock():
+        return (time.monotonic() - t0) * scale
+
+    st = Station(cfg, link, clock())
+    snapshot = {"status": st.status(clock())}
     serve(int(cfg.get("http_port", 8090)), inbox, snapshot)
     st.note("info", f"web page on port {cfg.get('http_port', 8090)}")
     try:
         while True:
-            now = time.monotonic()
+            now = clock()
             while inbox:
                 item = inbox.popleft()
                 if item[0] == "msg":
@@ -462,7 +627,7 @@ def main():
                     done.set()
             st.step(now)
             snapshot["status"] = st.status(now)
-            time.sleep(0.1)
+            time.sleep(0.1 if scale <= 1 else 0.05)
     except KeyboardInterrupt:
         pass
     finally:

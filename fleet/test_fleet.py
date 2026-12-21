@@ -1,7 +1,7 @@
 """Checks for fleet/: the traffic rules on small hand-made routes, the VDA release, and the Goodyear site.
 
-    python3 -m fleet.test_fleet        # no pytest needed (the vehicle image has none)
-    python3 -m pytest fleet/test_fleet.py
+python3 -m fleet.test_fleet        # no pytest needed (the vehicle image has none)
+python3 -m pytest fleet/test_fleet.py
 """
 
 from __future__ import annotations

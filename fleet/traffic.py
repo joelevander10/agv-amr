@@ -216,7 +216,7 @@ class TrafficManager:
                 path.append(x)
                 x = wait[x]
             if x in path:
-                cyc = path[path.index(x):]
+                cyc = path[path.index(x) :]
                 key = frozenset(cyc)
                 if key not in seen:
                     seen.add(key)
