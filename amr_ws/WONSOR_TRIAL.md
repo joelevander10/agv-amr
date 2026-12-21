@@ -33,7 +33,7 @@ Source: *Wonsor LR-S005 Safety Laser Scanner User Manual* V1.01_20250808.
 | Response time | as set in Safety Designer | **70 ms** at 2× sampling (n × 33.3 + 10 ms) |
 | Safety rating | PL d, SIL 2, Type 3 | **PL d, Cat 3, SIL 2, Type 3** |
 | Data | UDP 6060, SICK protocol | **UDP 2368, Wonsor protocol** |
-| Address | 192.168.3.2 (own port) | **192.168.1.100** (factory default) |
+| Address | 192.168.3.2 (own port) | **192.168.3.2**, sends to 192.168.3.10:2368 (set on the bench; factory 192.168.1.100) |
 | Zones | Safety Designer | **4 zone groups**, each 2 protective + 1 warning (Wonsor PC software) |
 | Power | 24 V | 24 V ±10 %, about 6 W (use a supply > 6 W) |
 
@@ -62,9 +62,12 @@ work. Do it before taking anything off the AMR.
 | All others | Insulate each end separately |
 
 **Laptop:**
-- set the Ethernet adapter to **192.168.1.10**, mask 255.255.255.0 (manual §7.2.1). It must be
-  exactly .10: the scanner sends its scans to 192.168.1.10:2368. If your Wi-Fi is also on a
-  192.168.1.x network, turn Wi-Fi off during the test;
+- set the Ethernet adapter to the scanner's **host IP**, mask 255.255.255.0. The scanner sends
+  its scans only to that address, port 2368:
+  - factory scanner (192.168.1.100): laptop **192.168.1.10** (manual §7.2.1);
+  - our scanner after the change (192.168.3.2): laptop **192.168.3.10**.
+
+  If your Wi-Fi is on the same subnet, turn Wi-Fi off during the test;
 - on a Mac: System Settings → Network → the USB LAN adapter → Details → TCP/IP → Manually;
 - allow Python through the firewall when asked.
 
@@ -129,8 +132,9 @@ before going further.
 
 ## Step 3: Configure the scanner (Wonsor PC software, manual §7)
 
-1. Set your laptop to **192.168.1.10** / 255.255.255.0, cable it to the scanner, then **New** →
-   pick the scanner.
+1. Set your laptop to the scanner's host IP (**192.168.3.10** now; 192.168.1.10 for a factory
+   scanner) / 255.255.255.0, cable it to the scanner, then **New** → pick the scanner. The top
+   left must show the S/N, not "Offline Config", or nothing is written to the scanner.
 2. **Inputs / outputs:**
    - **OSSD1** "immediate restart, no restart interlock". The AMR continues by itself after a
      lidar stop, as with the nanoScan3.
@@ -147,14 +151,20 @@ before going further.
    These are the same sizes as for the nanoScan3. Measure the real stopping distance at route
    speed afterwards; it must stay inside the protective zone.
 4. **Confirm** → **Write to scanner** (password 123456 by default; change it).
-5. **Network:** keep 192.168.1.100 unless something else on the AMR uses it. The I/O modules use
-   .30 and .40.
+5. **Network:** the Wonsor software has no IP setting. Use the scanner's own web page instead:
+   open **http://<scanner-ip>** (http://192.168.1.100 from the factory), fill in **all** of
+   Host1 IP & Port, DHCP off, LiDAR IP, Net Mask, Gateway, then **Set Networks** once. Power it off
+   and on, move the laptop to the new host IP and open the page at the new address. Ours
+   (2026-12-21): **LiDAR 192.168.3.2, mask 255.255.255.0, gateway 192.168.3.1, host
+   192.168.3.10:2368**, the nanoScan3's addresses. Lost it? Wonsor software → Net Config
+   Recovery → Reset (laptop on 192.168.1.10) puts it back to 192.168.1.100.
 
 ## Step 4: Network and bench check (service stopped, nothing moves)
 
-1. Plug the scanner into the **switch of the I/O modules** (192.168.1.x).
+1. Unplug the nanoScan3 and plug the Wonsor into **its Ethernet port** (the PC's
+   192.168.3.10 port). Never both at once: they share 192.168.3.2.
    ```bash
-   ping -c2 192.168.1.100
+   ping -c2 192.168.3.2
    ```
 2. Get the code in its own folder and build it:
    ```bash
@@ -174,15 +184,10 @@ before going further.
    The first line names the byte order, the angular step and the scan points. After that, one
    line per second shows the output bits and the nearest object.
 
-   - **The scanner sends its data to 192.168.1.10:2368** (its "Host IP"; confirmed on the
-     bench, 2026-12-21). The receiving PC must have that address, or change Host IP in the
-     Wonsor software's Network settings to the PC's address. On the AMR PC add 192.168.1.10 as
-     a second address on the port that goes to the I/O switch (`ip -br addr` shows the port
-     name), then try again:
-     ```bash
-     sudo ip addr add 192.168.1.10/24 dev <port>    # until the next reboot
-     ```
-     If that is it, add `192.168.1.10/24` to that port's netplan file so it stays.
+   - **Nothing arrives:** the scanner sends only to its "Host1 IP" (192.168.3.10:2368).
+     `ip -br addr` must show 192.168.3.10 on the port it is plugged into. Check the scanner's
+     settings at http://192.168.3.2. A factory-reset scanner is back at 192.168.1.100 and
+     sends to 192.168.1.10: set it again on the web page (step 3.5).
    - **"bad packet … CRC32 mismatch"** on every packet: run it with `--no-crc`. If that works,
      set `check_crc: false` in `wonsor.amr-qr-01.yaml`.
    - **"not a Wonsor packet"**: something else is sending on port 2368; check the address.
@@ -251,7 +256,7 @@ make a **new map with the Wonsor** under another map id and compare.
 ## Step 8: Going back to the nanoScan3
 
 1. Ctrl-C the trial (A), or `sudo systemctl revert amr.service` (B).
-2. Plug the nanoScan3 back in, on its own port, at 192.168.3.2.
+2. Unplug the Wonsor and plug the nanoScan3 back in, on its own port, at 192.168.3.2.
 3. `sudo systemctl start amr.service` (or restart).
 
 `~/agv_can` was never changed. Delete `~/agv_wonsor` when you're done with the trial.

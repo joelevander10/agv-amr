@@ -5,10 +5,11 @@
 wonsor_lidar:
   ros__parameters:
     frame_id: "laser_frame"
-    # The scanner's factory address (manual §7.2.1): 192.168.1.100, measurement data on UDP
-    # 2368. That is the I/O modules' subnet (DIO .40, analog .30): plug it into the same
-    # switch, this PC already has a 192.168.1.x address. "" accepts any sender.
-    sensor_ip: "192.168.1.100"
+    # Set on the bench 2026-12-21 (scanner web page http://<scanner-ip>, "Set Networks"):
+    # LiDAR IP 192.168.3.2, host 192.168.3.10:2368, the nanoScan3's addresses. It plugs into
+    # the nanoScan3's own Ethernet port, which already is 192.168.3.10 on this PC.
+    # Factory default (manual §7.2.1) is 192.168.1.100 -> host 192.168.1.10. "" accepts any.
+    sensor_ip: "192.168.3.2"
     bind_ip: "0.0.0.0"
     port: 2368
     # VERIFY on the vehicle (WONSOR_TRIAL.md step 5): a box to the LEFT must read at +90 deg.
