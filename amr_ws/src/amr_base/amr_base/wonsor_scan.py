@@ -16,7 +16,9 @@ One packet:
   14     2    packet count (wraps)
   16     4    NTP64 timestamp, fraction
   20     4    NTP64 timestamp, seconds
-  24     2    bit 15 rotation direction (0 CW, 1 CCW), bits 14..0 speed in 0.01 Hz
+  24     2    bit 15 rotation direction (0 CW, 1 CCW), bits 14..0 speed in rpm (the manual
+                says 0.01 Hz; the real LR-S005 sends ~2010 at 33.3 scans/s, and the Wonsor
+                software shows that number as RPM, bench 2026-12-21)
   26     2    points in 360 deg: the angular step is 360 / this
   28     2    input status, bits 3..0 = inputs 3..0
   30     2    output status, bits 3..0 = outputs 3..0 (the OSSDs and the SSD)
@@ -155,7 +157,7 @@ def parse(buf: bytes, check_crc: bool = True) -> Packet:
         packet_count=packet_count,
         stamp=secs + frac / 2**32,
         ccw=bool(speed & 0x8000),
-        speed_hz=(speed & 0x7FFF) * 0.01,
+        speed_hz=(speed & 0x7FFF) / 60.0,
         points_360=p360,
         inputs=inputs & 0xF,
         outputs=outputs & 0xF,
@@ -332,7 +334,7 @@ def build_packet(
         else:
             body += struct.pack(endian + "HH", (angles or [])[i], dist)
     size = header_size + len(body) + 4
-    speed = (int(round(speed_hz * 100)) & 0x7FFF) | (0x8000 if ccw else 0)
+    speed = (int(round(speed_hz * 60)) & 0x7FFF) | (0x8000 if ccw else 0)
     head = struct.pack(endian + "HHIH", IDENT, 0x0301, size, header_size)
     head += bytes([ratio, data_type])
     head += struct.pack(

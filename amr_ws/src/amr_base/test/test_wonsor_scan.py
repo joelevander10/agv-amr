@@ -1,6 +1,7 @@
 """Wonsor LR-S005 UDP packets (amr_base.wonsor_scan, branch amr-wonsor)."""
 
 import math
+import struct
 
 import pytest
 
@@ -131,3 +132,11 @@ def test_range_at_reads_the_beams_around_an_angle():
     assert ws.range_at(s, 0.0) == 1.5  # +-0.5 deg around forward: all 1.5 m
     assert ws.range_at(s, 30.0) == 4.0
     assert math.isinf(ws.range_at(s, 170.0))  # outside the scan
+
+
+def test_speed_field_is_rpm():
+    # The real LR-S005 sends ~2010 in the speed field at 33.3 scans/s (bench 2026-12-21):
+    # the field is rpm, not 0.01 Hz as the manual says.
+    buf = packets(endian="<", speed_hz=33.5)[0]
+    assert struct.unpack_from("<H", buf, 24)[0] & 0x7FFF == 2010
+    assert abs(ws.parse(buf).speed_hz - 33.5) < 1e-9
