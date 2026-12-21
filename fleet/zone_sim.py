@@ -52,6 +52,7 @@ class Agv:
         self.busy = 0.0
         self.moving = False
         self.blocked_for = 0.0
+        self.status = "home"
 
     @property
     def train(self):
@@ -131,7 +132,9 @@ def run(
     peak=False,
     dt=0.5,
     state_every=1.0,
+    record=None,
 ):
+    """record(now, agvs, za, disp, missed), if given, is called once a second (the replay viewer)."""
     rnd = random.Random(seed)
     T = hours * 3600.0
     routes = {line: gy.route(line) for line in gy.LINES}
@@ -173,7 +176,7 @@ def run(
     states, header = {}, {a.name: 0 for a in agvs}
     resp = {line: [] for line in gy.LINES}
     violations, cycles, ci, now, missed = [], [], 0, 0.0, 0
-    next_state = 0.0
+    next_state = next_rec = 0.0
     last_move, stuck = 0.0, False
     home_start = {
         line: r.length - sum(sp.s1 - sp.s0 for sp in r.spans if sp.id.split("#")[0] in HOME_EDGES)
@@ -204,9 +207,11 @@ def run(
         moved = False
         for a in agvs:
             a.moving = False
+            a.status = "home" if not a.line else "drive"
             if a.line:
                 a.busy += dt
             if a.dwell > 0:
+                a.status = a.stop_label or "stop"
                 a.dwell -= dt
                 if a.dwell <= 0:
                     p, label = a.stops.pop(0)
@@ -226,6 +231,8 @@ def run(
             if a.stops and a.s >= a.stops[0][0] - 1e-6:
                 label = a.stops[0][1]
                 a.dwell = hook if label == "hook" else paint if label == "paint drop" else swap
+                a.stop_label = {"hook": "hook", "paint drop": "paint"}.get(label, "swap")
+                a.status = a.stop_label
                 continue
             # requests on the move, releases
             for c in a.crossings:
@@ -244,6 +251,7 @@ def run(
             if a.s >= goal - 1e-6:
                 if a.s < a.route.length - 1e-6 and goal < a.route.length:
                     a.gate_wait += dt if a.line else 0.0
+                    a.status = "gate" if a.line else "home"
                 _finish(a, home_start)
                 continue
             ns = min(a.s + v * dt, goal)
@@ -251,12 +259,16 @@ def run(
             if any(overlap(ahead, footprint(b, home)) for b in agvs if b is not a):
                 a.follow_wait += dt if a.line else 0.0
                 a.blocked_for += dt
+                a.status = "follow" if a.line else "queue"
                 _finish(a, home_start)
                 continue
             a.blocked_for = 0.0
             a.s = ns
             a.moving = moved = True
         _check(agvs, home, now, violations)
+        if record is not None and now >= next_rec:
+            next_rec = now + 1.0
+            record(now, agvs, za, disp, missed)
         work = disp.calls or disp.jobs
         if moved or not work:
             last_move = now
