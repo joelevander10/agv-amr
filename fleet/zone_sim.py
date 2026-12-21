@@ -279,7 +279,11 @@ def step_agv(a, agvs, home, home_start, dt, v, durations, lead=LEAD):
         a.status = a.stop_label
         return False
     for c in a.crossings:
-        if c["rid"] is None and not c["done"] and a.s >= c["S_in"] - lead:
+        # A zone past the next stop is asked when the AGV leaves that stop (above), never on the way in:
+        # otherwise it would hold, for example, the main-line merge after a branch while the operator
+        # hitches the trolley (as amr_line trip_route.release_zones does: ask_at the last stop).
+        beyond_stop = a.stops and a.stops[0][0] <= c["S_in"]
+        if c["rid"] is None and not c["done"] and not beyond_stop and a.s >= c["S_in"] - lead:
             a.ask(c)
         if c["rid"] and not c["done"] and a.s - a.train >= c["S_out"] + 0.1:
             a.entries.pop(c["rid"], None)
@@ -287,7 +291,9 @@ def step_agv(a, agvs, home, home_start, dt, v, durations, lead=LEAD):
     goal = a.route.length
     if a.stops:
         goal = min(goal, a.stops[0][0])
-    for c in a.crossings:  # a zone edge not granted: measured stop before it
+    for c in a.crossings:  # a zone edge not granted: measured stop before it (not one past the next stop)
+        if a.stops and a.stops[0][0] <= c["S_in"]:
+            break
         if not c["done"] and a.entries.get(c["rid"]) != GRANTED and a.s <= c["S_in"]:
             goal = min(goal, c["S_in"] - GATE)
             break

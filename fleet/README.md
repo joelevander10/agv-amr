@@ -81,14 +81,24 @@ the line called again before its last call was served.
 
 | | jobs | late calls | AGV busy | call → back home (mean / p95) | zone-gate wait | violations / deadlocks |
 |---|---|---|---|---|---|---|
-| 0.7 m/s, 12-tyre | 560–565 of 573–575 | 5–9 | 97% | 9.3 / 13.5 min | 0.11 min/job | 0 / 0 |
-| 0.5 m/s, 12-tyre (proposal) | 464 of 573 | 104 | 99% | 14.1 / 20.6 min | 0.10 min/job | 0 / 0 |
-| 0.5 m/s, 16-tyre | 428 of 433 | 1 | 94% | 10.5 / 15.3 min | 0.10 min/job | 0 / 0 |
+| 0.7 m/s, 12-tyre | 561–565 of 573–575 | 5–8 | 96–97% | 9.0–9.2 / 12.8–13.5 min | 0.07–0.09 min/job | 0 / 0 |
+| 0.5 m/s, 12-tyre (proposal) | 467 of 573 | 101 | 99% | 13.6 / 19.0 min | 0.06 min/job | 0 / 0 |
+| 0.5 m/s, 16-tyre | 428 of 433 | 1 | 94% | 10.4 / 15.3 min | 0.06 min/job | 0 / 0 |
+
+Rerun 2026-12-21 after a fix to the simulated AGV: a zone just past a dock (the main-line merge at a
+branch exit) is asked when the AGV leaves the dock, not on the way in, as `amr_line`
+`trip_route.release_zones` already does on the vehicle. Before, the simulated AGV held that merge while
+the operator hitched the trolley, and main-line AGVs waited for the operator.
 
 With the operator at the line taking **45–180 s** (unhitch, hitch, Start; random, mean about
 112 s) instead of 60 s, the virtual AGVs against the real station (`fleet.test_live`, 21 h, 0.7 m/s,
-12-tyre, seeds 1–3) do **496–504 jobs of about 573**, with **about 70 late calls** and 11.5–13.4 min from
+12-tyre, seeds 1–3) do **508–512 jobs of about 573**, with **57–61 late calls** and 12.0–13.6 min from
 call to HOME. There are no violations and no lock-ups, also with random Wi-Fi drops of 3–12 s.
+
+**B4 blocks the merge while it waits for Start.** The B4 stop is at the end of up_a. There, the trolley's
+tail is still 1.4 m inside M-UP_A, the merge every AGV crosses to reach paint and HOME. Until the
+operator at B4 presses Start, no other AGV can come home. To fix it, move the B4 stop at least 1.5 m
+further up, if the line allows. Otherwise B4's operator must be quick.
 
 Traffic costs little: about 0.1 min per job at zone gates and less behind other trains. The limit is
 fleet capacity. At 0.7 m/s with 12-tyre lorries the three AGVs are 97% busy and about 1.5% of calls

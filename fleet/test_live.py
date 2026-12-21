@@ -115,6 +115,39 @@ def test_without_start_the_agv_waits_at_the_line_and_the_station_shows_it():
     assert not fleet.violations
 
 
+def test_an_agv_waiting_for_start_in_a_branch_holds_only_its_branch():
+    """While the operator hitches the trolley, the main line past the branch exit stays free: the AGV asks
+    for that merge when it leaves the dock (as amr_line trip_route.release_zones does), not on the way in."""
+    held = {}
+
+    def watch(fleet):
+        for a in fleet.agvs:
+            if a.dwell > 0 and a.stop_label == "swap":
+                if a.line.startswith("VMI"):
+                    held.setdefault(a.line, set()).update(
+                        z for z, h in watch.st.za.holders.items() if h["agv"] == a.name
+                    )
+                if fleet.now - a.stop_since > 300:  # the operator comes after 5 min
+                    a.press_start()
+
+    import fleet.station as fs
+
+    orig = fs.Station.__init__
+
+    def init(self, *a, **k):
+        orig(self, *a, **k)
+        watch.st = self
+
+    fs.Station.__init__ = init
+    try:
+        _run(2.0, operator=None, press=watch, seed=2)
+    finally:
+        fs.Station.__init__ = orig
+    assert held, "no AGV waited at a VMI dock"
+    for line, zones in held.items():
+        assert zones == {"BR-" + line.replace("VMI", "V")}, (line, zones)
+
+
 def test_an_order_for_an_agv_not_at_the_front_is_refused():
     fleet = VirtualFleet()
     back = fleet.agvs[2]
