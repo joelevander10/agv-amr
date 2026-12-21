@@ -247,8 +247,8 @@ def main():
     ap.add_argument("--floor-port", type=int, default=8091)
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
-    if not 0 < args.speed <= 100:
-        ap.error("--speed must be above 0 and at most 100")
+    if not 0 < args.speed <= 50:
+        ap.error("--speed must be above 0 and at most 50")
     operator = parse_operator(args.operator)
     args.operator_range = operator or (45.0, 180.0)
 
@@ -342,10 +342,13 @@ def main():
 
 def report(station_url, fleet):
     try:
-        st = json.loads(urllib.request.urlopen(station_url + "/status.json", timeout=3).read())["stats"]
+        doc = json.loads(urllib.request.urlopen(station_url + "/status.json", timeout=3).read())
+        st = doc["stats"]
+        cycle = doc["zones"].get("deadlock")
         print(
             f"{_clock(fleet.now)}  jobs done {st['jobs_done']}  late calls {st['late_calls']}  "
-            f"call to HOME {st['call_to_home_min']} min  violations {len(fleet.violations)}",
+            f"call to HOME {st['call_to_home_min']} min  violations {len(fleet.violations)}"
+            + (f"  WAIT-FOR CYCLE {' -> '.join(cycle)}" if cycle else ""),
             flush=True,
         )
     except (OSError, ValueError, KeyError):

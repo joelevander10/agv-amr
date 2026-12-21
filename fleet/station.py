@@ -627,7 +627,7 @@ def main():
                     done.set()
             st.step(now)
             snapshot["status"] = st.status(now)
-            time.sleep(0.1 if scale <= 1 else 0.05)
+            time.sleep(0.1 / max(scale, 1.0))  # 0.1 s of station time per pass, also when simulating fast
     except KeyboardInterrupt:
         pass
     finally:

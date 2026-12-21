@@ -352,6 +352,10 @@ class ZoneAuthority:
         if h:
             self.events.append(("info", f"{zone} free: {why}"))
 
+    def _quiet(self, agv, now):
+        last = self.last.get(agv)
+        return float("inf") if last is None else now - last["t"]
+
     def _fresh(self, agv, now):
         last = self.last.get(agv)
         return last is not None and now - last["t"] <= GRANT_FRESH_S
@@ -365,6 +369,17 @@ class ZoneAuthority:
         self._sent[rid] = (grant, now)
         return [(agv, rid, grant)]
 
+    def _earlier_open(self, rid, agv):
+        """True if `agv` still waits for a zone it asked for before `rid` on the same order."""
+        p = parse_rid(rid)
+        if p is None:
+            return False
+        for other, w in self.waiting.items():
+            q = parse_rid(other)
+            if other != rid and w["agv"] == agv and q is not None and q[0] == p[0] and q[2] < p[2]:
+                return True
+        return False
+
     def _arbitrate(self, now):
         out = []
         pending = self._revoked_pending
@@ -377,21 +392,36 @@ class ZoneAuthority:
                     del pending[rid]
         if self.critical or self.starting:
             return out
-        by_zone = {}
-        for rid, w in self.waiting.items():
-            by_zone.setdefault(w["zone"], []).append((rid, w))
-        for zone, reqs in sorted(by_zone.items()):
-            if zone not in self.holders:
-                ready = [
-                    (rid, w)
-                    for rid, w in reqs
-                    if self._fresh(w["agv"], now)
-                    and not any(h["agv"] == w["agv"] and h["rid"] == rid for h in self.holders.values())
-                ]
-                if ready:
-                    rid, w = min(
-                        ready, key=lambda rw: (rw[1]["approach"] != MAIN, rw[1]["first_seen"], rw[1]["agv"])
-                    )
+        # Grant in route order (found 2026-12-21 by fleet/live_sim): an AGV is granted a zone only once it
+        # holds every zone it asked for earlier on the same order (a lower n in the requestId). Without
+        # this, an AGV behind could take the next zone (M-UP_A) while the AGV ahead stood in the zone
+        # before it (XJ1) waiting for that next zone: each waited for the other.
+        granted = True
+        while granted:
+            granted = False
+            by_zone = {}
+            for rid, w in self.waiting.items():
+                by_zone.setdefault(w["zone"], []).append((rid, w))
+            for zone, reqs in sorted(by_zone.items()):
+                if zone in self.holders:
+                    continue
+                # The turn goes to the best request by priority, then first asked. If that AGV has gone quiet
+                # for a few seconds (a Wi-Fi drop) the zone waits for it rather than going to the next one:
+                # the next one is often right behind it on the same lane and, holding the zone, would block
+                # it for good (found 2026-12-21 by fleet/live_sim). Only an AGV quiet for LINK_GAP_S loses
+                # its turn.
+                ready = sorted(
+                    (
+                        (rid, w)
+                        for rid, w in reqs
+                        if self._quiet(w["agv"], now) <= LINK_GAP_S
+                        and not any(h["agv"] == w["agv"] and h["rid"] == rid for h in self.holders.values())
+                        and not self._earlier_open(rid, w["agv"])
+                    ),
+                    key=lambda rw: (rw[1]["approach"] != MAIN, rw[1]["first_seen"], rw[1]["agv"]),
+                )
+                if ready and self._fresh(ready[0][1]["agv"], now):
+                    rid, w = ready[0]
                     self.holders[zone] = {
                         "agv": w["agv"],
                         "rid": rid,
@@ -404,7 +434,8 @@ class ZoneAuthority:
                     del self.waiting[rid]
                     self.events.append(("info", f"{zone} GRANTED to {w['agv']} ({w['approach']} line)"))
                     out += self._send(w["agv"], rid, GRANTED, now)
-            for rid, w in reqs:
-                if rid in self.waiting and self._fresh(w["agv"], now):
-                    out += self._send(w["agv"], rid, QUEUED, now)
+                    granted = True
+        for rid, w in list(self.waiting.items()):
+            if self._fresh(w["agv"], now):
+                out += self._send(w["agv"], rid, QUEUED, now)
         return out

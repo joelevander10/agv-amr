@@ -73,14 +73,29 @@ def test_equal_lines_go_first_come_first_served():
     assert za.holders["M1"]["agv"] == "b"
 
 
-def test_a_quiet_agv_is_passed_over():
+def test_a_briefly_quiet_agv_keeps_its_turn_and_loses_it_after_the_link_gap():
+    """The AGV behind must not take the zone the one ahead waits for during a short Wi-Fi drop
+    (it would then hold it while stuck behind that AGV); after LINK_GAP_S the quiet one is passed over."""
     za = authority()
     za.on_state("c", st(1, ("oc:M1:1", "REQUESTED")), 11.0)
     za.on_state("c", st(2, ("oc:M1:1", "GRANTED")), 11.1)
     za.on_state("a", st(1, ("oa:M1:1", "REQUESTED")), 12.0)  # then a goes quiet
     za.on_state("b", st(1, ("ob:M1:1", "REQUESTED")), 20.0)
     za.on_state("c", st(3), 20.5)
-    assert za.holders["M1"]["agv"] == "b", "a was not heard for over 5 s"
+    assert "M1" not in za.holders, "a asked first and was quiet for only 8.5 s"
+    za.on_state("a", st(2, ("oa:M1:1", "REQUESTED")), 25.0)  # a is back
+    assert za.holders["M1"]["agv"] == "a"
+    # the same, but a never comes back: after LINK_GAP_S b gets it
+    za = authority()
+    za.on_state("c", st(1, ("oc:M1:1", "REQUESTED")), 11.0)
+    za.on_state("c", st(2, ("oc:M1:1", "GRANTED")), 11.1)
+    za.on_state("a", st(1, ("oa:M1:1", "REQUESTED")), 12.0)
+    za.on_state("b", st(1, ("ob:M1:1", "REQUESTED")), 20.0)
+    za.on_state("c", st(3), 20.5)
+    za.on_state("b", st(2, ("ob:M1:1", "REQUESTED")), 60.0)
+    assert "M1" not in za.holders
+    za.on_state("b", st(3, ("ob:M1:1", "REQUESTED")), 72.5)  # a quiet for 60.5 s
+    assert za.holders["M1"]["agv"] == "b"
 
 
 def test_a_broken_link_leaves_the_release_unconfirmed():
@@ -372,6 +387,40 @@ def test_operator_clear_needs_the_floor_check_and_the_station_survives_a_restart
         assert not st2.command("clear", {"zone": "M-UP_A"}, 9.0)[0]
         assert st2.command("clear", {"zone": "M-UP_A", "checked": "yes"}, 9.0)[0]
         assert "M-UP_A" not in st2.za.holders
+
+
+def test_zones_are_granted_in_route_order_so_the_train_behind_cannot_lock_the_one_ahead():
+    """Found by fleet/live_sim at 15 h: agv3 stood in XJ1 waiting for M-UP_A, which agv2 (behind it,
+    waiting for XJ1) had already been granted."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        st, _ = station(tmp)
+        st.step(5.0)
+        st.on_message("vda5050/v3/gvi/agv3/state", vda_state(1, ("o3:XJ1:4", "REQUESTED")), 6.0)
+        assert st.za.holders["XJ1"]["agv"] == "agv3"
+        st.on_message("vda5050/v3/gvi/agv3/state", vda_state(2, ("o3:XJ1:4", "GRANTED")), 6.2)
+        # agv2 comes up behind and asks for both, XJ1 first
+        st.on_message(
+            "vda5050/v3/gvi/agv2/state",
+            vda_state(1, ("o2:XJ1:8", "REQUESTED"), ("o2:M-UP_A:9", "REQUESTED")),
+            6.4,
+        )
+        assert "M-UP_A" not in st.za.holders  # not before it holds XJ1
+        st.on_message(
+            "vda5050/v3/gvi/agv3/state",
+            vda_state(3, ("o3:XJ1:4", "GRANTED"), ("o3:M-UP_A:5", "REQUESTED")),
+            6.6,
+        )
+        assert st.za.holders["M-UP_A"]["agv"] == "agv3" and not st.za.deadlock()
+        # agv3 drives through and releases both: agv2 gets XJ1, then M-UP_A in the same pass
+        st.on_message("vda5050/v3/gvi/agv3/state", vda_state(4), 30.0)
+        st.on_message(
+            "vda5050/v3/gvi/agv2/state",
+            vda_state(2, ("o2:XJ1:8", "REQUESTED"), ("o2:M-UP_A:9", "REQUESTED")),
+            30.2,
+        )
+        assert st.za.holders["XJ1"]["agv"] == "agv2" and st.za.holders["M-UP_A"]["agv"] == "agv2"
 
 
 def test_the_web_page_renders():

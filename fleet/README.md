@@ -62,6 +62,14 @@ python3 -m fleet.station --config fleet/station.example.json   # page: http://<s
   a state, a zone that the AGV stops listing is "release unconfirmed" until the operator clears it.
 - **Revoke** is refused while the holder is online and not listing the zone as GRANTED. For an offline
   holder it is refused until the holder has been offline for more than 60 s.
+- **Zones are granted in route order** (found by the live simulation on 2026-12-21). An AGV gets a zone
+  only once it holds every zone it asked for earlier on the same order (lower `n` in the requestId).
+  Before this rule, an AGV behind could be granted M-UP_A while the AGV ahead stood in XJ1 waiting for
+  M-UP_A, and each waited for the other.
+- **A briefly quiet AGV keeps its turn** (found the same day). If the AGV first in line for a zone has
+  not been heard for more than 5 s (a Wi-Fi drop), the zone waits for it instead of going to the next
+  AGV. Often that next AGV is right behind it on the same lane: holding the zone, it would block the
+  first AGV for good. An AGV quiet for 60 s loses its turn.
 - **Two AGVs listing GRANTED for one zone** (after a restart): CRITICAL, nothing is granted or sent until
   the operator resolves it.
 - Checked against a real MQTT broker (amqtt) with fake AGVs on 2026-12-21: grant, queue, order, page.
@@ -76,6 +84,11 @@ the line called again before its last call was served.
 | 0.7 m/s, 12-tyre | 560–565 of 573–575 | 5–9 | 97% | 9.3 / 13.5 min | 0.11 min/job | 0 / 0 |
 | 0.5 m/s, 12-tyre (proposal) | 464 of 573 | 104 | 99% | 14.1 / 20.6 min | 0.10 min/job | 0 / 0 |
 | 0.5 m/s, 16-tyre | 428 of 433 | 1 | 94% | 10.5 / 15.3 min | 0.10 min/job | 0 / 0 |
+
+With the operator at the line taking **45–180 s** (unhitch, hitch, Start; random, mean about
+112 s) instead of 60 s, the virtual AGVs against the real station (`fleet.test_live`, 21 h, 0.7 m/s,
+12-tyre, seeds 1–3) do **496–504 jobs of about 573**, with **about 70 late calls** and 11.5–13.4 min from
+call to HOME. There are no violations and no lock-ups, also with random Wi-Fi drops of 3–12 s.
 
 Traffic costs little: about 0.1 min per job at zone gates and less behind other trains. The limit is
 fleet capacity. At 0.7 m/s with 12-tyre lorries the three AGVs are 97% busy and about 1.5% of calls
@@ -115,7 +128,7 @@ What it runs:
 
 `--speed` runs the station's clock and the floor faster together. The station's config gets
 `time_scale`, so its timings (5 s fresh grant, 60 s link gap) scale too. The station log then shows the
-simulated clock. At most x100. If the computer cannot keep up, the program says so.
+simulated clock. At most x50. If the computer cannot keep up, the program says so.
 
 `python3 -m fleet.test_live` runs the same parts without a broker, on a simulated clock, plus a test of
 the built-in broker.

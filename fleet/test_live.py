@@ -28,21 +28,42 @@ class _ToFleet:
 
 
 class _ToStation:
-    def __init__(self, box):
-        self.box = box
+    def __init__(self, box, outage=None):
+        self.box, self.outage = box, outage
 
     def publish(self, topic, body):
-        self.box.append((topic, json.dumps(body)))
+        if self.outage is None or not self.outage(topic):
+            self.box.append((topic, json.dumps(body)))
 
 
-def _run(hours, operator=(45.0, 180.0), cap=12, seed=1, press=None):
+def wifi_outages(fleet, seed, every_s=600.0, lo=3.0, hi=12.0):
+    """Each AGV's states are lost for lo..hi s, about once per every_s (Wi-Fi drops)."""
+    import random
+
+    rnd = random.Random(seed)
+    until = {}
+
+    def lost(topic):
+        agv = topic.split("/")[3]
+        if fleet.now < until.get(agv, -1.0):
+            return True
+        if rnd.random() < 0.1 / every_s:  # one chance per 0.1 s step
+            until[agv] = fleet.now + rnd.uniform(lo, hi)
+            return True
+        return False
+
+    return lost
+
+
+def _run(hours, operator=(45.0, 180.0), cap=12, seed=1, press=None, wifi=False):
     with tempfile.TemporaryDirectory() as tmp:
         cfg = {"agvs": ["agv1", "agv2", "agv3"], "send_orders": True, "state_dir": tmp}
         fleet = VirtualFleet(operator=operator, seed=seed)
         st = Station(cfg, _ToFleet(fleet), 0.0)
         box = []
+        outage = wifi_outages(fleet, seed) if wifi else None
         for a in fleet.agvs:
-            a.link = _ToStation(box)
+            a.link = _ToStation(box, outage)
         plan, i, now, dt = call_plan(cap, hours, seed), 0, 0.0, 0.1
         while now < hours * 3600:
             while i < len(plan) and plan[i][0] <= now:
@@ -70,6 +91,14 @@ def test_virtual_agvs_run_jobs_through_the_real_station():
     # every AGV worked, and the station drew them on the layout
     assert all(v["pos"] is not None for v in s["agvs"].values())
     assert {j[0] for j in st.disp.done} >= {"VMI1", "VMI2"}
+
+
+def test_short_wifi_drops_do_not_lock_the_fleet():
+    st, fleet = _run(3.0, wifi=True, seed=4)
+    s = st.status(fleet.now)
+    assert s["stats"]["jobs_done"] >= 50, s["stats"]
+    assert not fleet.violations and not st.za.deadlock() and not s["zones"]["critical"]
+    assert not any(a.blocked_for > 600 for a in fleet.agvs), [(a.name, a.blocked_for) for a in fleet.agvs]
 
 
 def test_without_start_the_agv_waits_at_the_line_and_the_station_shows_it():
