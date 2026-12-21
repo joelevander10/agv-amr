@@ -166,3 +166,91 @@ def zones() -> list[Zone]:
 def pull_in_report(train: float = TRAIN, margin: float = 0.4) -> list[tuple[str, float, bool]]:
     """(branch, usable length m, long enough for the whole train)."""
     return [(e, length_m(e), length_m(e) >= train + margin + 0.1) for e in sorted(BRANCHES)]
+
+
+# --------------------------------------------------------------------------------------------------
+# VDA 5050 RELEASE zones (contract v1.6 section 13, generalised): what the main station arbitrates.
+# The polygons are drawn on each AGV's own map with these ids; the station only knows the ids.
+ZONE_SET_ID = "GOODYEAR-TRAFFIC-1"
+BRANCH_ZONE, MERGE_ZONE, CROSSING_ZONE = "branch", "merge", "crossing"
+HOME_NODE, PAINT_NODE = "HOME", "PAINT"
+
+
+def dock_node(line: str) -> str:
+    return "DOCK-" + line.replace(".", "_")
+
+
+def vda_zone_id(zone: Zone) -> str:
+    """A zoneId the AGV's requestId pattern accepts ([A-Za-z0-9_-]): BR-V1, BR-PAINT, XJ1, M-BOT_C."""
+    if zone.name in BRANCHES:
+        return "BR-" + zone.name[3:].upper()
+    if zone.name == "spur crossing":
+        return CROSSING
+    return "M-" + zone.name.split(" ", 1)[1].split("#")[0].upper()
+
+
+def vda_zones() -> dict[str, str]:
+    """{zoneId: kind} for the station."""
+    out = {}
+    for z in zones():
+        if z.name in BRANCHES:
+            kind = BRANCH_ZONE
+        else:
+            kind = CROSSING_ZONE if z.name == "spur crossing" else MERGE_ZONE
+        out[vda_zone_id(z)] = kind
+    return out
+
+
+def crossings(line: str, train: float = TRAIN) -> list[dict]:
+    """The zones a job for `line` passes, in route order:
+    [{"zone", "kind", "approach", "S_in", "S_out", "after_stop"}]. approach is "branch" when the section
+    before the zone is a station branch (the AGV is leaving a pull-in), else "main". after_stop is how
+    many of the job's stops (hook, swap, paint drop) lie at or before S_in: the station matches it with
+    the AGV's last node to know which crossing a request is for."""
+    r = route(line, train)
+    by_section = {sid: z for z in zones() for sid in z.sections}
+    kinds = vda_zones()
+    out, cur = [], None
+    for k, sp in enumerate(r.spans):
+        z = by_section.get(sp.id)
+        if z is not None and cur is not None and cur["zone"] == vda_zone_id(z):
+            cur["S_out"] = sp.s1
+            continue
+        if z is None:
+            cur = None
+            continue
+        zid = vda_zone_id(z)
+        prev = r.spans[k - 1] if k else None
+        cur = {"zone": zid, "kind": kinds[zid], "approach": "branch" if prev is not None and prev.branch
+               and kinds[zid] != BRANCH_ZONE else "main", "S_in": sp.s0, "S_out": sp.s1,
+               "after_stop": sum(1 for p, _ in r.stops if p <= sp.s0 + 1e-6)}
+        out.append(cur)
+    return out
+
+
+def approach(line: str, last_stop: int, zone_id: str) -> str:
+    """Which way a job for `line` that has passed `last_stop` stops (0 = hook at HOME) comes into zone_id:
+    the first crossing of that zone at or after its last stop."""
+    for c in crossings(line):
+        if c["zone"] == zone_id and c["after_stop"] >= last_stop:
+            return c["approach"]
+    return "main"
+
+
+def order_id(line: str, utc_stamp: str) -> str:
+    """The station's orderId for a job: '<line>-<UTC yyyymmddThhmmss>' (unique, readable, '.' -> '_')."""
+    return f"{line.replace('.', '_')}-{utc_stamp}"
+
+
+def line_of_order(order_id_: str) -> str | None:
+    """The line an orderId made by order_id() serves, or None."""
+    head = (order_id_ or "").rsplit("-", 1)[0]
+    for line in LINES:
+        if head == line.replace(".", "_"):
+            return line
+    return None
+
+
+def last_stop(line: str, last_node: str) -> int:
+    """How many of a job's stops are done, from the AGV's lastNodeId (crossings()' after_stop)."""
+    return {HOME_NODE: 1, dock_node(line): 2, PAINT_NODE: 3}.get(last_node, 1)

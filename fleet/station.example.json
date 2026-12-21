@@ -1,0 +1,12 @@
+{
+  "broker_host": "192.168.2.250",
+  "broker_port": 1883,
+  "username": "",
+  "password": "",
+  "client_id": "goodyear-station",
+  "manufacturer": "gvi",
+  "agvs": ["agv1", "agv2", "agv3"],
+  "state_dir": "~/.goodyear-station",
+  "http_port": 8090,
+  "send_orders": false
+}
