@@ -62,7 +62,9 @@ work. Do it before taking anything off the AMR.
 | All others | Insulate each end separately |
 
 **Laptop:**
-- set the Ethernet adapter to **192.168.1.10**, mask 255.255.255.0 (manual §7.2.1);
+- set the Ethernet adapter to **192.168.1.10**, mask 255.255.255.0 (manual §7.2.1). It must be
+  exactly .10: the scanner sends its scans to 192.168.1.10:2368. If your Wi-Fi is also on a
+  192.168.1.x network, turn Wi-Fi off during the test;
 - on a Mac: System Settings → Network → the USB LAN adapter → Details → TCP/IP → Manually;
 - allow Python through the firewall when asked.
 
@@ -172,9 +174,11 @@ before going further.
    The first line names the byte order, the angular step and the scan points. After that, one
    line per second shows the output bits and the nearest object.
 
-   - **"nothing received"** with ping working: the scanner probably sends its data to the
-     address its manual tells the PC to use, **192.168.1.10**. Add it as a second address on the
-     PC port that goes to the I/O switch (`ip -br addr` shows the port name), then try again:
+   - **The scanner sends its data to 192.168.1.10:2368** (its "Host IP"; confirmed on the
+     bench, 2026-12-21). The receiving PC must have that address, or change Host IP in the
+     Wonsor software's Network settings to the PC's address. On the AMR PC add 192.168.1.10 as
+     a second address on the port that goes to the I/O switch (`ip -br addr` shows the port
+     name), then try again:
      ```bash
      sudo ip addr add 192.168.1.10/24 dev <port>    # until the next reboot
      ```
@@ -257,8 +261,6 @@ make a **new map with the Wonsor** under another map id and compare.
 ## Not known yet (the manual does not say; check on the bench)
 
 - **Byte order.** Detected from the first two bytes. `wonsor_dump` prints it.
-- **Where the scanner sends its data.** It could be the PC at 192.168.1.10, a broadcast, or the
-  address the software configured. The node listens on every address of the PC.
 - **Which output-status bit is which output,** and whether it follows the OSSD itself or the
   zone (step 5).
 - **The CRC byte order.** Both orders are accepted.
