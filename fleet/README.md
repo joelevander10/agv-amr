@@ -143,6 +143,18 @@ simulated clock. At most x50. If the computer cannot keep up, the program says s
 `python3 -m fleet.test_live` runs the same parts without a broker, on a simulated clock, plus a test of
 the built-in broker.
 
+## Installation files
+
+`fleet/deploy/` holds what the installation manual installs:
+
+- `mosquitto-goodyear.conf`, `mosquitto-goodyear.acl`: the broker on the station PC (one listener on
+  192.168.2.250, users `station`, `agv1`, `agv2`, `agv3`, `watch`). Checked against Mosquitto 2.0.18.
+- `goodyear-station.service`: the station as a systemd service (user `station`).
+- `make_profile.py`: `profiles/agv-0N.json` for unit N, with safe first-start settings.
+  Three checks of `tests/run_all.py` expect the site-103 station settings and fail afterwards: run the
+  tests before this step.
+- `vehicle/`: the AGV PC's host files (netplan, logind, kiosk, bashrc), taken from `alpha-setup.md`.
+
 ## Vehicle work before the station drives the AGVs
 
 | # | Where | What |

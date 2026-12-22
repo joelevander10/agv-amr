@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=AMR Kiosk
+Comment=Fullscreen AMR operator display
+Exec=/usr/local/bin/amr-kiosk-session
+Type=Application

@@ -1,0 +1,32 @@
+# Who may use which topic -> /etc/mosquitto/goodyear.acl
+# The station commands, each AGV only its own five topics, `watch` only reads.
+user station
+topic write vda5050/v3/gvi/+/order
+topic write vda5050/v3/gvi/+/instantActions
+topic write vda5050/v3/gvi/+/responses
+topic read vda5050/v3/gvi/+/state
+topic read vda5050/v3/gvi/+/connection
+
+user agv1
+topic write vda5050/v3/gvi/agv1/state
+topic write vda5050/v3/gvi/agv1/connection
+topic read vda5050/v3/gvi/agv1/order
+topic read vda5050/v3/gvi/agv1/instantActions
+topic read vda5050/v3/gvi/agv1/responses
+
+user agv2
+topic write vda5050/v3/gvi/agv2/state
+topic write vda5050/v3/gvi/agv2/connection
+topic read vda5050/v3/gvi/agv2/order
+topic read vda5050/v3/gvi/agv2/instantActions
+topic read vda5050/v3/gvi/agv2/responses
+
+user agv3
+topic write vda5050/v3/gvi/agv3/state
+topic write vda5050/v3/gvi/agv3/connection
+topic read vda5050/v3/gvi/agv3/order
+topic read vda5050/v3/gvi/agv3/instantActions
+topic read vda5050/v3/gvi/agv3/responses
+
+user watch
+topic read vda5050/v3/gvi/#

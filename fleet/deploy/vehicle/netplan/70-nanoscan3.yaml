@@ -1,0 +1,13 @@
+# LAN2 (enp3s0) -> SICK nanoScan3 at 192.168.3.10
+# Host 192.168.3.2 receives the UDP scan stream on :6060 (sick_safetyscanners2)
+# and opens CoLa2 on the scanner's TCP 2122. No gateway, no DNS: link-local peer.
+network:
+  version: 2
+  ethernets:
+    renderer: networkd
+    enp3s0:
+      dhcp4: no
+      dhcp6: no
+      addresses:
+        - 192.168.3.2/24
+      optional: true
