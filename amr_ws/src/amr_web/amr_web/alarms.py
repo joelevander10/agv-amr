@@ -582,7 +582,7 @@ def _machine_names(s: str) -> list[str]:
     out = []
     for m in (s or "").split():
         n = len(m.rstrip("0123456789"))
-        out.append(f"{m[:n]} {m[n:]}".strip())
+        out.append(f"{m[:n]} {m[n:]}".strip() if m[:n].isalpha() else m)      # "F2.5" as it is
     return out
 
 
@@ -613,11 +613,15 @@ def trip_view(state: dict[str, Any], rows: list[dict], tile: dict, start_hold_s:
 
     if not trip:
         return None
+    if work == "hook" and name in ("IDLE", "DONE") and tile["kind"] in ("ready", "attention"):
+        # A lorry order (Goodyear, 2026-12-22) waits at HOME: nothing moves before this START.
+        return view("attach", TILE_WARN, "PASANG 1 TROLI", "HOME", f"Untuk {' dan '.join(trip)}",
+                    ["Pasang troli kosong di belakang AGV.", start], press=True)
     if tile["kind"] not in ("running", "stopped"):
         return None
 
     cause = line.get("hold_cause") or ""
-    names = machines or ([] if work == "attach" else ["HOME"])
+    names = machines or ([] if work == "attach" else ["PAINT" if work == "drop" else "HOME"])
     if name == "ARMED" or (name == "HOLD" and cause == "pending"):
         if turn:
             return view("turning", TILE_WARN, ["AGV", "BERPUTAR"], title="JANGAN MENDEKAT", uturn=turn, caution=True)
@@ -636,6 +640,8 @@ def trip_view(state: dict[str, Any], rows: list[dict], tile: dict, start_hold_s:
             return view("driving", TILE_OK, "ATT", "MENUJU", _PATH)
         if work == "home":
             return view("driving", TILE_OK, "HOME", "KEMBALI KE", _PATH)
+        if work == "drop":
+            return view("driving", TILE_OK, "PAINT", "MENUJU", _PATH)
         return view("driving", TILE_OK, machines, "MENUJU", _PATH)
     if not (name == "HOLD" and cause == "station" and stopped):
         return None             # any other hold: the tile says it
@@ -643,9 +649,12 @@ def trip_view(state: dict[str, Any], rows: list[dict], tile: dict, start_hold_s:
         n = len(trip)
         return view("attach", TILE_WARN, f"PASANG {n} TROLI", "ATT", f"Untuk {' dan '.join(trip)}",
                     [f"Pasang {n} troli kosong di belakang AGV.", start], press=True)
+    after = "Klakson berbunyi, lalu AGV jalan."
+    if work == "drop":
+        return view("stop", TILE_WARN, "PAINT", "BERHENTI DI", "LEPAS TROLI",
+                    ["Lepas troli penuh dari AGV.", start], after, press=True)
     if not machines:
         return None
-    after = "Klakson berbunyi, lalu AGV jalan."
     if work == "swap":
         both = len(machines) > 1
         return view("stop", TILE_WARN, machines, "BERHENTI DI",

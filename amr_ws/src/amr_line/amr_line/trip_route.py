@@ -94,7 +94,8 @@ ZONE_STEP_M = 0.05
 GATE_MARGIN_M = 0.3
 
 
-def release_zones(segments, stops, zones, front_m, tail_m, lead_m, step=ZONE_STEP_M):
+def release_zones(segments, stops, zones, front_m, tail_m, lead_m, step=ZONE_STEP_M, dock_zones=(),
+                  trolley_home=True):
     """The trip's crossings of each RELEASE zone, in route order:
     [{"zone", "S_in", "S_out", "S_ask", "ask_at", "home"}].
 
@@ -108,7 +109,9 @@ def release_zones(segments, stops, zones, front_m, tail_m, lead_m, step=ZONE_STE
     the AGV asks on the move at S_ask = S_in - lead_m. home: the next stop after the zone is the trip's
     final HOME, so the zone is released only once the trolleys are off there (13.5, owner).
 
-    A stop other than HOME inside a crossing is refused (RouteError): the AGV would park in the zone."""
+    A stop other than HOME inside a crossing is refused (RouteError): the AGV would park in the zone.
+    Not for the mission's dock_zones: there it parks on purpose, holding the grant until its tail is out.
+    trolley_home False (a lorry mission): the AGV comes home empty, so no crossing is home-bound."""
     if not zones:
         return []
     S_start, S_end = stops[0]["S"], stops[-1]["S"]
@@ -133,11 +136,11 @@ def release_zones(segments, stops, zones, front_m, tail_m, lead_m, step=ZONE_STE
         for a, b in merged:
             S_in, S_out = a - front_m, b + tail_m
             inner = [st["id"] for st in stops[1:-1] if S_in <= st["S"] <= S_out]
-            if inner:
+            if inner and zid not in dock_zones:
                 raise tg.RouteError(f"stop {', '.join(inner)} lies inside zone {zid} "
                                     f"(S {S_in:.1f}..{S_out:.1f} m): the AGV would park in it")
             after = [st for st in stops[1:] if st["S"] > S_in]
-            home = bool(after) and after[0] is stops[-1]
+            home = trolley_home and bool(after) and after[0] is stops[-1]
             before = [st for st in stops[1:-1] if S_in - lead_m <= st["S"] < S_in]
             if before:
                 ask_at, S_ask = before[-1]["id"], before[-1]["S"]
@@ -385,5 +388,7 @@ def compile_trip(trip, mission, graph, junction_lead_m=1.0, areas=None, release=
     # -- RELEASE zones (contract v1.6 section 13) ---------------------------------------------------
     if release:
         route.release_zones = release_zones(segments, stops, release, vehicle.STATION_ZONE_FRONT_M,
-                                            vehicle.STATION_ZONE_TAIL_M, vehicle.STATION_ZONE_LEAD_M)
+                                            vehicle.STATION_ZONE_TAIL_M, vehicle.STATION_ZONE_LEAD_M,
+                                            dock_zones=mission.get("DOCK_ZONES", ()),
+                                            trolley_home=not mission.get("DROP"))
     return route

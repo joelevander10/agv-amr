@@ -6,7 +6,8 @@ Unit 1 and 2 have a profile already: it is changed in place. Unit 3 is copied fr
   * profile_name, station.serial_number (agvN) and can.adapter_serial (this unit's CANable);
   * a safe first start: tape_loc.live, station.enabled and station.no_trolley_run off, so nothing leaves
     HOME without a physical Start. Turn them on later, on purpose (manual section 7);
-  * station.zone_set_id GOODYEAR-TRAFFIC-1, the zone set of fleet/goodyear.py.
+  * station.zone_set_id GOODYEAR-TRAFFIC-1, the zone set of fleet/goodyear.py;
+  * tape_loc.site_mission goodyear (missions/goodyear.json: every line), its shadow circuit C-SPUR.
 Everything else (gains, MLS polarity, horn outputs, geometry) stays as in the source profile and must be
 checked on the vehicle. The result is validated by loading it; a bad value leaves the old file in place.
 """
@@ -33,7 +34,7 @@ def _set(text, block, key, value):
         end = text.index("}", start)
     part = text[start:end]
     new = json.dumps(value)
-    out, n = re.subn(rf'("{key}": )("[^"]*"|[^,\n}}]+)', lambda m: m.group(1) + new, part, count=1)
+    out, n = re.subn(rf'("{key}": )("[^"]*"|\[[^\]]*\]|[^,\n}}]+)', lambda m: m.group(1) + new, part, count=1)
     if not n:  # an optional key the source does not have yet: first in its block
         indent = re.match(r"\s*", part).group(0)
         out = f'{indent}"{key}": {new},' + part
@@ -45,6 +46,9 @@ def prepare(text, unit, serial):
         (None, "profile_name", f"agv-{unit:02d}"),
         ("can", "adapter_serial", serial),
         ("tape_loc", "live", False),
+        ("tape_loc", "site_mission", "goodyear"),
+        ("tape_loc", "site_groups", []),
+        ("tape_loc", "shadow_circuit", "C-SPUR"),
         ("station", "enabled", False),
         ("station", "no_trolley_run", False),
         ("station", "serial_number", f"agv{unit}"),

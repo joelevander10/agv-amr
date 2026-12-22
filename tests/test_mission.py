@@ -168,13 +168,29 @@ def test_site_mission():
           btu["BTU24"]["swap"] == btu["BTU15"]["swap"] == "R2-1" and btu["BTU16"]["swap"] == "R2-0"
           and [mc for mc, r in btu.items() if r["swap"] == "R2-8"] == ["BTU17"],
           str({mc: r["swap"] for mc, r in btu.items()}))
+    g = mission.load_site("goodyear")
+    check("goodyear: ten lines, hooked at HOME, dropped at PAINT, no U-turn",
+          len(g["MACHINES"]) == 10 and (g["HOME"], g["ATTACH"], g["DROP"]) == ("HOME", "HOME", "PAINT")
+          and not g["UTURNS"] and m["DROP"] == "" and m["DOCK_ZONES"] == ())
+    with open(os.path.join(mission.MISSION_DIR, "goodyear.json")) as fh:
+        gdoc = json.load(fh)
+    for what, change in (("attach elsewhere", {"attach": "DOCK-B1"}), ("two calls a trip", {"trip_calls": 2}),
+                         ("the drop not last", {"drop": "DOCK-B4"}), ("no drop, attach still HOME", {"drop": None}),
+                         ("a zone twice", {"dock_zones": ["BR-V1", "BR-V1"]})):
+        doc = {k: v for k, v in {**gdoc, **change}.items() if v is not None}
+        try:
+            mission.parse_site(doc)
+            ok = False
+        except mission.MissionError:
+            ok = True
+        check(f"goodyear mission refused: {what}", ok)
     legs = [leg["id"] for leg in m["CIRCUITS"]["C-MRU"]["legs"]]
     check("C-MRU has one leg each way between J-ML and the tape end: row 2 joins at J-ML",
           "J-ML:merge>U-MRU" in legs and "U-MRU:pivot>J-ML" in legs, str(legs))
     check("J-ML southbound is an explicit LEFT", "J-ML:left>J-STEM" in legs)
     check("a site mission is not a tape-mission job, nor listed as one",
           "site-103" not in mission.list_missions() and "site-103-agv2" not in mission.list_missions()
-          and mission.list_site_missions() == ["site-103", "site-103-agv2", "site-103-shared-agv1",
+          and mission.list_site_missions() == ["goodyear", "site-103", "site-103-agv2", "site-103-shared-agv1",
                                              "site-103-shared-agv2", "test-mru-straight"])
     t = mission.load_site("test-mru-straight")
     check("the straight test (plan 3 section 7): one leg, pivot to pivot through the home turnaround",

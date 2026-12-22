@@ -16,6 +16,10 @@ A BTU LAP (contract v1.3, owner 2026-11-13): one or two swap machines, the close
 ATT 2, swap-a 4[, swap-b 6], HOME 6 or 8. Status keys att, mw (swap-a), mw2 (swap-b): OrderState has no swap
 fields, so the swaps reuse the release fields (no amr_interfaces change); me and me2 are not in the plan.
 Two facing machines at one stop (contract v1.4) are ONE wait: ATT 2, swap 4, HOME 6, keys att and mw.
+
+A LORRY JOB (Goodyear, 2026-12-22): hook at HOME 0, swap at the line's dock 2, drop at PAINT 4, HOME 6. The
+hook is a wait AT HOME: the order stands there, the wheels still, until the operator's START. Keys att (hook),
+mw (swap), mw2 (drop), reused for the same reason.
     Settle        SETTLING: 5 s after anything that may have just removed a block on a waiting call
 """
 
@@ -80,9 +84,12 @@ class OrderRequest:
         return tuple(self.machine.split(PAIR_SEP))
 
 
-def wait_plan(attach, recs):
+def wait_plan(attach, recs, drop=""):
     """[(node, status key, sequence id)] of an order's waits, in sequence order. recs: the machine
-    records ({"release", "take"}, or {"swap"} for a BTU lap) in the order's order, the closer first."""
+    records ({"release", "take"}, or {"swap"} for a BTU lap) in the order's order, the closer first.
+    drop: a lorry mission's drop stop; attach is HOME then, and the hook is the wait at sequence 0."""
+    if drop:
+        return [(attach, "att", SEQ_HOME), (recs[0]["swap"], "mw", 2), (drop, "mw2", 4)]
     if all("swap" in r for r in recs):
         stops = list(dict.fromkeys(r["swap"] for r in recs))   # one wait per stop, however many it serves
         keys = ("mw", "mw2")[: len(stops)]
@@ -98,12 +105,12 @@ def wait_plan(attach, recs):
 class OrderRun:
     """One accepted order. HOME-node reached on acceptance; the waits as the trip goes."""
 
-    def __init__(self, req, home, attach, recs):
+    def __init__(self, req, home, attach, recs, drop=""):
         self.order_id, self.machine = req.order_id, req.machine
         self.active, self.departed = True, False
         self.home = home
         self.last_node_id, self.last_node_seq = home, SEQ_HOME
-        plan = wait_plan(attach, recs)
+        plan = wait_plan(attach, recs, drop)
         # node -> (key into status, sequence id). Contract section 2 (one machine) or the pair rows.
         self._nodes = {node: (key, seq) for node, key, seq in plan}
         self.status = {key: WAITING for _node, key, _seq in plan}

@@ -163,7 +163,8 @@ class Station:
         self._now = now
         self._respond(self.za.tick(now))
         for agv, line, oid in self.disp.tick(self.states, now):
-            body = dsp.order(self.man, agv, line, oid, self._next(agv, "order"), self.wall())
+            seen = (self.states.get(agv) or ({}, now))[0].get("headerId", 0)
+            body = dsp.order(self.man, agv, line, oid, self._next(agv, "order"), self.wall(), seen)
             if self.send_orders:
                 self.link.publish(self._topic(agv, "order"), body)
             self.note("info", f"job {line} -> {agv} ({oid})" + ("" if self.send_orders else " [not sent]"))

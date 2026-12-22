@@ -710,7 +710,16 @@ def test_the_order_entry_has_one_call_site():
     begins = {name for name, f in funcs.items() if _calls(f, "_begin_premove")}
     # Contract v1.6 section 13 adds two: a RELEASE zone granted while braking for its edge (_run) and the
     # traffic hold (_traffic_tick). Neither may ever leave HOME: only "resume" or "station".
-    assert begins == {"_start", "_order_start", "_hold_tick", "_station_tick", "_run", "_traffic_tick"}
+    # A lorry order (Goodyear, 2026-12-22) adds _hook_tick: the START at HOME after the hook. It can only be
+    # reached with a START edge: the branch without one returns before the call.
+    assert begins == {"_start", "_order_start", "_hold_tick", "_station_tick", "_run", "_traffic_tick",
+                      "_hook_tick"}
+    hook = funcs["_hook_tick"]
+    call = _calls(hook, "_begin_premove")
+    assert len(call) == 1 and call[0].args[1].value == "start"
+    no_edge = [n for n in hook.body if isinstance(n, ast.If) and ast.unparse(n.test) == "not i.start_edge"]
+    assert len(no_edge) == 1 and isinstance(no_edge[0].body[-1], ast.Return)
+    assert no_edge[0].lineno < call[0].lineno
     for name in ("_run", "_traffic_tick"):
         for c in _calls(funcs[name], "_begin_premove"):
             strs = {v.value for v in ast.walk(c.args[1]) if isinstance(v, ast.Constant)

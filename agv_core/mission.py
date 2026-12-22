@@ -378,12 +378,21 @@ def load(name, vehicle=None, directory=None):
 #   uturn_points      {id: {"direction": "cw"|"ccw"}}: mid-line U-turn points, each the
 #                     "uturn" of exactly one machine; taught on that machine's release leg
 #
+# A LORRY mission (Goodyear, 2026-12-22) adds two optional keys. Without them nothing changes:
+#   drop              the stop where every trip leaves its trolley (PAINT), the last one before HOME. With
+#                     it, attach IS home: the operator hooks an empty lorry at HOME and presses START
+#                     there, so a station order never leaves HOME by itself. One swap machine a trip,
+#                     no U-turn; the AGV comes home empty
+#   dock_zones        RELEASE zones (contract v1.6 section 13) a stop may lie inside: the AGV holds the
+#                     grant while it stands there (a pull-in that takes one AGV)
+#
 # High-speed zones are not mission data (2026-10-25): they are AREAS drawn on the map
 # revision (amr_line.tape_graph_store areas.json, the /tape-areas page), cut into ranges along
 # a trip when it is compiled (amr_line.trip_route). A "zones" key is refused by name.
 #
 # Parsed names: MISSION_NAME, SCHEMA, HOME, ATTACH, TRIP_CALLS, STOP_DISTANCE_M, CRUISE_MPS,
 # JUNCTIONS, UTURNS, CIRCUITS {id: {"items", "legs", "home_depart", "home_arrive"}}, GROUPS,
+# DROP ("" when none), DOCK_ZONES (a tuple),
 # MACHINES {machine: group}, STATIONS {station: leg id}, UTURN_POINTS {id: {"direction",
 # "machine", "leg"}}, POINTS {point: leg id}. Positions (a point after its release) are
 # vehicle data: amr_line.trip_route checks them when a trip is compiled.
@@ -391,6 +400,7 @@ def load(name, vehicle=None, directory=None):
 SITE_SCHEMA = "site-4"
 _SITE_KEYS = ("schema", "mission_name", "home", "attach", "trip_calls", "stop_distance_m", "cruise_mps",
               "junctions", "uturns", "circuits", "groups", "uturn_points")
+_SITE_OPTIONAL = ("drop", "dock_zones")
 SHAPES = ("Y", "T", "X")
 _ORDERS = {"Y": ("left", "right", "straight", "merge"), "X": ("cross",),
            # A T from its stem has no straight on; along its bar it is a Y.
@@ -522,7 +532,7 @@ def _parse_site(doc, vehicle):
     if "zones" in doc:
         raise ConfigError("zones: retired 2026-10-25 - high-speed zones are areas drawn on the map "
                           "(/tape-areas), not mission data")
-    unknown = set(doc) - set(_SITE_KEYS)
+    unknown = set(doc) - set(_SITE_KEYS) - set(_SITE_OPTIONAL)
     if unknown:
         raise ConfigError(f"site mission: unknown key(s) {sorted(unknown)}")
     missing = set(_SITE_KEYS) - set(doc)
@@ -530,13 +540,25 @@ def _parse_site(doc, vehicle):
         raise ConfigError(f"site mission: missing key(s) {sorted(missing)}")
     out = {"SCHEMA": SITE_SCHEMA, "MISSION_NAME": _coerce(doc["mission_name"], str, "mission_name")}
     home, attach = _ident(doc["home"], "home"), _ident(doc["attach"], "attach")
-    if home == attach:
+    drop = _ident(doc["drop"], "drop") if "drop" in doc else ""
+    if drop and attach != home:
+        raise ConfigError(f"drop: a mission with a drop stop hooks its trolley at home, so attach must be "
+                          f"{home!r}, got {attach!r}")
+    if drop == home:
+        raise ConfigError("drop and home must be different stations")
+    if home == attach and not drop:
         raise ConfigError("home and attach must be different stations")
-    out["HOME"], out["ATTACH"] = home, attach
+    out["HOME"], out["ATTACH"], out["DROP"] = home, attach, drop
+    dock_zones = doc.get("dock_zones", [])
+    if not isinstance(dock_zones, list) or len(set(map(str, dock_zones))) != len(dock_zones):
+        raise ConfigError("dock_zones: expected a list of zone ids, each once")
+    out["DOCK_ZONES"] = tuple(_ident(z, "dock_zones") for z in dock_zones)
     calls = doc["trip_calls"]
     if isinstance(calls, bool) or not isinstance(calls, int) or not 1 <= calls <= 2:
         raise ConfigError(f"trip_calls: expected 1 or 2 (site D3: at most two machines a trip), "
                           f"got {calls!r}")
+    if drop and calls != 1:
+        raise ConfigError(f"trip_calls: 1 with a drop stop (one trolley a trip), got {calls}")
     out["TRIP_CALLS"] = calls
     out["STOP_DISTANCE_M"] = _bounded(doc, "stop_distance_m", "site mission", 0.0, 5.0)
     normal_mps = vehicle.AUTO_RPM * vehicle.MPS_PER_RPM
@@ -576,13 +598,17 @@ def _parse_site(doc, vehicle):
             raise ConfigError(f"circuits.{cid}: must start and end with {{'stop': '{home}'}}")
         if stops.count(home) != 2:
             raise ConfigError(f"circuits.{cid}: {home} only at the start and the end")
-        if stops.count(attach) != 1:
+        if drop:
+            if stops.count(drop) != 1 or stops[-2] != drop:
+                raise ConfigError(f"circuits.{cid}: {drop} must be the last stop before {home}, once "
+                                  f"(the AGV comes home empty)")
+        elif stops.count(attach) != 1:
             raise ConfigError(f"circuits.{cid}: passes {attach} {stops.count(attach)} times, expected once")
         inner = stops[1:-1]
         dup = sorted({s for s in inner if inner.count(s) > 1})
         if dup:
             raise ConfigError(f"circuits.{cid}: stop(s) {dup} twice - one station is one place on one pass")
-        if stops.index(attach) != 1:
+        if not drop and stops.index(attach) != 1:
             raise ConfigError(f"circuits.{cid}: {attach} must be the first stop after {home} "
                               f"(trolleys attach before any machine)")
         turns = [it["id"] for it in items if it["kind"] == "uturn"]
@@ -631,6 +657,8 @@ def _parse_site(doc, vehicle):
                                                             {"release", "take", "uturn"}):
                 raise ConfigError(f"{mw}: expected {{'swap': stop}} or {{'release': stop, 'take': stop}} "
                                   f"(and optionally 'uturn': a uturn_points id)")
+            if drop and set(act) != {"swap"}:
+                raise ConfigError(f"{mw}: a mission with a drop stop has swap machines only")
             act = dict(act)
             point = act.pop("uturn", None)
             if point is not None:
@@ -642,7 +670,7 @@ def _parse_site(doc, vehicle):
                 uturn_points[point].update(machine=m, leg=stations[act["release"]]
                                            if act["release"] in stations else None)
             for kind, sid in act.items():
-                if sid in (home, attach) or sid not in pos:
+                if sid in (home, attach, drop) or sid not in pos:
                     raise ConfigError(f"{mw}.{kind}: stop {sid!r} is not a machine stop on {cid}")
             if "release" in act:
                 if not turn_at:

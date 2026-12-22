@@ -10,7 +10,7 @@ from __future__ import annotations
 import dataclasses
 import math
 
-from amr_station.vda_order import canonical_order, is_swap, valid_key, waits
+from amr_station.vda_order import canonical_order, is_lorry, is_swap, valid_key, waits
 
 LINE_HOLD, LINE_FAULT = 3, 5  # LineState
 # ModeState: a layer change or start under way.
@@ -25,6 +25,8 @@ PAIR_KEYS = ("att_status", "mw_status", "mw2_status", "me2_status", "me_status")
 # A BTU lap's waits (contract v1.3): ATT, then the swaps, closer first. OrderState has no swap fields: the
 # job reuses mw_status and mw2_status for them (2026-11-13, no amr_interfaces change), me/me2 stay "".
 SWAP_KEYS = ("att_status", "mw_status", "mw2_status")
+# A lorry job's waits (Goodyear): hook at HOME, swap, drop use the same three fields. Their action type is
+# the first part of the action id's suffix ("swapLorry:DOCK-VMI1").
 # powerSupply.batteryVoltage (contract v1.6 section 5, 2026-12-03): display only, the station decides
 # nothing from it. The lower drive main supply (40A4h) from drive_node's monitor poll, via DriveStatus.
 BATTERY_MAX_AGE_S = 10.0  # DriveStatus older than this: drive_node or its bus is gone, the key is left out
@@ -212,8 +214,13 @@ def build_state(v: StateView, site) -> dict:
             for e in canon["edges"]
             if e["sequenceId"] > seq
         ]
+    lorry = is_lorry(site)
     actions = [
-        {"actionId": f"{order_id}:{suffix}", "actionType": "waitForTrigger", "actionStatus": o[key]}
+        {
+            "actionId": f"{order_id}:{suffix}",
+            "actionType": suffix.split(":")[0] if lorry else "waitForTrigger",
+            "actionStatus": o[key],
+        }
         for key, suffix, _node in _action_rows(site, o)
         if o.get(key)
     ]

@@ -19,6 +19,10 @@ A station order (station.enabled) builds a Trip directly, for one machine or a p
 proposal, 2026-11-11): it never enters CallQueue, so nothing can be restored into it and no later
 Start can pick it up.
 
+A LORRY mission (its "drop" key, Goodyear 2026-12-22): the trolley is hooked at HOME before the trip leaves
+and dropped at the drop stop, so ATTACH is HOME and is no stop of its own; dropped() says whether the AGV
+comes home empty.
+
 The trip never moves anything. It answers "stop here?", "may it pivot?", "may it leave
 the bay?"; the line layer turns a "no" into a hold.
 """
@@ -89,19 +93,22 @@ class Trip:
         self.called = [(m, 0.0) for m in self.machines]     # (machine, call time), set by CallQueue
         g = mission["GROUPS"][group]
         self.circuit = g["circuit"]
+        self.hook_at_home = bool(mission.get("DROP"))
         items = mission["CIRCUITS"][self.circuit]["items"]
         wanted = {}
         for mc in self.machines:
             for kind, sid in g["machines"][mc].items():
                 wanted.setdefault(sid, []).append((mc, kind))
-        # Circuit order. HOME (first and last) and ATTACH are stops of every trip.
+        # Circuit order. HOME (first and last), ATTACH and the drop stop are stops of every trip.
         self.plan = []
         for k, it in enumerate(items):
             if it["kind"] != "stop":
                 continue
             sid = it["id"]
-            if sid == mission["ATTACH"]:
+            if sid == mission["ATTACH"] and not self.hook_at_home:
                 self.plan.append({"id": sid, "role": "attach", "work": []})
+            elif self.hook_at_home and sid == mission["DROP"]:
+                self.plan.append({"id": sid, "role": "drop", "work": []})
             elif sid == mission["HOME"] and k == len(items) - 1:
                 self.plan.append({"id": sid, "role": "home", "work": []})
             elif sid in wanted:
@@ -173,7 +180,13 @@ class Trip:
         for p in self.plan:
             if p["role"] == "machine" and p["id"] not in self.served:
                 out += [f"{mc} ({kind} at {p['id']})" for mc, kind in p["work"]]
+            elif p["role"] == "drop" and p["id"] not in self.served:
+                out.append(f"trolley drop at {p['id']}")
         return out
+
+    def dropped(self):
+        """The trolley was left at the drop stop (its START was pressed): the AGV comes home empty."""
+        return self.hook_at_home and self.m["DROP"] in self.served
 
     def result(self):
         miss = self.missed()

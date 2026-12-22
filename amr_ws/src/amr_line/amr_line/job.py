@@ -107,6 +107,12 @@ other check is unchanged. With calling on, nothing sees the trolleys at HOME, so
 (owner 2026-11-17, manuals/home-start-confirm-plan.md): after a trip's arrival and at service start,
 NOT_READY carries TROLLEY_NOT_CONFIRMED until a physical START at HOME, parked and with nothing waiting,
 confirms the trolleys are off. That press only confirms (and restarts SETTLING); it never moves.
+
+LORRY MISSION (the mission's "drop" key, Goodyear, 2026-12-22): the trolley is hooked AT HOME, by a person
+behind the AGV. So an accepted order does not start the warning: it waits at HOME (_hook_wait, still IDLE or
+DONE, drives in standby) until the physical START, which gives the warning and leaves. A warning cancelled
+there goes back to that wait; the order ends only by cancelOrder, Clear, or the AGV being moved off HOME. The
+trolley comes off at the drop stop before HOME, so a trip that served it comes home empty: nothing to confirm.
 """
 import dataclasses
 import math
@@ -530,6 +536,8 @@ class FollowJob:
         q = " ".join(m for m, _t in self.calls.pending)
         g = self.calls.ready_group()
         nxt = self.tape.next_event() if hasattr(self.tape, "next_event") else ""
+        if self._hook_wait():
+            nxt = self._hook_text()
         if g is not None and self.trip is None:
             nxt = f"{g} trip formed: press Start at {self.site['HOME']}"
         ok, why = self.payload.may_leave()
@@ -551,6 +559,9 @@ class FollowJob:
                 out.update(serve_work="home", serve_stopped=True)
             return out
         out["trip_machines"] = " ".join(self.trip.machines)
+        if self.trip.hook_at_home and self._order_in_warning():
+            out.update(serve_machines=" ".join(self.trip.machines), serve_work="hook", serve_stopped=True)
+            return out
         if not hasattr(self.tape, "serving"):
             return out
         sid, at, turn = self.tape.serving()
@@ -635,6 +646,8 @@ class FollowJob:
     def set_mission(self, mission):
         """Choose the job for the next run. Refused unless IDLE or DONE: a run's latches
         belong to the job it started with."""
+        if self._hook_wait():
+            return False, f"cannot change the job: {self._hook_text()}; clear it first"
         out = self._set_mission(mission)
         if self.calling and out[0]:
             self._settle.restart(self._now)     # it can make the site mission the job again
@@ -761,6 +774,7 @@ class FollowJob:
         self.accepted_t = i.now
         if self._order_active():
             self.order.departed = True
+            self.order.left(self.site["HOME"])      # a lorry order's hook is done; no wait elsewhere
         self.hold_cause = ""
         self._prereq.reset()
         self._auto_since = None
@@ -795,7 +809,10 @@ class FollowJob:
         self.state, self.hold_cause = back_state, back_cause
         if kind in ("start", "uturn", "continue"):
             self._binding = None
-        if kind == "start" and self._order_in_warning():
+        if kind == "start" and self._hook_wait():
+            # A lorry order: back to waiting at HOME for the next START (the operator is still there).
+            self._start_refuse(order.WARNING_CANCELLED)
+        elif kind == "start" and self._order_in_warning():
             self.trip = self.trip_route = None  # never entered the queue: nothing to restore
             self._order_cancelled(self._order_cause(), why)
         elif kind == "start" and self.trip is not None:
@@ -826,7 +843,9 @@ class FollowJob:
             self._job_check(i) if kind == "start" else self._source_check(i))
         if self.calling and kind == "station" and not pre:
             pre = self._start_lock_text(self._start_interlock(i))
-        if i.field_clear is False or (self.calling and kind == "start" and i.rear_clear is False):
+        lorry = self.trip is not None and self.trip.hook_at_home     # towing: its rear field is the lorry
+        if i.field_clear is False or (self.calling and kind == "start" and i.rear_clear is False
+                                      and not lorry):
             return self._premove_cancel(pre)
         if self._prereq_held(i.now, pre):
             return self._premove_cancel(pre)
@@ -839,7 +858,7 @@ class FollowJob:
             return self._premove_go(i)
         # An order waits less than a physical Start: an E-stop released later must not let a stale
         # warning move. The latch means an E-stop that stays pressed gets one horn cycle only.
-        order_wait = kind == "start" and self._order_in_warning()
+        order_wait = kind == "start" and self._order_in_warning() and not lorry
         limit = self.order_torque_wait_s if order_wait else self.premove_timeout_s
         if waited >= limit:
             if order_wait:
@@ -980,6 +999,8 @@ class FollowJob:
                 return None                     # already held for the spell
             if self._trip_under_way():
                 return self._to_manual(why)
+            if self.state == ARMED and self._hook_waiting_or_warning():
+                return self._premove_cancel(why)    # a lorry order: back to waiting for its hook START
             self._hold("authority", why)        # a plain run: as before, Reset to clear
             self.state = FAULT
             return 0.0, 0.0
@@ -1310,6 +1331,13 @@ class FollowJob:
             return 0.0, 0.0
         # D1 (owner 2026-12-09): a Reset during a trip never ends it. Contract 13.7 keeps one case: in a
         # `traffic` hold (REJECTED, ZONE_RELEASE_LOST) the operator Reset still ends the trip.
+        if i.reset_edge and self._hook_waiting_or_warning():
+            # A lorry order at HOME: Reset stops the warning, the order waits on for START.
+            self._order_refuse(req, order.OTHER_ORDER_ACTIVE, self.order.order_id)
+            if self.state == ARMED:
+                self._premove_cancel("Reset")
+            self.reason = f"Reset seen: {self._hook_text()}"
+            return 0.0, 0.0
         traffic_hold = self.state == HOLD and self.hold_cause == "traffic"
         if i.reset_edge and self._trip_under_way() and not traffic_hold:
             return self._reset_keeps_trip(req)
@@ -1321,6 +1349,8 @@ class FollowJob:
 
         # FAULT needs Reset first; IDLE and DONE start on the physical Start. A person at the panel
         # wins over an order in the same tick: the press is handled, the station sends again.
+        if self._hook_wait():
+            return self._hook_tick(i, req)
         if self.state in (IDLE, DONE):
             if i.start_edge:
                 self._order_refuse(req, order.DEPARTURE_REFUSED, order.PREREQUISITE)
@@ -1630,8 +1660,12 @@ class FollowJob:
         """The run is over: the next run is a new job."""
         self.result = self.tape.result()
         if self.trip is not None:
-            # The trolleys come off at HOME by hand: the next trip waits for that confirmation.
-            self.payload.trip_ended()
+            # The trolleys come off at HOME by hand: the next trip waits for that confirmation. Not after
+            # a lorry trip that dropped its trolley at the drop stop: it came home empty.
+            if self.trip.dropped():
+                self.payload.confirm_off()
+            else:
+                self.payload.trip_ended()
             if self.zones is not None:
                 self.zones.drop_unused()    # a home-bound grant stays until the trolleys are off
             self.trip_note = self.result
@@ -2100,6 +2134,44 @@ class FollowJob:
     def _order_in_warning(self):
         return self.order is not None and self.order.live_in_warning
 
+    # -- a lorry order waiting at HOME for its hook START (module docstring, LORRY MISSION) --------
+    def _hook_waiting_or_warning(self):
+        return bool(self.trip is not None and self.trip.hook_at_home and self._order_in_warning())
+
+    def _hook_wait(self):
+        """An accepted lorry order stands at HOME, no warning running: only START moves it on."""
+        return self.state in (IDLE, DONE) and self._hook_waiting_or_warning()
+
+    def _hook_text(self):
+        return (f"order for {', '.join(self.trip.machines)}: hook an empty trolley at {self.site['HOME']}, "
+                f"then press START")
+
+    def _hook_tick(self, i: Inputs, req):
+        """Waiting at HOME for the hook. Only a START edge moves on, and every check runs on that press."""
+        self._order_refuse(req, order.OTHER_ORDER_ACTIVE, self.order.order_id)
+        if self._home_base is None:
+            self.trip = self.trip_route = None
+            self._order_cancelled(order.NOT_AT_HOME, f"the AGV was moved off {self.site['HOME']} "
+                                                     f"before it left")
+            self.reason = f"order {self.order.order_id} cancelled: {self.order.cancelled_text}"
+            return 0.0, 0.0
+        pre = self._prerequisite(i, torque=False) or self._job_check(i)
+        lock = "" if pre else self._start_interlock(i, role="attach")
+        if not i.start_edge:
+            why = pre or self._start_lock_text(lock)
+            self.reason = self._hook_text() + (f" ({why})" if why else "")
+            return 0.0, 0.0
+        if pre or lock:
+            self._start_refuse(lock or order.PREREQUISITE)
+            self.refused = pre or self._start_lock_text(lock)
+            self.reason = f"Start refused: {self.refused}"
+            return 0.0, 0.0
+        self._binding = i.authority
+        self.station_events.append(("ORDER_DEPARTING", f"station order {self.order.order_id} for "
+                                                       f"{self.order.machine}: trolley hooked, warning, "
+                                                       f"leaving {self.site['HOME']}"))
+        return self._begin_premove(i, "start")
+
     def _order_head(self, i: Inputs):
         """Every tick, before anything may act on it. calling only."""
         self._i, self._now, self._counts_now = i, i.now, i.counts
@@ -2137,7 +2209,10 @@ class FollowJob:
         return rows[0] if rows else ""
 
     def _rear_rows(self, i: Inputs):
-        """The rear lidar's NOT_READY reasons, trolley first. A no-trolley run drops only the unknowns."""
+        """The rear lidar's NOT_READY reasons, trolley first. A no-trolley run drops only the unknowns. A lorry
+        mission has none: a trolley and a person behind the AGV at HOME are its hook; START there checks it."""
+        if self.site is not None and self.site.get("DROP"):
+            return []
         out = []
         if i.trolley != "absent":
             out.append(order.TROLLEY_PRESENT if i.trolley == "present" else order.TROLLEY_UNKNOWN)
@@ -2212,6 +2287,8 @@ class FollowJob:
         stop with a listed first there (facing machines, contract v1.4: one wait, one START)."""
         names = req.machines
         recs = [self._order_machine(mc) for mc in names]
+        if self.site.get("DROP") and len(names) != 1:
+            return None                     # one lorry a trip
         if not 1 <= len(names) <= 2 or None in recs:
             return None
         if len(names) == 1:
@@ -2273,9 +2350,16 @@ class FollowJob:
             return self._order_refuse(req, *why)
         self.trip, self.trip_route, self.trip_new = trip, route, route
         self.trip_note = ""
-        self.order = order.OrderRun(req, self.site["HOME"], self.site["ATTACH"], self._order_recs(req))
+        self.order = order.OrderRun(req, self.site["HOME"], self.site["ATTACH"], self._order_recs(req),
+                                    self.site.get("DROP", ""))
         self.start_refused = None
         self._not_ready = []
+        if trip.hook_at_home:
+            self.order.at_rest(self.site["HOME"])       # the hook is RUNNING: no warning, no motion yet
+            self.station_events.append(("ORDER_DEPARTING", f"station order {req.order_id} accepted: "
+                                                           f"{self._hook_text()}"))
+            self.reason = self._hook_text()
+            return 0.0, 0.0
         self._binding = i.authority
         self.station_events.append(("ORDER_DEPARTING", f"station order {req.order_id} for {req.machine}: "
                                                        f"warning, leaving {self.site['HOME']}"))
@@ -2350,6 +2434,12 @@ class FollowJob:
                     error = order.CANCEL_REFUSED    # the bridge adds reason MOVING
             elif o.departed:
                 error = order.CANCEL_REFUSED
+            elif self._hook_wait():
+                self.trip = self.trip_route = None
+                o.fail()
+                self._settle.restart(self._now)
+                self.reason = f"station order {order_id} cancelled by the station"
+                status, error = "FINISHED", ""
             elif self.state == ARMED and self._premove["kind"] == "start":
                 back_state, back_cause, _ = self._premove["back"]
                 self.state, self.hold_cause = back_state, back_cause
@@ -2389,16 +2479,19 @@ class FollowJob:
             # The trolleys may still be on: confirmed off at HOME again, which also frees a home-bound grant.
             self.payload.trip_ended("trip ended from the station")
 
-    def _start_interlock(self, i: Inputs):
-        """What the rear lidar says about a START at this stop: "" or the refused reason."""
+    def _start_interlock(self, i: Inputs, role=None):
+        """What the rear lidar says about a START at this stop: "" or the refused reason. role: the hook
+        at HOME of a lorry mission, which is no stop of the tape engine."""
         from amr_line import trip as tripmod  # noqa: PLC0415
 
         if self.no_trolley_run:
             return ""
         st = self.tape.stop or {}
-        role = st.get("plan_role")
+        role = role or st.get("plan_role")
         if role == "attach":
             need = "present"
+        elif role == "drop":
+            need = "absent"
         elif role == "machine":
             work = self.trip.work(st["tag"]) if self.trip else []
             kinds = {kind for _mc, kind in work}
@@ -2427,7 +2520,7 @@ class FollowJob:
 
     def _start_refuse(self, reason):
         """A press refused at a stop. Dropped, not remembered; shown until the next press."""
-        where = (self.tape.stop or {}).get("tag", "")
+        where = self.site["HOME"] if self._hook_waiting_or_warning() else (self.tape.stop or {}).get("tag", "")
         self.start_refused = (where, reason)
         code = {order.NO_TROLLEY: "START_REFUSED_NO_TROLLEY",
                 order.TROLLEY_STILL_ON: "START_REFUSED_TROLLEY_ON",

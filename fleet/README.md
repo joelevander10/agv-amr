@@ -42,7 +42,9 @@ python3 -m fleet.station --config fleet/station.example.json   # page: http://<s
 - **Topics** `vda5050/v3/<manufacturer>/<serial>/…`: reads `state` and `connection`; writes `responses`
   (zone grants) and `order` (jobs).
 - **`send_orders` is false by default.** The station then dispatches and logs each job as "[not sent]".
-  Turn it on only after vehicle work V4 below; until then the AGV refuses Goodyear orders.
+  Turn it on once the AGVs have the `goodyear` mission taught and the zones drawn (V6 below).
+- An AGV that reports `NOT_READY` (settling after it arrived, trolley not confirmed) gets no order until it is
+  ready; before, one refused order took it out of the HOME queue.
 - **Web page**:
   - Shows each AGV (last heard, link, order, last node, errors) and the HOME queue (editable, front first).
   - Has a call button for every line and lists open calls and running jobs.
@@ -160,11 +162,39 @@ the built-in broker.
 | # | Where | What |
 |---|---|---|
 | V1 | profiles | `station.zone_set_id` = `GOODYEAR-TRAFFIC-1` (the setting exists) |
-| V2 | `amr_line/trip_route.release_zones` | Allow a stop inside a **branch** zone. Today a stop inside a zone is refused, so BR-PAINT and BR-V1…V5 (dock inside) cannot be used |
-| V3 | `amr_line` zone release | Goodyear AGVs come home empty: the zone before HOME must be released when the tail is out, not after an operator "trolleys off" at HOME (site-103 rule) |
-| V4 | `amr_station/vda_order.py` + a Goodyear mission | Accept the Goodyear order HOME → DOCK-<line> → PAINT → HOME with `hookLorry` / `swapLorry` / `dropLorry`; today only site-103 shapes pass |
-| V5 | HOME | Three slots in series: the order ends when the AGV joins the queue (`lastNodeId` HOME, no node left); it then moves up by itself and reports `driving` while it does |
-| V6 | maps | Draw each zone polygon with the ids of `goodyear.vda_zones()` on every AGV's map (within 0.10 m of each other) |
+| V2 | `amr_line/trip_route.release_zones` | **Done 2026-12-22.** A stop may lie inside the mission's `dock_zones`: the AGV holds the grant while it stands there. Any other zone still refuses the trip |
+| V3 | `amr_line` zone release | **Done 2026-12-22.** A mission with a `drop` stop comes home empty, so no zone waits for "trolleys off" at HOME |
+| V4 | `amr_station/vda_order.py` + a Goodyear mission | **Done 2026-12-22**: `missions/goodyear.json` and the lorry order shape (next section) |
+| V5 | HOME | **Open.** Three slots in series. An AGV coming back behind a parked one is held by its scanner and goes on when the front one leaves; its job ends when it reaches the front slot. At the start of a shift the AGVs in slots 2 and 3 do not move up by themselves: drive each to the front in MANUAL and press At home |
+| V6 | maps | On site. Draw each zone polygon with the ids of `goodyear.vda_zones()` on every AGV's map (within 0.10 m of each other). A branch polygon starts about 0.6 m into the pull-in and ends 0.6 m before its end: the main line's tape must stay outside it, or every passing AGV asks for that branch |
+
+## Goodyear jobs on the AGV
+
+`missions/goodyear.json` (profile `tape_loc.site_mission: goodyear`, set by `deploy/make_profile.py`): 10 lines,
+7 circuits, 25 legs to teach, 12 stations. Two keys make it a **lorry mission** and select everything below; the
+site-103 missions do not have them and behave as before.
+
+- `drop: PAINT` — the trolley is hooked at HOME and dropped at PAINT. `attach` is HOME.
+- `dock_zones` — the zones a stop may lie in: the six branches, and M-UP_A because the B4 stop leaves the
+  trolley's tail in it. Move the B4 stop at least 1.5 m further up and M-UP_A can go: until then a swap at B4
+  holds up the spur and the up lane.
+
+What the AGV does with a job:
+
+1. The order arrives at HOME. **The AGV does not move and the drives stay off**: a person is hooking the trolley
+   behind it. `hookLorry` is RUNNING.
+2. START at HOME: horn, then it leaves. A stopped warning (somebody in front, E-stop, Reset, selector) goes back to
+   step 1; the order is kept. It ends there only by cancelOrder, Clear, or the AGV being moved off HOME.
+3. Stops at `DOCK-<line>` and at PAINT; START at each one.
+4. HOME, empty: ready for the next order after 5 s, with no confirmation press. If PAINT was passed without its
+   START, HOME asks for "trolleys off" first.
+
+The fork sides in the mission come from the proposal drawing. Check each one on the first drive with the tape
+laid. `cruise_mps` is 0.48, the site-103 value; the simulations used 0.7.
+
+Tested in `amr_ws/src/amr_line/test/test_goodyear.py`: the real station, the real bridge decisions and the real
+line job drive all ten lines on the drawing. Not in that test: ROS, the broker, the motors, the map, and AGVs
+standing in each other's way.
 
 ## Assumptions to check on site
 

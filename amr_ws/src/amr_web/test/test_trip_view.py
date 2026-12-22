@@ -41,6 +41,32 @@ def test_the_text_follows_the_profiles_start_hold():
     assert shown(hold=0.3)["steps"][-1] == "Menjauh, lalu TEKAN & TAHAN START (hijau) sebentar."
 
 
+def test_a_lorry_order_waiting_at_home_asks_for_the_hook():
+    """Goodyear, 2026-12-22: the job waits at HOME in IDLE or DONE, not in a station hold."""
+    line = {"state_name": "IDLE", "hold_cause": "", "message": "order for F2.5", "trip_machines": "F2.5",
+            "serve_machines": "F2.5", "serve_work": "hook"}
+
+    def at_home(loc, state):
+        s = st({**line, "state_name": state})
+        rows = view.standing(s)
+        return view.trip_view(s, rows, view.home_tile(s, rows, {"show": True, "loc": loc, "status": "x"}, 1.0), 1.0)
+
+    for state in ("IDLE", "DONE"):
+        assert at_home("lost", state) is None               # localize first
+        v = at_home("ok", state)
+        assert v["big"] == ["PASANG 1 TROLI"] and v["top"] == "HOME" and v["press"]
+        assert v["title"] == "Untuk F2.5" and "START" in v["steps"][-1]
+    assert shown({**line, "state_name": "ARMED"})["kind"] == "leaving"
+
+
+def test_the_paint_drop():
+    v = shown({"trip_machines": "VMI5", "serve_machines": "", "serve_work": "drop"})
+    assert v["big"] == ["PAINT"] and v["title"] == "LEPAS TROLI" and v["press"]
+    v = shown({"trip_machines": "VMI5", "serve_machines": "", "serve_work": "drop", "state_name": "RUNNING",
+               "hold_cause": "", "serve_stopped": False})
+    assert v["kind"] == "driving" and v["big"] == ["PAINT"]
+
+
 def test_facing_machines_are_both_named():
     v = shown({"trip_machines": "BTU24 BTU15", "serve_machines": "BTU24 BTU15"})
     assert v["big"] == ["BTU 24", "BTU 15"] and "KEDUA" in v["title"]

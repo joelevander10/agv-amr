@@ -107,6 +107,8 @@ class Dispatcher:
             return False
         if any(e.get("errorLevel") == "FATAL" for e in st.get("errors") or []):
             return False
+        if any(e.get("errorType") == "NOT_READY" for e in st.get("errors") or []):
+            return False  # settling after it arrived, trolley not confirmed, not at HOME: it would refuse
         return not st.get("nodeStates") and not st.get("driving")
 
     def _follow_jobs(self, states, now):
@@ -128,6 +130,7 @@ class Dispatcher:
             )
             if (
                 mine
+                and not refused  # cancelled at HOME before it left: also "at HOME, no node left"
                 and not st.get("nodeStates")
                 and st.get("lastNodeId") == gy.HOME_NODE
                 and job["seen"]
@@ -159,10 +162,11 @@ class Dispatcher:
         }
 
 
-def order(manufacturer, serial, line, order_id, header_id, timestamp):
+def order(manufacturer, serial, line, order_id, header_id, timestamp, seen_state=0):
     """A Goodyear job as a VDA 5050 3.0 order: HOME (hook the empty lorry) -> the line's dock (swap) ->
-    PAINT (drop the full lorry) -> HOME (join the queue). DRAFT: the AGV accepts it only once its order
-    check knows the Goodyear shapes (fleet/README.md, vehicle work V4)."""
+    PAINT (drop the full lorry) -> HOME (join the queue). The AGV compares it node by node with its own
+    copy (amr_station.vda_order, lorry jobs). seen_state: the headerId of the AGV's newest state; an order
+    naming one older than 5 s is refused as stale."""
 
     def node(nid, seq, action):
         acts = (
@@ -205,6 +209,7 @@ def order(manufacturer, serial, line, order_id, header_id, timestamp):
         "serialNumber": serial,
         "orderId": order_id,
         "orderUpdateId": 0,
+        "seenStateHeaderId": seen_state,
         "nodes": nodes,
         "edges": edges,
     }

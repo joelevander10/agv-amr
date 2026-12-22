@@ -109,6 +109,6 @@ string speed_tier
 # ""/false with no site trip, except serve_work "home" while HOME waits for the trolleys-off START.
 string trip_machines        # the trip's machines, space-separated ("BTU2 BTU1")
 string serve_machines       # the machine(s) at the stop made now or next ("BTU24 BTU15"); "" at ATT and HOME
-string serve_work           # what is done there: attach | swap | release | take | home
+string serve_work           # what is done there: attach | swap | release | take | home, and on a lorry mission hook | drop
 bool serve_stopped          # parked at that stop (its pre-move warning included); false on the way to it
 string serve_uturn          # cw | ccw, seen from above: parked, the next Start leads into a U-turn; else turning now

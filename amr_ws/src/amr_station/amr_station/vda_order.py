@@ -21,6 +21,11 @@ its own stop R2-0, so it is that stop's own machine). A wait names its stop's ma
 parameter, own first, whenever they are not just the own machine: ["BTU14"], ["BTU23", "BTU14"]. A wait
 without one is the own machine, as in v1.3, and ["BTU23"] alone is refused. Two machines at one stop are one
 wait, one START: the one-stop shape. An order still serves at most two machines.
+
+LORRY JOBS (Goodyear, 2026-12-22, fleet/dispatch.py order()): a site mission with a `drop` stop takes this shape
+and no other, and a mission without one never takes it: HOME 0 (hookLorry), the line's dock 2 (swapLorry), the
+drop stop 4 (dropLorry), HOME 6. The waits carry their own action types, ids "<orderId>:<action>:<nodeId>" and
+the line in a `line` parameter; edges are "A-B" with their start and end node. One machine, never a pair.
 """
 
 from __future__ import annotations
@@ -97,6 +102,11 @@ def stop_machines(site) -> dict[str, list[str]]:
     return out
 
 
+def is_lorry(site) -> bool:
+    """The mission hooks at HOME and drops before it (Goodyear): lorry jobs only."""
+    return bool(site.get("DROP"))
+
+
 def is_swap(site, key: str) -> bool:
     """A valid_key() of swap machines (a BTU lap), not release and take."""
     return isinstance(key, str) and all(n in swap_machines(site) for n in key.split(PAIR_SEP))
@@ -141,6 +151,8 @@ def valid_key(site, key: str) -> bool:
     before a's in circuit order. Swap: a's stop before b's, or one stop, a listed before b there (v1.4)."""
     names = key.split(PAIR_SEP) if isinstance(key, str) else []
     known, sw = machines(site), swap_machines(site)
+    if is_lorry(site):
+        return len(names) == 1 and names[0] in sw
     if len(names) == 1:
         return names[0] in known or names[0] in sw
     if len(names) != 2 or names[0] == names[1]:
@@ -172,6 +184,8 @@ def waits(site, key: str) -> list[tuple[str, str, int]]:
     then each swap stop by its node id, once however many machines it serves (v1.4)."""
     att = site["ATTACH"]
     names = key.split(PAIR_SEP)
+    if is_lorry(site):
+        return [(nd, f"{act}:{nd}", 2 * i) for i, (nd, act) in enumerate(_lorry_stops(site, key))]
     if is_swap(site, key):
         return [(att, "ATT", 2)] + [(nd, nd, 4 + 2 * i) for i, (nd, _at) in enumerate(swap_stops(site, key))]
     known = machines(site)
@@ -182,9 +196,36 @@ def waits(site, key: str) -> list[tuple[str, str, int]]:
     return [(att, "ATT", 2), (ra, ra, 4), (rb, rb, 6), (tb, tb, 8), (ta, ta, 10)]
 
 
+def _lorry_stops(site, machine: str) -> list[tuple[str, str]]:
+    """[(node, action type)] of a lorry job's waits, in order."""
+    dock = swap_machines(site)[machine]
+    return [(site["HOME"], "hookLorry"), (dock, "swapLorry"), (site["DROP"], "dropLorry")]
+
+
+def _lorry_order(site, machine: str, order_id: str) -> dict:
+    """The nodes and edges of a lorry job, as the Goodyear main station sends them."""
+    nodes = [
+        {"nodeId": nid, "sequenceId": 2 * k, "released": True, "actions": [] if act is None else [{
+            "actionId": f"{order_id}:{act}:{nid}",
+            "actionType": act,
+            "blockingType": "HARD",
+            "actionParameters": [{"key": "line", "value": machine}],
+        }]}
+        for k, (nid, act) in enumerate([*_lorry_stops(site, machine), (site["HOME"], None)])
+    ]
+    edges = [
+        {"edgeId": f"{a['nodeId']}-{b['nodeId']}", "sequenceId": a["sequenceId"] + 1, "released": True,
+         "startNodeId": a["nodeId"], "endNodeId": b["nodeId"], "actions": []}
+        for a, b in zip(nodes, nodes[1:], strict=False)
+    ]
+    return {"nodes": nodes, "edges": edges}
+
+
 def canonical_order(site, machine: str, order_id: str) -> dict:
     """The exact nodes and edges of contract section 2 from the mission's home and attach. `machine` is a
     valid_key(). A swap wait carries `machines` unless it serves just its stop's own machine (v1.4)."""
+    if is_lorry(site):
+        return _lorry_order(site, machine, order_id)
     home = site["HOME"]
     node = lambda nid, seq, actions: {"nodeId": nid, "sequenceId": seq, "released": True, "actions": actions}  # noqa: E731
     edge = lambda a, b, seq: {"edgeId": f"{a}:{b}", "sequenceId": seq, "released": True, "actions": []}  # noqa: E731
@@ -272,6 +313,8 @@ def _find_machine(site, nodes, pairs: bool = True) -> str | None:
     if not isinstance(nodes, list) or not all(isinstance(n, dict) for n in nodes):
         return None
     ids = [n.get("nodeId") for n in nodes]
+    if is_lorry(site):
+        return next((mc for mc, dock in swap_machines(site).items() if len(ids) == 4 and ids[1] == dock), None)
     known = machines(site)
     find = lambda rel, take: next((mc for mc, nodes_of in known.items() if nodes_of == (rel, take)), None)  # noqa: E731
     keyed = lambda names: PAIR_SEP.join(names) if valid_key(site, PAIR_SEP.join(names)) else None  # noqa: E731
