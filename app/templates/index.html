@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AGV Control Monitor</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+    <style>
+        :root[data-theme="dark"] {
+            --bg-color: #0d0e12;
+            --card-bg: #1a1c23;
+            --accent-color: #00f2ff; /* Cyan Industrial */
+            --warning-color: #ffd700;
+            --danger-color: #ff4d4d;
+            --success-color: #00ff88;
+            --border-color: #3e4451;
+            --text-primary: #ffffff; /* Pure white for main text */
+            --text-secondary: #b0b0b0; /* Lighter gray for secondary text */
+            --panel-shadow: inset 0 0 15px rgba(0,0,0,0.5);
+            --navbar-bg: #000000;
+        }
+
+        :root[data-theme="light"] {
+            --bg-color: #f0f2f5;
+            --card-bg: #ffffff;
+            --accent-color: #007bff; /* Deep Blue */
+            --warning-color: #856404;
+            --danger-color: #dc3545;
+            --success-color: #198754;
+            --border-color: #dee2e6;
+            --text-primary: #1a1c23;
+            --text-secondary: #5f6368;
+            --panel-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            --navbar-bg: #ffffff;
+        }
+
+        body { 
+            background-color: var(--bg-color); 
+            color: var(--text-primary); 
+            font-family: 'JetBrains Mono', 'Roboto Mono', monospace; 
+            background-image: radial-gradient(circle, #1a1c23 1px, transparent 1px);
+            background-size: 30px 30px;
+        }
+        
+        /* Header Styling */
+        .navbar { background-color: var(--navbar-bg); border-bottom: 2px solid var(--border-color); padding: 0.5rem 1.5rem; transition: background 0.3s ease; }
+        .navbar-brand { font-weight: 900; letter-spacing: 2px; color: var(--accent-color) !important; text-transform: uppercase; font-size: 1.2rem; transition: color 0.3s ease; }
+        .system-time { font-family: 'JetBrains Mono', monospace; color: var(--text-secondary); font-size: 0.9rem; }
+
+        .card { background-color: var(--card-bg); border: 2px solid var(--border-color); margin-bottom: 20px; border-radius: 4px; box-shadow: var(--panel-shadow); position: relative; transition: all 0.3s ease; }
+        .card::before { content: ""; position: absolute; top: 0; left: 0; width: 4px; height: 100%; background: var(--border-color); }
+        
+        .card-header-custom { border-bottom: 1px solid var(--border-color); padding-bottom: 10px; margin-bottom: 15px; display: flex; align-items: center; gap: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-primary); }
+        .card-header-custom i { color: var(--accent-color); font-size: 1.2rem; }
+        h6 { color: var(--text-primary); }
+        
+        .status-indicator { width: 12px; height: 12px; border-radius: 2px; display: inline-block; transition: all 0.3s ease; }
+        .bg-online { background-color: var(--success-color); box-shadow: 0 0 10px var(--success-color); }
+        .bg-offline { background-color: var(--danger-color); box-shadow: 0 0 10px var(--danger-color); }
+        
+        /* Mode Styles */
+        .mode-badge { padding: 12px; font-size: 1.2rem; font-weight: 900; border-radius: 4px; text-transform: uppercase; letter-spacing: 2px; border: 2px solid rgba(255,255,255,0.1); }
+        .mode-manual { background: linear-gradient(135deg, #2980b9, #3498db); color: white; }
+        .mode-standby { background: linear-gradient(135deg, #f39c12, #f1c40f); color: black; }
+        .mode-running { background: linear-gradient(135deg, #27ae60, #2ecc71); color: white; }
+        .mode-emergency { background: #ff0000; color: white; animation: blink 0.5s infinite; border: 4px solid #fff; }
+        
+        /* IO Monitoring */
+        .io-grid { display: grid; grid-template-columns: 1fr; gap: 6px; }
+        .io-item { background: rgba(0,0,0,0.1); padding: 6px 10px; border-radius: 0; border: 1px solid var(--border-color); display: flex; align-items: center; }
+        :root[data-theme="dark"] .io-item { background: #000; }
+        .io-item:hover { background: #2a2a2a; }
+        .io-label { font-size: 0.8rem; color: var(--text-primary); font-weight: bold; }
+
+        @keyframes blink { 0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; } }
+
+        /* Magnet Tracking */
+        .magnet-container { position: relative; height: 50px; background: rgba(0,0,0,0.1); border: 2px solid var(--border-color); overflow: hidden; }
+        :root[data-theme="dark"] .magnet-container { background: #000; }
+        .magnet-center { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: var(--accent-color); opacity: 0.8; z-index: 1; }
+        .magnet-limit { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--danger-color); opacity: 0.6; z-index: 1; }
+        .magnet-pointer { 
+            position: absolute; top: 0; bottom: 0; width: 12px; background: var(--success-color); 
+            transition: left 0.1s ease-out; box-shadow: 0 0 15px var(--success-color); z-index: 2;
+        } /* Adjusted magnet-pointer width for better visibility */
+        .magnet-labels { display: flex; justify-content: space-between; padding: 8px 0; font-size: 0.8rem; color: var(--warning-color); font-weight: bold; }
+
+        /* D-Pad Buttons */
+        .d-pad-container {
+            display: grid;
+            grid-template-areas: 
+                ". up ."
+                "left . right"
+                ". down .";
+            gap: 10px;
+            width: 240px;
+            height: 240px;
+            margin: 0 auto;
+        }
+        .d-btn {
+            background: var(--card-bg);
+            border: 2px solid var(--border-color);
+            color: var(--accent-color);
+            font-size: 2.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.1s ease;
+            user-select: none;
+        }
+        .d-btn:active, .d-btn.active {
+            background: var(--accent-color);
+            color: #000;
+            box-shadow: 0 0 20px var(--accent-color);
+            transform: scale(0.92);
+        }
+        .btn-up { grid-area: up; }
+        .btn-down { grid-area: down; }
+        .btn-left { grid-area: left; }
+        .btn-right { grid-area: right; }
+        .btn-stop { grid-area: stop; color: var(--danger-color) !important; font-size: 2rem !important; }
+        .d-btn span { font-size: 0.7rem; font-weight: bold; margin-top: -5px; }
+
+        .speed-val { font-size: 4rem; font-weight: 900; color: var(--accent-color); font-family: 'JetBrains Mono', monospace; }
+
+        /* Telemetry Rows */
+        .sensor-row { border-bottom: 1px solid var(--border-color); padding: 10px 0; color: var(--text-primary); }
+        .sensor-row:hover { background: #1c1c1e; }
+        .sensor-row:last-child { border-bottom: none; }
+        .text-info { color: var(--accent-color) !important; font-weight: bold; }
+        
+        .btn-outline-info { border: 2px solid var(--accent-color); color: var(--accent-color); border-radius: 0; font-weight: bold; text-transform: uppercase; }
+        .btn-info { background-color: var(--accent-color); color: #000; border-radius: 0; font-weight: bold; text-transform: uppercase; }
+
+        #theme-toggle { cursor: pointer; color: var(--text-primary); font-size: 1.2rem; display: flex; align-items: center; transition: transform 0.3s; }
+        #theme-toggle:hover { transform: scale(1.1); }
+    </style>
+</head>
+<body data-theme="dark">
+
+<nav class="navbar navbar-dark sticky-top">
+    <div class="container-fluid">
+        <div class="d-flex align-items-center">
+            <a class="navbar-brand" href="#">
+            <i class="bi bi-cpu-fill me-2"></i>AGV Control System
+            </a>
+        </div>
+        <div class="d-flex align-items-center gap-3">
+            <div id="wifi-status" title="Server Connection Status">
+                <i id="wifi-icon" class="bi bi-wifi" style="font-size: 1.2rem; color: var(--success-color); transition: all 0.3s ease; filter: drop-shadow(0 0 5px var(--success-color));"></i>
+            </div>
+            <div class="system-time" id="clock">00:00:00</div>
+            <div id="theme-toggle" onclick="toggleTheme()" title="Switch Day/Night Mode">
+                <i class="bi bi-moon-stars-fill" id="theme-icon"></i>
+            </div>
+        </div>
+    </div>
+</nav>
+
+<div class="container-fluid px-4 py-4">
+    <div class="row">
+        <!-- Kolom Kiri: Status & Mode -->
+        <div class="col-md-4">
+            <div class="card p-3">
+                <div class="card-header-custom"><i class="bi bi-terminal"></i> <h6 class="m-0 fw-bold">System_Mode</h6></div>
+                <div id="agv-mode-display" class="mode-badge text-center mt-2">Initializing...</div>
+                <div class="d-grid gap-2 mt-3">
+                    <button id="btn-start-auto" class="btn btn-success fw-bold" onclick="setMode('running')">
+                        <i class="bi bi-play-fill"></i> START AUTO
+                    </button>
+                    <button id="btn-stop-auto" class="btn btn-danger fw-bold" onclick="setMode('standby')">
+                        <i class="bi bi-stop-fill"></i> STOP AUTO
+                    </button>
+                    <button id="btn-restart" class="btn btn-warning fw-bold text-dark" onclick="restartProgram()">
+                        <i class="bi bi-arrow-clockwise"></i> RESTART PROGRAM
+                    </button>
+                </div>
+            </div>
+
+            <div class="card p-3">
+                <div class="card-header-custom"><i class="bi bi-speedometer2"></i> <h6 class="m-0 fw-bold">Speed Setting</h6></div>
+                <div class="btn-group w-100" role="group">
+                    <button id="btn-speed-extra_slow" type="button" class="btn btn-outline-info btn-sm" onclick="setSpeed('EXTRA_SLOW')">Ex-Slow</button>
+                    <button id="btn-speed-slow" type="button" class="btn btn-outline-info btn-sm" onclick="setSpeed('SLOW')">Slow</button>
+                    <button id="btn-speed-normal" type="button" class="btn btn-outline-info btn-sm" onclick="setSpeed('NORMAL')">Normal</button>
+                    <button id="btn-speed-high" type="button" class="btn btn-outline-info btn-sm" onclick="setSpeed('HIGH')">High</button>
+                    <button id="btn-speed-maximum" type="button" class="btn btn-outline-info btn-sm" onclick="setSpeed('MAXIMUM')">Max</button>
+                </div>
+                <div id="speed-mode-display" class="text-center mt-2 small text-warning font-monospace">LVL: UNKNOWN</div>
+            </div>
+
+            <div class="card p-3">
+                <div class="card-header-custom"><i class="bi bi-cpu"></i> <h6 class="m-0 fw-bold">Connection Status</h6></div>
+                <div class="d-flex justify-content-around mt-2">
+                    <div class="text-center"><div id="conn-dio" class="status-indicator bg-offline"></div><br><small class="text-secondary">DIO</small></div>
+                    <div class="text-center"><div id="conn-ao" class="status-indicator bg-offline"></div><br><small class="text-secondary">AO</small></div>
+                    <div class="text-center"><div id="conn-can" class="status-indicator bg-offline"></div><br><small class="text-secondary">CAN</small></div>
+                    <div class="text-center"><div id="conn-rfid" class="status-indicator bg-offline"></div><br><small class="text-secondary">RFID</small></div>
+                </div>
+                <div class="mt-3 pt-2 border-top border-secondary text-center">
+                    <span id="agv-ready-badge" class="badge rounded-pill bg-danger text-white text-uppercase px-3 py-2" style="letter-spacing: 1px; font-size: 0.75rem;">SYSTEM NOT READY</span>
+                </div>
+            </div>
+
+            <div class="card p-3">
+                <div class="card-header-custom"><i class="bi bi-thermometer-half"></i> <h6 class="m-0 fw-bold">System Health</h6></div>
+                <div class="row text-center mt-2">
+                    <div class="col-4 border-end border-secondary">
+                        <small class="text-secondary d-block">CPU</small>
+                        <span id="val-cpu" class="text-info font-monospace fw-bold">0%</span>
+                    </div>
+                    <div class="col-4 border-end border-secondary">
+                        <small class="text-secondary d-block">RAM</small>
+                        <span id="val-ram" class="text-info font-monospace fw-bold">0%</span>
+                    </div>
+                    <div class="col-4">
+                        <small class="text-secondary d-block">Temp</small>
+                        <span id="val-temp" class="text-warning font-monospace fw-bold">0°C</span>
+                    </div>
+                </div>
+                <div class="row text-center mt-3 pt-2 border-top border-secondary">
+                    <div class="col-4 border-end border-secondary">
+                        <small class="text-secondary d-block">Disk</small>
+                        <span id="val-disk" class="text-info font-monospace small">0%</span>
+                    </div>
+                    <div class="col-4 border-end border-secondary">
+                        <small class="text-secondary d-block">Loop</small>
+                        <span id="val-hz" class="text-success font-monospace small">0 Hz</span>
+                    </div>
+                    <div class="col-4">
+                        <small class="text-secondary d-block">Ping</small>
+                        <span id="val-latency" class="text-info font-monospace small">0ms</span>
+                    </div>
+                </div>
+                <div class="text-center mt-2">
+                    <small class="text-secondary" style="font-size: 0.6rem;">UPTIME: <span id="val-uptime" class="text-light">0h 0m</span></small>
+                </div>
+            </div>
+        </div>
+
+        <!-- Kolom Tengah: Speed & Magnet -->
+        <div class="col-md-4">
+            <div class="card p-3 text-center">
+                <div class="card-header-custom justify-content-center"><i class="bi bi-activity"></i> <h6 class="m-0 fw-bold">Actual Speed</h6></div>
+                <div class="speed-val"><span id="speed-display">0.00</span> <small style="font-size: 1rem">m/s</small></div>
+                <div id="auto-distance-container" class="mt-2 text-secondary small">
+                    TRAVEL DISTANCE: <span id="distance-display" class="text-info fw-bold">0.00</span> m
+                </div>
+            </div>
+
+            <div class="card p-3">
+                <div class="card-header-custom"><i class="bi bi-radar"></i> <h6 class="m-0 fw-bold">Magnet_Guidance</h6></div>
+                <div class="magnet-container mt-2">
+                    <div class="magnet-center"></div>
+                    <!-- Garis batas filtering (NEAR_LOSS_START) -->
+                    <div class="magnet-limit" style="left: 22.5%;" title="Filtering Limit Left"></div>
+                    <div class="magnet-limit" style="right: 22.5%;" title="Filtering Limit Right"></div>
+                    <div id="magnet-pointer" class="magnet-pointer" style="left: 50%;"></div>
+                </div>
+                <div class="magnet-labels">
+                    <span>Left (-mm)</span>
+                    <span id="offset-val" class="text-info">0.0 mm</span>
+                    <span>Right (+mm)</span>
+                </div>
+                <div class="mt-2 pt-2 border-top border-secondary">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <small class="text-secondary" style="font-size: 0.7rem;">Tracking Filter</small>
+                        <span id="filter-status" class="badge bg-secondary" style="font-size: 0.6rem;">INACTIVE</span>
+                    </div>
+                    <p class="text-muted mb-0 mt-1" style="font-size: 0.6rem; line-height: 1.1; text-align: left;">
+                        * Automatic speed reduction is active when the AGV deviates from center to maintain stability.
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Kolom Kanan: Joystick -->
+        <div class="col-md-4 text-center">
+            <div class="card p-3">
+                <div class="card-header-custom justify-content-center"><i class="bi bi-joystick"></i> <h6 class="m-0 fw-bold">Manual_Override</h6></div>
+                <div class="d-pad-container mt-3">
+                    <div class="d-btn btn-up" onmousedown="handleManual('left')" onmouseup="handleManual('idle')" onmouseleave="handleManual('idle')">
+                        <i class="bi bi-caret-up-fill"></i>
+                        <span>FWD</span>
+                    </div>
+                    
+                    <div class="d-btn btn-left" onmousedown="handleManual('up')" onmouseup="handleManual('idle')" onmouseleave="handleManual('idle')">
+                        <i class="bi bi-caret-left-fill"></i>
+                        <span>LEFT</span>
+                    </div>
+                    <div class="d-btn btn-right" onmousedown="handleManual('down')" onmouseup="handleManual('idle')" onmouseleave="handleManual('idle')">
+                        <i class="bi bi-caret-right-fill"></i>
+                        <span>RIGHT</span>
+                    </div>
+                    
+                    <div class="d-btn btn-down" onmousedown="handleManual('right')" onmouseup="handleManual('idle')" onmouseleave="handleManual('idle')">
+                        <i class="bi bi-caret-down-fill"></i>
+                        <span>REV</span>
+                    </div>
+                </div>
+                <p class="text-secondary mt-3 small" style="color: var(--text-secondary) !important;">REMOTE CONTROL LINK ACTIVE</p>
+            </div>
+
+            <!-- Pusher Control Card -->
+            <div class="card p-3">
+                <div class="card-header-custom justify-content-center"><i class="bi bi-arrows-up-down"></i> <h6 class="m-0 fw-bold">Pusher_Control</h6></div>
+                <div class="d-flex justify-content-center gap-2 mt-2">
+                    <button class="btn btn-outline-info flex-grow-1 py-3 fw-bold" style="user-select: none;"
+                            onmousedown="handlePusher('up')" onmouseup="handlePusher('idle')" onmouseleave="handlePusher('idle')"
+                            ontouchstart="handlePusher('up'); event.preventDefault();"
+                            ontouchend="handlePusher('idle'); event.preventDefault();"
+                            oncontextmenu="return false;">
+                        <i class="bi bi-chevron-double-up"></i><br>UP
+                    </button>
+                    <button class="btn btn-outline-info flex-grow-1 py-3 fw-bold" style="user-select: none;"
+                            onmousedown="handlePusher('down')" onmouseup="handlePusher('idle')" onmouseleave="handlePusher('idle')"
+                            ontouchstart="handlePusher('down'); event.preventDefault();"
+                            ontouchend="handlePusher('idle'); event.preventDefault();"
+                            oncontextmenu="return false;">
+                        <i class="bi bi-chevron-double-down"></i><br>DOWN
+                    </button>
+                </div>
+                <p class="text-secondary mt-2 mb-0 small" style="font-size: 0.65rem;">MOMENTARY PUSH CONTROL (DO 10-13)</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Row Baru: Monitoring Semua IO -->
+    <div class="row">
+        <div class="col-md-3">
+            <div class="card p-3">
+                <div class="card-header-custom"><i class="bi bi-input-cursor"></i> <h6 class="m-0 fw-bold">Digital_IN</h6></div>
+                <div id="di-list" class="io-grid mt-2">
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card p-3">
+                <div class="card-header-custom"><i class="bi bi-output-cursor"></i> <h6 class="m-0 fw-bold">Digital_OUT</h6></div>
+                <div id="do-list" class="io-grid mt-2">
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card p-3">
+                <div class="card-header-custom"><i class="bi bi-hdd-network"></i> <h6 class="m-0 fw-bold">Sensors</h6></div>
+                <div class="mt-2">
+                    <div class="d-flex justify-content-between sensor-row">
+                        <small>RFID Tag</small>
+                        <span id="val-rfid" class="text-info font-monospace">-</span>
+                    </div>
+                    <div class="d-flex justify-content-between sensor-row">
+                        <small>Sensor Left</small>
+                        <span id="val-can-left" class="text-info font-monospace">0 mm</span>
+                    </div>
+                    <div class="d-flex justify-content-between sensor-row">
+                        <small>Sensor Right</small>
+                        <span id="val-can-right" class="text-info font-monospace">0 mm</span>
+                    </div>
+                    <div class="d-flex justify-content-between sensor-row">
+                        <small>Tape Status</small>
+                        <span id="val-tape" class="font-monospace fw-bold">-</span>
+                    </div>
+                    <div class="d-flex justify-content-between sensor-row">
+                        <small>Marker Left (S)</small>
+                        <span id="val-marker-l" class="font-monospace fw-bold">-</span>
+                    </div>
+                    <div class="d-flex justify-content-between sensor-row">
+                        <small>Marker Right (S)</small>
+                        <span id="val-marker-r" class="font-monospace fw-bold">-</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card p-3">
+                <div class="card-header-custom"><i class="bi bi-lightning-charge"></i> <h6 class="m-0 fw-bold">Analog_Out</h6></div>
+                <div id="ao-list" class="mt-2">
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let currentMode = "";
+    // --- Theme Switching ---
+    function toggleTheme() {
+        const root = document.documentElement;
+        const currentTheme = root.getAttribute('data-theme') || 'dark';
+        const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
+        
+        root.setAttribute('data-theme', newTheme);
+        localStorage.setItem('agv-theme', newTheme);
+        updateThemeIcon(newTheme);
+    }
+
+    function updateThemeIcon(theme) {
+        const icon = document.getElementById('theme-icon');
+        if (theme === 'dark') {
+            icon.className = 'bi bi-moon-stars-fill';
+        } else {
+            icon.className = 'bi bi-sun-fill';
+        }
+    }
+
+    // Load saved theme
+    const savedTheme = localStorage.getItem('agv-theme') || 'dark';
+    document.documentElement.setAttribute('data-theme', savedTheme);
+    updateThemeIcon(savedTheme);
+
+    // --- API Interactions ---
+    async function handlePusher(command) {
+        try {
+            await fetch('/api/pusher', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ command: command })
+            });
+        } catch (e) { console.error("Pusher API Error", e); }
+    }
+
+    async function sendJoystickCmd(command) {
+        try {
+            await fetch('/api/joystick', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ command: command })
+            });
+        } catch (e) { console.error("Joystick API Error", e); }
+    }
+
+    async function setSpeed(mode) {
+        try {
+            await fetch('/api/speed', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mode: mode })
+            });
+        } catch (e) { console.error("Speed API Error", e); }
+    }
+
+
+    async function setMode(mode) {
+        try {
+            await fetch('/api/set_mode', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mode: mode })
+            });
+        } catch (e) { console.error("Set Mode API Error", e); }
+    }
+
+    async function restartProgramAuto() {
+        // Dipanggil otomatis dari DI6+DI7, tanpa dialog konfirmasi
+        const btn = document.getElementById('btn-restart');
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Restarting...'; }
+        try {
+            await fetch('/api/restart', { method: 'POST' });
+        } catch (e) { /* koneksi putus saat restart, ini normal */ }
+        setTimeout(() => { location.reload(); }, 8000);
+    }
+
+    async function restartProgram() {
+        const btn = document.getElementById('btn-restart');
+        if (!confirm('Restart program AGV? AGV akan berhenti sebentar.')) return;
+        btn.disabled = true;
+        btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Restarting...';
+        try {
+            await fetch('/api/restart', { method: 'POST' });
+        } catch (e) { /* koneksi putus saat restart, ini normal */ }
+        // Tunggu 8 detik lalu reload halaman (beri waktu program restart)
+        setTimeout(() => { location.reload(); }, 8000);
+    }
+
+    function updateUI() {
+        fetch('/api/status')
+            .then(res => res.json())
+            .then(data => {
+                // Update WiFi Indicator (Online)
+                const wifiIcon = document.getElementById('wifi-icon');
+                if (wifiIcon) {
+                    wifiIcon.className = 'bi bi-wifi';
+                    wifiIcon.style.color = 'var(--success-color)';
+                    wifiIcon.style.filter = 'drop-shadow(0 0 5px var(--success-color))';
+                }
+
+                // Update Connections
+                const dioOk = data.connections.dio.connected;
+                const aoOk = data.connections.ao.connected;
+                const canOk = data.connections.can.connected;
+                const rfidOk = data.connections.rfid.connected;
+
+                document.getElementById('conn-dio').className = `status-indicator ${dioOk ? 'bg-online' : 'bg-offline'}`;
+                document.getElementById('conn-ao').className = `status-indicator ${aoOk ? 'bg-online' : 'bg-offline'}`;
+                document.getElementById('conn-can').className = `status-indicator ${canOk ? 'bg-online' : 'bg-offline'}`;
+                document.getElementById('conn-rfid').className = `status-indicator ${rfidOk ? 'bg-online' : 'bg-offline'}`;
+
+                // Update AGV Ready Indicator
+                const readyBadge = document.getElementById('agv-ready-badge');
+                const isReady = dioOk && aoOk && canOk && rfidOk;
+                readyBadge.innerText = isReady ? "SYSTEM READY" : "SYSTEM NOT READY";
+                readyBadge.className = `badge rounded-pill ${isReady ? 'bg-success text-dark' : 'bg-danger text-white'} text-uppercase px-3 py-2`;
+                readyBadge.style.boxShadow = isReady ? "0 0 10px var(--success-color)" : "none";
+
+                // Update Mode dari Backend
+                const modeEl = document.getElementById('agv-mode-display');
+                const mode = data.agv_mode || "OFFLINE";
+                modeEl.innerText = mode;
+                modeEl.className = `mode-badge text-center mt-2 mode-${mode.toLowerCase()}`;
+                currentMode = mode;
+
+                // Update Speed Mode UI
+                const speedMode = data.speed_mode || "NORMAL";
+                document.getElementById('speed-mode-display').innerText = `MODE: ${speedMode}`;
+                
+                const speedButtons = ['EXTRA_SLOW', 'SLOW', 'NORMAL', 'HIGH', 'MAXIMUM'];
+                speedButtons.forEach(s => {
+                    const btn = document.getElementById(`btn-speed-${s.toLowerCase()}`);
+                    if (s === speedMode) btn.classList.replace('btn-outline-info', 'btn-info');
+                    else btn.classList.replace('btn-info', 'btn-outline-info');
+                });
+
+
+                                // Update Speed
+                document.getElementById('speed-display').innerText = data.base_speed.toFixed(2);
+
+                // Update Travel Distance (Odometer)
+                document.getElementById('distance-display').innerText = data.travel_distance.toFixed(2);
+
+                // Update Magnet Tracking (-100mm to +100mm scale)
+                const offset = data.magnet_offset || 0;
+                const offsetPx = 50 + (offset / 2); // Map -100..100 to 0%..100%
+                document.getElementById('magnet-pointer').style.left = `${Math.max(0, Math.min(95, offsetPx))}%`;
+                document.getElementById('offset-val').innerText = `${offset} mm`;
+
+                // Update Magnet Filtering Status
+                const filterActive = data.magnet_filtering;
+                const filterEl = document.getElementById('filter-status');
+                filterEl.innerText = filterActive ? "ACTIVE" : "INACTIVE";
+                filterEl.className = `badge ${filterActive ? 'bg-warning text-dark' : 'bg-secondary'}`;
+
+                // Update Digital Inputs List
+                const diContainer = document.getElementById('di-list');
+                if (data.digital_inputs) {
+                    diContainer.innerHTML = data.digital_inputs.map(di => `
+                        <div class="io-item">
+                            <div class="status-indicator ${di.state ? 'bg-online' : 'bg-offline'}" style="width:8px; height:8px;"></div>
+                            <div class="io-label" title="${di.name}">#${di.channel.toString().padStart(2, '0')} ${di.name}</div>
+                        </div>
+                    `).join('');
+
+                    // DI6 + DI7 ditekan bersamaan = trigger restart
+                    const di6 = data.digital_inputs.find(d => d.channel === 6)?.state;
+                    const di7 = data.digital_inputs.find(d => d.channel === 7)?.state;
+                    if (di6 && !di7 && !window._restartTriggered) {
+                        window._restartTriggered = true;
+                        console.log("[DI] DI6+DI7 aktif bersamaan - trigger restart");
+                        restartProgramAuto();
+                    } else if (!di6 || di7) {
+                        window._restartTriggered = false;
+                    }
+                }
+
+                // Update Digital Outputs List
+                const doContainer = document.getElementById('do-list');
+                if (data.digital_outputs) {
+                    doContainer.innerHTML = data.digital_outputs.map(doItem => `
+                        <div class="io-item">
+                            <div class="status-indicator ${doItem.state ? 'bg-online' : 'bg-offline'}" style="width:8px; height:8px;"></div>
+                            <div class="io-label" title="${doItem.name}">#${doItem.channel.toString().padStart(2, '0')} ${doItem.name}</div>
+                        </div>
+                    `).join('');
+                }
+
+                // Update Detailed Sensors & Analog
+                if (data.sensors) {
+                    document.getElementById('val-rfid').innerText = data.sensors.rfid_tag || "None";
+                    if (data.sensors.can) {
+                        document.getElementById('val-can-left').innerText = `${data.sensors.can.left_mm} mm`;
+                        document.getElementById('val-can-right').innerText = `${data.sensors.can.right_mm} mm`;
+                        
+                        const tape = data.sensors.can.tape_detected;
+                        const tapeEl = document.getElementById('val-tape');
+                        tapeEl.innerText = tape ? "DETECTED" : "MISSING";
+                        tapeEl.className = tape ? "font-monospace text-success" : "font-monospace text-danger";
+
+                        const l_marker = data.sensors.can.left_marker;
+                        const lmEl = document.getElementById('val-marker-l');
+                        lmEl.innerText = l_marker ? "DETECTED" : "OFF";
+                        lmEl.className = l_marker ? "font-monospace text-warning" : "font-monospace text-secondary";
+
+                        const r_marker = data.sensors.can.right_marker;
+                        const rmEl = document.getElementById('val-marker-r');
+                        rmEl.innerText = r_marker ? "DETECTED" : "OFF";
+                        rmEl.className = r_marker ? "font-monospace text-warning" : "font-monospace text-secondary";
+                    }
+                }
+
+                // Update AO Values
+                const aoContainer = document.getElementById('ao-list');
+                if (data.analog_outputs) {
+                    aoContainer.innerHTML = data.analog_outputs.map(ao => `
+                        <div class="d-flex justify-content-between sensor-row">
+                            <small>${ao.name || 'Channel ' + ao.channel}</small>
+                            <span class="text-warning font-monospace">${ao.value.toFixed(2)}V</span>
+                        </div>
+                    `).join('');
+                }
+
+                // Update System Health (CPU, GPU, Temp)
+                if (data.system_stats) {
+                    if (data.system_stats.cpu !== undefined) document.getElementById('val-cpu').innerText = `${data.system_stats.cpu}%`;
+                    if (data.system_stats.ram !== undefined) document.getElementById('val-ram').innerText = `${data.system_stats.ram}%`;
+                    if (data.system_stats.temp !== undefined) document.getElementById('val-temp').innerText = `${data.system_stats.temp}°C`;
+                    if (data.system_stats.disk !== undefined) document.getElementById('val-disk').innerText = `${data.system_stats.disk}%`;
+                    if (data.system_stats.hz !== undefined) document.getElementById('val-hz').innerText = `${data.system_stats.hz} Hz`;
+                    if (data.system_stats.latency !== undefined) document.getElementById('val-latency').innerText = `${data.system_stats.latency}ms`;
+                    
+                    if (data.system_stats.uptime !== undefined) {
+                        const sec = data.system_stats.uptime;
+                        const h = Math.floor(sec / 3600);
+                        const m = Math.floor((sec % 3600) / 60);
+                        const s = sec % 60;
+                        document.getElementById('val-uptime').innerText = `${h}h ${m}m ${s}s`;
+                    }
+                }
+            })
+            .catch(err => {
+                console.error("Status fetch failed", err);
+                // Update WiFi Indicator (Offline/Disconnected)
+                const wifiIcon = document.getElementById('wifi-icon');
+                if (wifiIcon) {
+                    wifiIcon.className = 'bi bi-wifi-off';
+                    wifiIcon.style.color = 'var(--danger-color)';
+                    wifiIcon.style.filter = 'drop-shadow(0 0 5px var(--danger-color))';
+                }
+            });
+    }
+
+    let lastCmd = "idle";
+    let dPadButtons = document.querySelectorAll('.d-pad-container .d-btn');
+
+    function handleManual(command) {
+        if (command !== lastCmd) {
+            lastCmd = command;
+            sendJoystickCmd(command);
+        }
+    }
+
+    function toggleDPadButtons(enable) {
+        dPadButtons.forEach(btn => {
+            btn.style.pointerEvents = enable ? 'auto' : 'none';
+            btn.style.opacity = enable ? '1' : '0.5';
+        });
+    }
+
+    // --- Keyboard Support ---
+    window.addEventListener('keydown', (e) => {
+        if (e.repeat) return; 
+        switch(e.key) {
+            case 'ArrowUp':    handleManual('left'); e.preventDefault(); break;
+            case 'ArrowDown':  handleManual('right'); e.preventDefault(); break;
+            case 'ArrowLeft':  handleManual('up');    e.preventDefault(); break;
+            case 'ArrowRight': handleManual('down');   e.preventDefault(); break;
+            case ' ':          handleManual('stop');    e.preventDefault(); break; // Spasi untuk Stop
+        }
+    });
+
+    window.addEventListener('keyup', (e) => {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) {
+            handleManual('idle');
+            e.preventDefault();
+        }
+    });
+
+    // Polling rate 100ms
+    setInterval(updateUI, 100);
+
+    // --- Clock ---
+    function updateClock() {
+        const now = new Date();
+        document.getElementById('clock').innerText = now.toTimeString().split(' ')[0];
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    // Panggil updateUI segera setelah halaman dimuat untuk mengatur status awal D-Pad
+    updateUI();
+</script>
+
+</body>
+</html>

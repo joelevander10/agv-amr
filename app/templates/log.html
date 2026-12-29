@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AGV System Log</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+    <style>
+        :root {
+            --bg: #0d0e12; --card: #1a1c23; --border: #3e4451;
+            --accent: #00f2ff; --success: #00ff88; --danger: #ff4d4d;
+            --warning: #ffd700; --text: #ffffff; --muted: #b0b0b0;
+        }
+        body { background: var(--bg); color: var(--text); font-family: 'JetBrains Mono', monospace; font-size: 13px; }
+        .navbar { background: #000; border-bottom: 2px solid var(--border); padding: 0.5rem 1.5rem; }
+        .navbar-brand { color: var(--accent) !important; font-weight: 900; letter-spacing: 2px; font-size: 1.1rem; }
+        .card { background: var(--card); border: 1px solid var(--border); border-radius: 4px; margin-bottom: 16px; }
+        .card-header-custom { border-bottom: 1px solid var(--border); padding: 10px 16px; display: flex; align-items: center; gap: 8px; text-transform: uppercase; letter-spacing: 1px; font-size: 12px; color: var(--text); font-weight: 600; }
+        .card-header-custom i { color: var(--accent); }
+        .card-body { padding: 12px 16px; }
+        .conn-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 3px; font-size: 11px; font-weight: bold; border: 1px solid; }
+        .conn-ok   { color: var(--success); border-color: var(--success); background: rgba(0,255,136,0.08); }
+        .conn-fail { color: var(--danger);  border-color: var(--danger);  background: rgba(255,77,77,0.08); animation: blink 1s infinite; }
+        @keyframes blink { 50% { opacity: 0.4; } }
+        .sensor-tbl { width: 100%; border-collapse: collapse; }
+        .sensor-tbl td { padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+        .sensor-tbl tr:last-child td { border-bottom: none; }
+        .sensor-tbl .label { color: #ccc; width: 45%; }
+        .sensor-tbl .val   { color: var(--accent); font-weight: bold; text-align: right; }
+        .val-ok   { color: var(--success) !important; }
+        .val-warn { color: var(--warning) !important; }
+        .val-err  { color: var(--danger)  !important; }
+        .log-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+        .log-table th { background: #111; color: #ccc; padding: 5px 8px; border-bottom: 1px solid var(--border); position: sticky; top: 0; text-align: right; white-space: nowrap; }
+        .log-table th:first-child { text-align: left; }
+        .log-table td { padding: 3px 8px; border-bottom: 1px solid #22242b; text-align: right; white-space: nowrap; }
+        .log-table td:first-child { text-align: left; color: #aaa; }
+        .log-table tr:hover td { background: #1f2128; }
+        .log-table tr.row-warn td { background: rgba(255,215,0,0.05); }
+        .log-table tr.row-err  td { background: rgba(255,77,77,0.08); }
+        .log-wrap { max-height: 300px; overflow-y: auto; border: 1px solid var(--border); border-radius: 3px; }
+        .io-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+        .io-pin { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 2px; border: 1px solid var(--border); border-radius: 3px; background: #111; }
+        .io-pin .pin-num { font-size: 9px; color: var(--muted); }
+        .io-pin .pin-dot { width: 12px; height: 12px; border-radius: 2px; }
+        .io-pin .pin-name { font-size: 8px; color: var(--muted); text-align: center; overflow: hidden; max-width: 42px; white-space: nowrap; text-overflow: ellipsis; }
+        .dot-on  { background: var(--success); box-shadow: 0 0 6px var(--success); }
+        .dot-off { background: #333; }
+        .event-log { background: #0a0b0e; border: 1px solid var(--border); border-radius: 3px; height: 180px; overflow-y: auto; padding: 8px; font-size: 11px; font-family: monospace; }
+        .evt-info  { color: var(--accent); }
+        .evt-warn  { color: var(--warning); }
+        .evt-err   { color: var(--danger); }
+        .evt-ok    { color: var(--success); }
+        .evt-muted { color: var(--muted); }
+        .back-link { color: var(--muted); font-size: 12px; text-decoration: none; }
+        .back-link:hover { color: var(--accent); }
+        .ao-bar-wrap { background: #111; border-radius: 2px; height: 10px; flex: 1; overflow: hidden; }
+        .ao-bar      { height: 100%; border-radius: 2px; background: var(--accent); transition: width 0.2s; }
+        /* Event log CSV table */
+        .evt-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+        .evt-table th { background: #111; color: #ccc; padding: 5px 8px; border-bottom: 1px solid var(--border); position: sticky; top: 0; text-align: left; white-space: nowrap; }
+        .evt-table td { padding: 3px 8px; border-bottom: 1px solid #22242b; white-space: nowrap; }
+        .evt-table tr:hover td { background: #1f2128; }
+        .evt-table tr.erow-mode td { background: rgba(0,242,255,0.05); }
+        .evt-table tr.erow-stop td { background: rgba(255,77,77,0.08); }
+        .evt-table tr.erow-start td { background: rgba(0,255,136,0.05); }
+        .evt-table tr.erow-emg  td { background: rgba(255,77,77,0.15); }
+        .evt-table .col-ts  { color: #aaa; }
+        .evt-table .col-di  { font-family: monospace; color: #555; letter-spacing: 1px; font-size: 10px; }
+    </style>
+</head>
+<body>
+<nav class="navbar sticky-top">
+    <div class="container-fluid">
+        <div class="d-flex align-items-center gap-3">
+            <a href="/" class="back-link"><i class="bi bi-arrow-left"></i> Back</a>
+            <span class="navbar-brand ms-2"><i class="bi bi-journal-text me-2"></i>System Log Monitor</span>
+        </div>
+        <div class="d-flex align-items-center gap-3">
+            <a href="#" onclick="location.href='/params'" title="Parameter Editor" style="color:var(--muted);font-size:1.1rem;text-decoration:none"><i class="bi bi-sliders"></i></a>
+            <span id="auto-badge" class="badge bg-success" style="font-size:10px">AUTO REFRESH</span>
+            <button class="btn btn-sm btn-outline-secondary" onclick="toggleAuto()" style="font-size:11px;padding:2px 8px">Pause</button>
+            <span id="clock" style="color:var(--muted);font-size:12px">00:00:00</span>
+        </div>
+    </div>
+</nav>
+
+<div class="container-fluid px-3 py-3">
+
+    <!-- Row 1 -->
+    <div class="row g-3">
+        <div class="col-md-3">
+            <div class="card">
+                <div class="card-header-custom"><i class="bi bi-hdd-network"></i> Connections</div>
+                <div class="card-body">
+                    <div class="d-flex flex-column gap-2">
+                        <div class="conn-badge conn-fail" id="conn-dio"><i class="bi bi-circle-fill" style="font-size:8px"></i> DIO — checking...</div>
+                        <div class="conn-badge conn-fail" id="conn-ao"><i class="bi bi-circle-fill" style="font-size:8px"></i> AO — checking...</div>
+                        <div class="conn-badge conn-fail" id="conn-can"><i class="bi bi-circle-fill" style="font-size:8px"></i> CAN — checking...</div>
+                        <div class="conn-badge conn-fail" id="conn-rfid"><i class="bi bi-circle-fill" style="font-size:8px"></i> RFID — checking...</div>
+                    </div>
+                    <div class="mt-3 pt-2" style="border-top:1px solid var(--border)">
+                        <table class="sensor-tbl">
+                            <tr><td class="label">Mode</td><td class="val" id="st-mode">—</td></tr>
+                            <tr><td class="label">Speed Mode</td><td class="val" id="st-spd">—</td></tr>
+                            <tr><td class="label">Target Speed</td><td class="val" id="st-tgt">—</td></tr>
+                            <tr><td class="label">Emergency</td><td class="val" id="st-emg">—</td></tr>
+                            <tr><td class="label">Last RFID</td><td class="val" id="st-rfid">—</td></tr>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card">
+                <div class="card-header-custom"><i class="bi bi-radar"></i> Magnetic Sensor (CAN)</div>
+                <div class="card-body">
+                    <table class="sensor-tbl">
+                        <tr><td class="label">Left (mm)</td><td class="val" id="s-left">—</td></tr>
+                        <tr><td class="label">Right (mm)</td><td class="val" id="s-right">—</td></tr>
+                        <tr><td class="label">Magnet Offset</td><td class="val" id="s-offset">—</td></tr>
+                        <tr><td class="label">Tape Detected</td><td class="val" id="s-tape">—</td></tr>
+                        <tr><td class="label">Left Marker</td><td class="val" id="s-ml">—</td></tr>
+                        <tr><td class="label">Right Marker</td><td class="val" id="s-mr">—</td></tr>
+                        <tr><td class="label">Tape Cross</td><td class="val" id="s-cross">—</td></tr>
+                        <tr><td class="label">Sensor Failure</td><td class="val" id="s-fail">—</td></tr>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card">
+                <div class="card-header-custom"><i class="bi bi-lightning-charge"></i> Analog Output</div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between mb-1"><span style="color:#ccc">LEFT Motor</span><span id="ao-left-val" style="color:var(--accent)">0.00 V</span></div>
+                        <div class="ao-bar-wrap"><div id="ao-left-bar" class="ao-bar" style="width:0%"></div></div>
+                    </div>
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between mb-1"><span style="color:#ccc">RIGHT Motor</span><span id="ao-right-val" style="color:var(--accent)">0.00 V</span></div>
+                        <div class="ao-bar-wrap"><div id="ao-right-bar" class="ao-bar" style="width:0%"></div></div>
+                    </div>
+                    <div style="border-top:1px solid var(--border);padding-top:8px;margin-top:4px;color:#aaa;font-size:11px">Max 10V = 4000 RPM</div>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header-custom"><i class="bi bi-terminal"></i> Live Event Feed</div>
+                <div class="card-body p-0">
+                    <div class="event-log" id="event-log"></div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card">
+                <div class="card-header-custom"><i class="bi bi-input-cursor"></i> Digital Input (DI)</div>
+                <div class="card-body"><div class="io-grid" id="di-grid"></div></div>
+            </div>
+            <div class="card">
+                <div class="card-header-custom"><i class="bi bi-output-cursor"></i> Digital Output (DO)</div>
+                <div class="card-body"><div class="io-grid" id="do-grid"></div></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Row 2: Event Log CSV -->
+    <div class="row g-3">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header-custom d-flex justify-content-between align-items-center">
+                    <span><i class="bi bi-list-ul"></i> Event History — 200 kejadian terakhir</span>
+                    <span id="evt-file-label" style="color:var(--muted);font-size:10px"></span>
+                </div>
+                <div class="card-body p-0">
+                    <div class="log-wrap" style="max-height:320px">
+                        <table class="evt-table">
+                            <thead>
+                                <tr>
+                                    <th style="width:100px">Time</th>
+                                    <th style="width:150px">Event</th>
+                                    <th>Detail</th>
+                                </tr>
+                            </thead>
+                            <tbody id="evt-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Row 3: PID Log -->
+    <div class="row g-3">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header-custom d-flex justify-content-between align-items-center">
+                    <span><i class="bi bi-table"></i> PID Log — 100 baris terakhir</span>
+                    <span id="log-file-label" style="color:var(--muted);font-size:10px"></span>
+                </div>
+                <div class="card-body p-0">
+                    <div class="log-wrap">
+                        <table class="log-table">
+                            <thead>
+                                <tr>
+                                    <th>Time</th><th>Mode</th><th>Target (m/s)</th><th>Error (mm)</th>
+                                    <th>P_Term</th><th>I_Term</th><th>D_Term</th><th>PID_Out</th>
+                                    <th>Speed_Red</th><th>L_Volt</th><th>R_Volt</th>
+                                </tr>
+                            </thead>
+                            <tbody id="pid-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+let autoRefresh = true;
+let eventBuffer = [];
+let prevConnState = {};
+let prevMode = null;
+let prevEmg = null;
+
+function toggleAuto() {
+    autoRefresh = !autoRefresh;
+    document.getElementById('auto-badge').className = autoRefresh ? 'badge bg-success' : 'badge bg-secondary';
+    document.getElementById('auto-badge').innerText = autoRefresh ? 'AUTO REFRESH' : 'PAUSED';
+    document.querySelector('button[onclick="toggleAuto()"]').innerText = autoRefresh ? 'Pause' : 'Resume';
+}
+
+function addEvent(msg, cls) {
+    const now = new Date().toTimeString().split(' ')[0];
+    eventBuffer.unshift({ t: now, msg, cls });
+    if (eventBuffer.length > 200) eventBuffer.pop();
+    renderEvents();
+}
+
+function renderEvents() {
+    const el = document.getElementById('event-log');
+    el.innerHTML = eventBuffer.map(e => `<div class="evt-${e.cls}">[${e.t}] ${e.msg}</div>`).join('');
+}
+
+function connLabel(name, ok, last) {
+    const ago = last > 0 ? ((Date.now()/1000 - last)).toFixed(1) + 's ago' : 'never';
+    return `<i class="bi bi-circle-fill" style="font-size:8px"></i> ${name} — ${ok ? 'OK' : 'FAIL'} <span style="color:var(--muted);font-size:10px;margin-left:4px">${ago}</span>`;
+}
+
+function boolBadge(val, tL, fL, tC, fC) {
+    return `<span class="${val ? tC : fC}">${val ? tL : fL}</span>`;
+}
+
+// ── Event CSV table ──────────────────────────────────────────────────────────
+
+function fetchEventLog() { /* tidak dipakai, events ikut /api/log_data */ }
+
+function renderEventHistory(rows) {
+    const tbody = document.getElementById('evt-tbody');
+    if (!tbody || !rows || rows.length === 0) return;
+    tbody.innerHTML = rows.map(r => {
+        const cls   = getEvtRowClass(r.event, r.detail);
+        const color = getEvtColor(r.event, r.detail);
+        return `<tr class="${cls}">
+            <td class="col-ts">${r.t||'—'}</td>
+            <td style="font-weight:bold;color:${color}">${r.event||'—'}</td>
+            <td style="color:#ccc;overflow:hidden;text-overflow:ellipsis" title="${r.detail||''}">${r.detail||'—'}</td>
+        </tr>`;
+    }).join('');
+}
+
+// ── Status + PID table ───────────────────────────────────────────────────────
+function getEvtRowClass(evt, detail) {
+    if (!evt) return '';
+    if (evt === 'EMERGENCY') return 'erow-emg';
+    if (evt === 'AUTO START') return 'erow-start';
+    if (evt === 'AUTO STOP' || evt === 'DI8 SAFETY') return 'erow-stop';
+    if (evt.includes('→')) return 'erow-mode';
+    return '';
+}
+function getEvtColor(evt, detail) {
+    if (!evt) return '#ccc';
+    if (evt === 'EMERGENCY') return 'var(--danger)';
+    if (evt === 'AUTO START' || evt === 'TAPE OK' || evt === 'EMERGENCY CLEAR') return 'var(--success)';
+    if (evt === 'AUTO STOP' || evt === 'DI8 SAFETY' || evt === 'CAN TIMEOUT') return 'var(--danger)';
+    if (evt === 'TAPE LOST' || evt === 'START IGNORED') return 'var(--warning)';
+    if (evt === 'RFID TAG') return '#ffd700';
+    if (evt === 'SPEED MODE') return '#b6a0ff';
+    if (evt.startsWith('DI')) return '#ffd70099';
+    return 'var(--accent)';
+}
+
+
+function updateUI(data) {
+    const c = data.connections;
+    ['dio','ao','can','rfid'].forEach(k => {
+        const el = document.getElementById('conn-' + k);
+        const ok = c[k].ok;
+        el.className = ok ? 'conn-badge conn-ok' : 'conn-badge conn-fail';
+        el.innerHTML = connLabel(k.toUpperCase(), ok, c[k].last_seen);
+        if (prevConnState[k] !== undefined && prevConnState[k] !== ok)
+            addEvent(`${k.toUpperCase()} ${ok ? 'RESTORED' : 'LOST'}`, ok ? 'ok' : 'err');
+        prevConnState[k] = ok;
+    });
+
+    const mode = data.agv_mode || '—';
+    document.getElementById('st-mode').innerText = mode;
+    document.getElementById('st-mode').className = 'val ' + (mode==='running'?'val-ok':mode==='emergency'?'val-err':mode==='manual'?'val-warn':'');
+    document.getElementById('st-spd').innerText  = data.speed_mode || '—';
+    document.getElementById('st-tgt').innerText  = (data.target_speed||0).toFixed(3) + ' m/s';
+    const emg = data.emergency_active;
+    document.getElementById('st-emg').innerHTML  = boolBadge(emg,'⚠ ACTIVE','SAFE','val-err','val-ok');
+    document.getElementById('st-rfid').innerText = data.latest_rfid || '—';
+
+    if (prevMode !== mode) { addEvent(`Mode: ${prevMode||'?'} → ${mode}`, 'info'); prevMode = mode; }
+    if (data.events) renderEventHistory(data.events);
+    if (prevEmg !== null && prevEmg !== emg) { addEvent(emg ? '⚠ EMERGENCY' : 'Emergency cleared', emg?'err':'ok'); }
+    prevEmg = emg;
+
+    const s = data.sensor || {};
+    document.getElementById('s-left').innerText   = s.left_mm  !== undefined ? s.left_mm  + ' mm' : '—';
+    document.getElementById('s-right').innerText  = s.right_mm !== undefined ? s.right_mm + ' mm' : '—';
+    document.getElementById('s-offset').innerText = data.magnet_offset !== undefined ? data.magnet_offset + ' mm' : '—';
+    document.getElementById('s-tape').innerHTML   = s.hasOwnProperty('tape_detected') ? boolBadge(s.tape_detected,'DETECTED','MISSING','val-ok','val-err') : '—';
+    document.getElementById('s-ml').innerHTML     = s.hasOwnProperty('left_marker')   ? boolBadge(s.left_marker,'ON','off','val-warn','val-muted') : '—';
+    document.getElementById('s-mr').innerHTML     = s.hasOwnProperty('right_marker')  ? boolBadge(s.right_marker,'ON','off','val-warn','val-muted') : '—';
+    document.getElementById('s-cross').innerHTML  = s.hasOwnProperty('tape_cross')    ? boolBadge(s.tape_cross,'DETECTED','clear','val-warn','val-muted') : '—';
+    const sfail = s.sensor_failure;
+    document.getElementById('s-fail').innerHTML   = s.hasOwnProperty('sensor_failure') ? boolBadge(sfail,'⚠ FAIL','OK','val-err','val-ok') : '—';
+    if (sfail) addEvent('Sensor failure!', 'err');
+    if (s.tape_detected === false) addEvent('Tape LOST!', 'warn');
+
+    const ao = data.ao || [0,0];
+    document.getElementById('ao-left-val').innerText  = (ao[0]||0).toFixed(2) + ' V';
+    document.getElementById('ao-right-val').innerText = (ao[1]||0).toFixed(2) + ' V';
+    document.getElementById('ao-left-bar').style.width  = Math.min(100,(ao[0]||0)/10*100) + '%';
+    document.getElementById('ao-right-bar').style.width = Math.min(100,(ao[1]||0)/10*100) + '%';
+
+    const di = data.di || [];
+    const diNames = {0:'EMERG',2:'MODE',4:'FWD',5:'REV',6:'START',7:'RESET',8:'DI8',12:'LiOUT',13:'LiMID'};
+    document.getElementById('di-grid').innerHTML = Array.from({length:16},(_,i) => {
+        const on = di[i]||false;
+        return `<div class="io-pin" title="DI${i}: ${diNames[i]||''}">
+            <span class="pin-num">${i}</span>
+            <div class="pin-dot ${on?'dot-on':'dot-off'}"></div>
+            <span class="pin-name">${diNames[i]||''}</span></div>`;
+    }).join('');
+
+    const doArr = data.do || [];
+    const doNames = {0:'HORN',2:'L_BRK',3:'R_BRK',4:'L_FWD',5:'L_REV',6:'R_REV',7:'R_FWD',8:'PU_R1',9:'PU_E1',10:'PU_R2',11:'PU_E2',14:'LiA1',15:'LiA2'};
+    document.getElementById('do-grid').innerHTML = Array.from({length:16},(_,i) => {
+        const on = doArr[i]||false;
+        return `<div class="io-pin" title="DO${i}: ${doNames[i]||''}">
+            <span class="pin-num">${i}</span>
+            <div class="pin-dot ${on?'dot-on':'dot-off'}"></div>
+            <span class="pin-name">${doNames[i]||''}</span></div>`;
+    }).join('');
+
+    const rows = data.pid_log || [];
+    document.getElementById('pid-tbody').innerHTML = rows.slice().reverse().map(r => {
+        const err = parseFloat(r.Error_mm||0);
+        const ae  = Math.abs(err);
+        const cls = ae > 55 ? 'row-err' : ae > 35 ? 'row-warn' : '';
+        const t   = parseFloat(r.Time||0);
+        const tStr = t > 0 ? new Date(t*1000).toLocaleTimeString() : r.Time;
+        return `<tr class="${cls}">
+            <td>${tStr}</td>
+            <td style="color:${r.Speed_Mode==='MAXIMUM'?'#ffd700':r.Speed_Mode==='SLOW'?'#00f2ff':'#b0b0b0'}">${r.Speed_Mode||'—'}</td>
+            <td>${parseFloat(r.Target_Speed||0).toFixed(3)}</td>
+            <td style="color:${ae>55?'#ff4d4d':ae>35?'#ffd700':'#00f2ff'}">${err.toFixed(1)}</td>
+            <td>${parseFloat(r.P_Term||0).toFixed(2)}</td>
+            <td>${parseFloat(r.I_Term||0).toFixed(2)}</td>
+            <td>${parseFloat(r.D_Term||0).toFixed(2)}</td>
+            <td>${parseFloat(r.PID_Out||0).toFixed(2)}</td>
+            <td>${parseFloat(r.Speed_Reduction||0).toFixed(2)}</td>
+            <td>${parseFloat(r.Left_Volt||0).toFixed(2)}</td>
+            <td>${parseFloat(r.Right_Volt||0).toFixed(2)}</td>
+        </tr>`;
+    }).join('');
+}
+
+function fetchData() {
+    if (!autoRefresh) return;
+    fetch('/api/log_data')
+        .then(r => r.json())
+        .then(data => updateUI(data))
+        .catch(err => addEvent('Fetch error: ' + err.message, 'err'));
+}
+
+setInterval(() => { document.getElementById('clock').innerText = new Date().toTimeString().split(' ')[0]; }, 1000);
+setInterval(fetchData, 500);
+fetchData();
+
+addEvent('Log monitor started', 'info');
+</script>
+</body>
+</html>

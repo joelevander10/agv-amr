@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AGV Parameter Editor</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+    <style>
+        :root {
+            --bg: #0d0e12; --card: #1a1c23; --border: #3e4451;
+            --accent: #00f2ff; --success: #00ff88; --danger: #ff4d4d;
+            --warning: #ffd700; --text: #ffffff; --muted: #b0b0b0;
+            --input-bg: #111318; --modified: rgba(255,215,0,0.08);
+        }
+        body { background: var(--bg); color: #ffffff; font-family: 'JetBrains Mono', monospace; font-size: 13px; }
+        .navbar { background: #000; border-bottom: 2px solid var(--border); padding: 0.5rem 1.5rem; }
+        .navbar-brand { color: var(--accent) !important; font-weight: 900; letter-spacing: 2px; font-size: 1.1rem; }
+        .back-link { color: #ccc; font-size: 12px; text-decoration: none; }
+        .back-link:hover { color: var(--accent); }
+        .sec-card { background: var(--card); border: 1px solid var(--border); border-radius: 4px; margin-bottom: 16px; }
+        .sec-header { border-bottom: 1px solid var(--border); padding: 10px 16px; display: flex; align-items: center; gap: 8px; text-transform: uppercase; letter-spacing: 1px; font-size: 12px; color: var(--accent); cursor: pointer; user-select: none; font-weight: 600; }
+        .sec-header i.toggle-icon { margin-left: auto; color: #ccc; transition: transform 0.2s; }
+        .sec-header.collapsed .toggle-icon { transform: rotate(-90deg); }
+        .sec-body { padding: 12px 16px 16px; }
+        .param-row { display: grid; grid-template-columns: 260px 1fr 140px; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid #22242b; }
+        .param-row:last-child { border-bottom: none; }
+        .param-row.modified { background: var(--modified); border-radius: 3px; padding-left: 6px; }
+        .param-label { font-size: 12px; color: #ccc; }
+        .param-label .key-name { color: #ffffff; font-weight: bold; display: block; margin-bottom: 1px; }
+        .param-label .key-orig { font-size: 10px; color: #bbb; }
+        .param-input { background: var(--input-bg); border: 1px solid var(--border); color: #ffffff; border-radius: 3px; padding: 5px 8px; font-family: 'JetBrains Mono', monospace; font-size: 12px; width: 100%; transition: border-color 0.15s; }
+        .param-input:focus { outline: none; border-color: var(--accent); }
+        .param-input.is-modified { border-color: var(--warning); }
+        .param-input.is-invalid { border-color: var(--danger); }
+        .type-badge { font-size: 9px; padding: 2px 6px; border-radius: 2px; border: 1px solid; text-transform: uppercase; }
+        .type-int   { color: #7eb6ff; border-color: #7eb6ff44; background: #7eb6ff11; }
+        .type-float { color: #b6a0ff; border-color: #b6a0ff44; background: #b6a0ff11; }
+        .type-str   { color: #80ffb6; border-color: #80ffb644; background: #80ffb611; }
+        .comment-row { padding: 8px 0 4px; color: #bbb; font-size: 11px; font-style: italic; }
+        .save-bar { position: sticky; bottom: 0; background: #000d; border-top: 1px solid var(--border); padding: 10px 20px; display: flex; align-items: center; gap: 12px; backdrop-filter: blur(4px); z-index: 100; }
+        .btn-save  { background: var(--accent); color: #000; border: none; border-radius: 3px; font-weight: bold; padding: 7px 24px; font-size: 13px; cursor: pointer; font-family: 'JetBrains Mono', monospace; text-transform: uppercase; letter-spacing: 1px; }
+        .btn-save:hover { opacity: 0.85; }
+        .btn-save:disabled { opacity: 0.4; cursor: not-allowed; }
+        .btn-reset { background: transparent; color: #aaa; border: 1px solid var(--border); border-radius: 3px; padding: 7px 16px; font-size: 12px; cursor: pointer; font-family: 'JetBrains Mono', monospace; }
+        .btn-reset:hover { border-color: var(--danger); color: var(--danger); }
+        .save-status { font-size: 12px; flex: 1; color: #ccc; }
+        .mod-count { color: var(--warning); }
+        .toast-box { position: fixed; top: 70px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 8px; }
+        .toast-item { padding: 10px 16px; border-radius: 4px; font-size: 12px; border: 1px solid; animation: fadeIn 0.2s; max-width: 320px; }
+        .toast-ok   { background: #0a2a1a; color: var(--success); border-color: var(--success); }
+        .toast-err  { background: #2a0a0a; color: var(--danger);  border-color: var(--danger); }
+        .toast-warn { background: #2a2000; color: var(--warning); border-color: var(--warning); }
+        @keyframes fadeIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: none; } }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .search-box { background: var(--input-bg); border: 1px solid var(--border); color: #ffffff; border-radius: 3px; padding: 6px 10px; font-size: 12px; width: 220px; font-family: 'JetBrains Mono', monospace; }
+        .search-box:focus { outline: none; border-color: var(--accent); }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+<nav class="navbar sticky-top">
+    <div class="container-fluid">
+        <div class="d-flex align-items-center gap-3">
+            <a href="/" class="back-link"><i class="bi bi-arrow-left"></i> Back</a>
+            <span class="navbar-brand ms-2"><i class="bi bi-sliders me-2"></i>Parameter Editor</span>
+        </div>
+        <div class="d-flex align-items-center gap-3">
+            <a href="/log" class="back-link" title="System Log"><i class="bi bi-journal-text"></i> Log</a>
+            <input type="text" class="search-box" id="search-input" placeholder="Search parameter..." oninput="filterParams(this.value)">
+            <span id="conn-status" style="font-size:11px;color:#ccc">Loading...</span>
+        </div>
+    </div>
+</nav>
+
+<div class="toast-box" id="toast-box"></div>
+
+<div class="container-fluid px-3 py-3" id="main-content">
+    <div style="text-align:center;padding:60px;color:#ccc">
+        <i class="bi bi-arrow-repeat" style="font-size:2rem;animation:spin 1s linear infinite"></i>
+        <div style="margin-top:12px">Loading parameters...</div>
+    </div>
+</div>
+
+<div class="save-bar">
+    <button class="btn-save" id="btn-save" onclick="saveParams()" disabled>
+        <i class="bi bi-save"></i> Save to File
+    </button>
+    <button class="btn-reset" onclick="resetAll()">
+        <i class="bi bi-arrow-counterclockwise"></i> Reset Changes
+    </button>
+    <span class="save-status" id="save-status">
+        <span class="mod-count" id="mod-count"></span>
+    </span>
+    <span style="color:#aaa;font-size:11px">Changes require program restart to take effect</span>
+</div>
+
+<script>
+let originalData = null;
+let currentData  = null;
+
+const SECTION_META = {
+    networking:    { label: 'Networking',     icon: 'bi-hdd-network',   desc: 'IP address dan port koneksi hardware' },
+    io_mapping:    { label: 'IO Mapping',     icon: 'bi-diagram-3',     desc: 'Mapping pin DI/DO/AO ke fungsi' },
+    hardware:      { label: 'Hardware',       icon: 'bi-cpu',           desc: 'Spesifikasi hardware (voltage, DAC)' },
+    kinematics:    { label: 'Kinematics',     icon: 'bi-gear',          desc: 'Dimensi roda dan gear ratio' },
+    speeds:        { label: 'Speed Targets',  icon: 'bi-speedometer2',  desc: 'Target kecepatan per mode (m/s)' },
+    pid_tuning:    { label: 'PID Tuning',     icon: 'bi-sliders',       desc: 'Gain PID, integral, speed reduction' },
+    can_sensor:    { label: 'CAN Sensor',     icon: 'bi-broadcast',     desc: 'Konfigurasi sensor magnetik CAN' },
+    rfid_commands: { label: 'RFID Commands',  icon: 'bi-tag',           desc: 'Mapping tag RFID ke perintah' },
+    rfid:          { label: 'RFID Settings',  icon: 'bi-wifi',          desc: 'Init command dan timing RFID' },
+    track_recovery:{ label: 'Track Recovery', icon: 'bi-signpost-split',desc: 'Parameter pemulihan jalur magnetik' },
+};
+
+const DANGER_KEYS = new Set([
+    'DI_EMERGENCY','DI_MODE_SWITCH','DO_L_FWD','DO_L_REV','DO_R_FWD','DO_R_REV',
+    'DAC_RES','SENSOR_COB_ID','FLAG_TAPE_DETECT','FLAG_SENSOR_FAIL','CAN_BAUD',
+    'RFID_INIT_CMD_HEX','DIO_IP','AO_IP','RFID_IP'
+]);
+const LOCKED_SECTIONS = new Set(['can_sensor', 'networking']);
+const READONLY_KEYS   = new Set(['DT','NUM_DI','NUM_DO','NUM_AO','DI_BASE','DO_BASE','AO_BASE','DAC_RES','RFID_INIT_CMD_HEX']);
+
+function toast(msg, type='ok', duration=4000) {
+    const box = document.getElementById('toast-box');
+    const el  = document.createElement('div');
+    el.className = `toast-item toast-${type}`;
+    el.innerText = msg;
+    box.appendChild(el);
+    setTimeout(() => el.remove(), duration);
+}
+
+function getType(val) {
+    if (typeof val === 'string') return 'str';
+    if (Number.isInteger(val))   return 'int';
+    return 'float';
+}
+
+function parseValue(strVal, originalVal) {
+    const t = getType(originalVal);
+    if (t === 'str') return strVal;
+    if (t === 'int') { const v = parseInt(strVal); if (isNaN(v)) throw new Error('Must be integer'); return v; }
+    const v = parseFloat(strVal); if (isNaN(v)) throw new Error('Must be number'); return v;
+}
+
+function renderParams(data) {
+    const container = document.getElementById('main-content');
+    let html = '';
+    for (const [secKey, secVal] of Object.entries(data)) {
+        if (typeof secVal !== 'object') continue;
+        const meta = SECTION_META[secKey] || { label: secKey, icon: 'bi-gear', desc: '' };
+        const entries = Object.entries(secVal).filter(([k]) => !k.startsWith('SLMP')).map(([k,v]) => ({k,v,section:secKey}));
+        html += renderSection(secKey, meta.label, meta.icon, meta.desc, entries);
+    }
+    container.innerHTML = html;
+    updateModCount();
+}
+
+function renderSection(secKey, label, icon, desc, entries) {
+    const isSectionLocked = LOCKED_SECTIONS.has(secKey);
+    let rows = '';
+    for (const {k, v} of entries) {
+        if (k.startsWith('comment')) {
+            rows += `<div class="comment-row" data-search="${k.toLowerCase()} ${String(v).toLowerCase()}"><i class="bi bi-chat-left-text me-1"></i>${v}</div>`;
+            continue;
+        }
+        const t         = getType(v);
+        const isReadonly = isSectionLocked || READONLY_KEYS.has(k);
+        const isDanger   = DANGER_KEYS.has(k);
+        const inputId    = `inp_${secKey}_${k}`;
+        const dangerNote = isDanger   ? `<span style="color:#ff6b35;font-size:9px;margin-left:4px"><i class="bi bi-exclamation-triangle"></i> caution</span>` : '';
+        const roNote     = isReadonly ? `<span style="color:#999;font-size:9px;margin-left:4px">read-only</span>` : '';
+
+        if (secKey === 'rfid_commands') {
+            rows += `<div class="param-row" id="row_${inputId}" data-search="${k.toLowerCase()} ${String(v).toLowerCase()}">
+                <div class="param-label"><span class="key-name">${v}</span><span class="key-orig">tag hex (original: ${k})</span></div>
+                <input type="text" class="param-input" id="${inputId}" value="${k}" data-section="${secKey}" data-key="${k}" data-orig="${k}" data-type="str" data-rfid-value="${v}" onchange="onParamChange(this)" oninput="onParamInput(this)">
+                <div style="display:flex;align-items:center;gap:6px">
+                    <span class="type-badge type-str">hex</span>
+                    <button onclick="resetField(this)" data-id="${inputId}" data-orig="${k}" style="background:none;border:none;color:#999;font-size:12px;cursor:pointer;padding:2px 4px"><i class="bi bi-arrow-counterclockwise"></i></button>
+                </div></div>`;
+            continue;
+        }
+
+        rows += `<div class="param-row" id="row_${inputId}" data-search="${k.toLowerCase()} ${secKey.toLowerCase()} ${String(v).toLowerCase()}">
+            <div class="param-label"><span class="key-name">${k}${dangerNote}${roNote}</span><span class="key-orig">original: ${JSON.stringify(v)}</span></div>
+            <input type="text" class="param-input" id="${inputId}" value="${v}" data-section="${secKey}" data-key="${k}" data-orig="${v}" data-type="${t}" ${isReadonly ? 'readonly style="opacity:0.4;cursor:not-allowed"' : ''} onchange="onParamChange(this)" oninput="onParamInput(this)">
+            <div style="display:flex;align-items:center;gap:6px">
+                <span class="type-badge type-${t}">${t}</span>
+                ${!isReadonly ? `<button onclick="resetField(this)" data-id="${inputId}" data-orig="${v}" style="background:none;border:none;color:#999;font-size:12px;cursor:pointer;padding:2px 4px"><i class="bi bi-arrow-counterclockwise"></i></button>` : ''}
+            </div></div>`;
+    }
+
+    return `<div class="sec-card" id="sec_${secKey}">
+        <div class="sec-header" onclick="toggleSection('${secKey}')">
+            <i class="bi ${icon}"></i><span>${label}</span>
+            ${desc ? `<span style="color:#999;font-size:10px;margin-left:8px;font-weight:normal;text-transform:none;letter-spacing:0">${desc}</span>` : ''}
+            <i class="bi bi-chevron-down toggle-icon"></i>
+        </div>
+        <div class="sec-body" id="secbody_${secKey}">${rows}</div>
+    </div>`;
+}
+
+function toggleSection(secKey) {
+    const header = document.querySelector(`#sec_${secKey} .sec-header`);
+    const body   = document.getElementById(`secbody_${secKey}`);
+    header.classList.toggle('collapsed');
+    body.style.display = header.classList.contains('collapsed') ? 'none' : '';
+}
+
+function onParamInput(input) {
+    const changed = input.value !== input.dataset.orig;
+    input.classList.toggle('is-modified', changed);
+    const row = document.getElementById('row_' + input.id);
+    if (row) row.classList.toggle('modified', changed);
+    updateModCount();
+}
+
+function onParamChange(input) {
+    try {
+        parseValue(input.value, JSON.parse(input.dataset.orig));
+        input.classList.remove('is-invalid');
+    } catch(e) {
+        input.classList.add('is-invalid');
+        toast(`Invalid value for ${input.dataset.key}: ${e.message}`, 'err');
+    }
+    updateModCount();
+}
+
+function resetField(btn) {
+    const input = document.getElementById(btn.dataset.id);
+    input.value = btn.dataset.orig;
+    input.classList.remove('is-modified','is-invalid');
+    const row = document.getElementById('row_' + input.id);
+    if (row) row.classList.remove('modified');
+    updateModCount();
+}
+
+function resetAll() {
+    if (!confirm('Reset semua perubahan yang belum disimpan?')) return;
+    document.querySelectorAll('.param-input').forEach(inp => {
+        inp.value = inp.dataset.orig;
+        inp.classList.remove('is-modified','is-invalid');
+    });
+    document.querySelectorAll('.param-row').forEach(r => r.classList.remove('modified'));
+    updateModCount();
+    toast('All changes reset', 'warn');
+}
+
+function updateModCount() {
+    const modified = document.querySelectorAll('.param-input.is-modified').length;
+    const invalid  = document.querySelectorAll('.param-input.is-invalid').length;
+    const el  = document.getElementById('mod-count');
+    const btn = document.getElementById('btn-save');
+    if (modified === 0 && invalid === 0) {
+        el.innerText = 'No unsaved changes'; el.style.color = '#aaa'; btn.disabled = true;
+    } else if (invalid > 0) {
+        el.innerText = `${modified} modified, ${invalid} invalid — fix errors before saving`; el.style.color = 'var(--danger)'; btn.disabled = true;
+    } else {
+        el.innerText = `${modified} parameter${modified > 1 ? 's' : ''} modified`; el.style.color = 'var(--warning)'; btn.disabled = false;
+    }
+}
+
+function buildPayload() {
+    const result = JSON.parse(JSON.stringify(currentData));
+    const newRfid = {};
+    document.querySelectorAll('.param-input:not([readonly])').forEach(inp => {
+        const sec = inp.dataset.section;
+        const key = inp.dataset.key;
+        if (sec === 'rfid_commands') { newRfid[inp.value.trim()] = inp.dataset.rfidValue; return; }
+        const val = parseValue(inp.value, JSON.parse(inp.dataset.orig));
+        if (sec === '_top') result[key] = val; else result[sec][key] = val;
+    });
+    if (Object.keys(newRfid).length > 0) result['rfid_commands'] = newRfid;
+    return result;
+}
+
+async function saveParams() {
+    if (document.querySelectorAll('.param-input.is-invalid').length > 0) { toast('Fix invalid values first', 'err'); return; }
+    const btn = document.getElementById('btn-save');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Saving...';
+    try {
+        const payload = buildPayload();
+        const res  = await fetch('/api/params', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+        const data = await res.json();
+        if (data.status === 'ok') {
+            toast('Saved! ' + data.message, 'ok', 6000);
+            document.querySelectorAll('.param-input').forEach(inp => { inp.dataset.orig = inp.value; inp.classList.remove('is-modified'); });
+            document.querySelectorAll('.param-row').forEach(r => r.classList.remove('modified'));
+            currentData = payload;
+            updateModCount();
+        } else { toast('Save failed: ' + data.message, 'err'); }
+    } catch(e) { toast('Save error: ' + e.message, 'err'); }
+    btn.innerHTML = '<i class="bi bi-save"></i> Save to File';
+    updateModCount();
+}
+
+function filterParams(query) {
+    const q = query.toLowerCase().trim();
+    document.querySelectorAll('.param-row, .comment-row').forEach(row => {
+        row.classList.toggle('hidden', q.length > 0 && !(row.dataset.search||'').includes(q));
+    });
+    document.querySelectorAll('.sec-card').forEach(card => {
+        const visible = card.querySelectorAll('.param-row:not(.hidden)').length;
+        card.classList.toggle('hidden', q.length > 0 && visible === 0);
+    });
+}
+
+async function loadParams() {
+    try {
+        const res  = await fetch('/api/params');
+        const data = await res.json();
+        if (data.status !== 'ok') throw new Error(data.message);
+        originalData = JSON.parse(JSON.stringify(data.data));
+        currentData  = data.data;
+        renderParams(data.data);
+        document.getElementById('conn-status').innerText = 'Loaded ✓';
+        document.getElementById('conn-status').style.color = 'var(--success)';
+    } catch(e) {
+        document.getElementById('main-content').innerHTML =
+            `<div style="text-align:center;padding:60px;color:var(--danger)">
+                <i class="bi bi-exclamation-triangle" style="font-size:2rem"></i>
+                <div style="margin-top:12px">Failed to load: ${e.message}</div>
+                <button onclick="loadParams()" style="margin-top:12px;background:var(--accent);color:#000;border:none;padding:6px 16px;border-radius:3px;cursor:pointer">Retry</button>
+            </div>`;
+        document.getElementById('conn-status').innerText = 'Error';
+        document.getElementById('conn-status').style.color = 'var(--danger)';
+    }
+}
+
+loadParams();
+</script>
+</body>
+</html>

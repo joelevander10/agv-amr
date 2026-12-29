@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+agv_pid_log_*.csv
+parameters.json.*.bak
+nohup.out
