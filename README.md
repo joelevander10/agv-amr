@@ -35,6 +35,8 @@ Update an AGV that already has the repo: `git pull`, then restart the program.
 |---|---|
 | Home (`/`) | Mode, START / STOP AUTO, speed mode, manual jog, pusher, health |
 | Log (`/log`) | Connections, sensor, analog output, DI/DO, event history, PID log |
+| CAN (`/can`) | MGS1600 link status, frame rate and counters, CAN settings, live reading, raw flag bits |
+| RFID (`/rfid`) | Reader link, counters, tag-to-command map, history of the last 60 tags (executed / unknown / ignored) |
 | Params (`/params`) | Edit and save `parameters.json`, PID auto-tune panel |
 
 ## Modes

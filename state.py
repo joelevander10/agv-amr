@@ -87,6 +87,16 @@ class AMRState:
         self.autotune_status  = {"phase": "idle", "message": "", "cycles": 0,
                                  "elapsed_s": 0.0, "params": {}, "result": None}
 
+        # -- CAN / RFID diagnostics (shown on the CAN and RFID pages) ----------
+        self.can_stats  = {"channel": None, "connected": False, "frames": 0, "sensor_frames": 0,
+                           "other_frames": 0, "short_frames": 0, "reconnects": 0, "rate_hz": 0.0,
+                           "last_flags": None, "last_data_hex": "", "last_error": "",
+                           "last_other_id": None, "connected_at": 0.0}
+        self.rfid_stats = {"connected": False, "frames": 0, "unknown": 0, "ignored": 0, "partial": 0,
+                           "reconnects": 0, "last_error": "", "last_frame": "", "connected_at": 0.0}
+        self.rfid_history = []   # newest first: {t, tag, dec, cmd, result}
+        self._rfid_hist_max = 100
+
         # -- Connection enable flags (untuk disable koneksi dari UI) -----------
         self.connection_enabled = {
             "dio":  True,

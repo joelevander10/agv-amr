@@ -83,6 +83,7 @@ async def rfid_reader(state):
         try:
             print(f"[{time.strftime('%H:%M:%S')}][RFID] Connecting to {config.RFID_IP}:{config.RFID_PORT}...")
             await loop.sock_connect(sock, (config.RFID_IP, config.RFID_PORT))
+            state.rfid_stats.update(connected=True, connected_at=time.time(), last_error="")
 
             await loop.sock_sendall(sock, config.RFID_INIT_CMD)
             print(f"[{time.strftime('%H:%M:%S')}][RFID] Connected. Activation command sent. Waiting for tags...")
@@ -91,6 +92,7 @@ async def rfid_reader(state):
                 data = await loop.sock_recv(sock, 1024)
                 if not data:
                     print(f"[{time.strftime('%H:%M:%S')}][RFID] Connection closed by reader.")
+                    state.rfid_stats["last_error"] = "connection closed by reader"
                     break
 
                 hex_data = binascii.hexlify(data).decode().upper()
@@ -102,6 +104,7 @@ async def rfid_reader(state):
                     frame = "CF" + part
                     if len(frame) < 34:
                         # Incomplete frame fragment  discard silently.
+                        state.rfid_stats["partial"] += 1
                         continue
                     tag = frame[26:30] # 4-char tag
                     tag_dec = int(tag, 16)
@@ -110,6 +113,8 @@ async def rfid_reader(state):
                         f"raw_frame={frame[:34]}"
                     )
                     state.latest_rfid_tag = tag
+                    state.rfid_stats["frames"] += 1
+                    state.rfid_stats["last_frame"] = frame[:34]
                     state.rfid_last_rx = time.time()
                     await state.rfid_queue.put(tag)
                     frames_found += 1
@@ -121,8 +126,12 @@ async def rfid_reader(state):
 
         except Exception as e:
             print(f"[{time.strftime('%H:%M:%S')}][RFID] Error: {e}. Retrying in 2s...")
+            state.rfid_stats["last_error"] = str(e)[:120]
         finally:
             sock.close()
+            if state.rfid_stats["connected"]:
+                state.rfid_stats["reconnects"] += 1
+            state.rfid_stats["connected"] = False
 
         await asyncio.sleep(2)
 
@@ -160,8 +169,17 @@ async def can_reader(state):
             
             print(f"CAN connected on {CAN_CHANNEL}")
             state.can_last_rx = time.time()
+            _cs = state.can_stats
+            _cs.update(channel=CAN_CHANNEL, connected=True, connected_at=time.time(), last_error="")
+            _win_t, _win_n = time.time(), 0
             
             async for msg in reader:
+                _cs["frames"] += 1
+                _win_n += 1
+                _now = time.time()
+                if _now - _win_t >= 1.0:
+                    _cs["rate_hz"] = round(_win_n / (_now - _win_t), 1)
+                    _win_t, _win_n = _now, 0
                 # FIX: Changed >= 6 to >= 5 to prevent dropping valid minimal payloads
                 if msg.arbitration_id == config.SENSOR_COB_ID and len(msg.data) >= 5:
                     left, right = struct.unpack_from("<hh", msg.data, 0)
@@ -188,17 +206,30 @@ async def can_reader(state):
                         "tape_cross":     bool(flags & 0x01), # Deteksi Percabangan
                     }
                     state.can_last_rx = time.time()
+                    _cs["sensor_frames"] += 1
+                    _cs["last_flags"] = flags
+                    _cs["last_data_hex"] = bytes(msg.data).hex().upper()
                     
                     # Update offset UI menggunakan nilai kanan yang sudah dikoreksi
                     state.magnet_offset = real_right_mm
                     
                     state.latest_sensor_data = sensor_data
                     await state.sensor_queue.put(sensor_data)
+                elif msg.arbitration_id == config.SENSOR_COB_ID:
+                    _cs["short_frames"] += 1
+                else:
+                    _cs["other_frames"] += 1
+                    _cs["last_other_id"] = msg.arbitration_id
                     
         except Exception as e:
             print(f"CAN error or disconnect: {e}, retrying in 2s...")
+            state.can_stats["last_error"] = str(e)[:120]
             
         finally:
+            if state.can_stats["connected"]:
+                state.can_stats["reconnects"] += 1
+            state.can_stats["connected"] = False
+            state.can_stats["rate_hz"] = 0.0
             if notifier is not None:
                 notifier.stop()
             if bus is not None:

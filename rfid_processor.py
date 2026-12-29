@@ -82,6 +82,16 @@ async def rfid_processor(state):
         else:
             print(f"[RFID] Unknown command '{cmd}' – no action.")
 
+    def _log_tag(tag_id, cmd, result):
+        try:
+            dec = int(tag_id, 16)
+        except ValueError:
+            dec = None
+        import datetime
+        state.rfid_history.insert(0, {"t": datetime.datetime.now().strftime('%H:%M:%S.%f')[:-3],
+                                      "tag": tag_id, "dec": dec, "cmd": cmd, "result": result})
+        del state.rfid_history[state._rfid_hist_max:]
+
     print("[RFID Processor] Started.")
 
     last_processed_tag = None
@@ -100,6 +110,8 @@ async def rfid_processor(state):
 
         # Anti-stuck: abaikan jika membaca tag STOP berulang-ulang di detik yang berdekatan
         if tag_id == "0400" and last_processed_tag == "0400":
+            _log_tag(tag_id, None, "ignored (repeat STOP)")
+            state.rfid_stats["ignored"] += 1
             continue
 
         last_processed_tag = tag_id
@@ -107,5 +119,8 @@ async def rfid_processor(state):
         cmd = config.RFID_COMMANDS.get(tag_id)
         if cmd is None:
             print(f"[RFID] Unrecognised tag_id: {tag_id} – ignored.")
+            state.rfid_stats["unknown"] += 1
+            _log_tag(tag_id, None, "unknown tag")
         else:
             await _execute_command(cmd, tag_id)
+            _log_tag(tag_id, cmd, "executed")

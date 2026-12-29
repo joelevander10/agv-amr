@@ -311,6 +311,59 @@ def api_autotune_apply():
         return jsonify({"status": "error", "message": str(e)}), 500
 
 
+@app.route('/can')
+def can_page():
+    return render_template('can.html')
+
+
+@app.route('/rfid')
+def rfid_page():
+    return render_template('rfid.html')
+
+
+@app.route('/api/can')
+def api_can():
+    """CAN bus / MGS1600 diagnostics (read-only)."""
+    if not _state:
+        return jsonify({"error": "AGV state not initialized"}), 503
+    now = time.time()
+    cs = dict(_state.can_stats)
+    last_rx = _state.can_last_rx
+    flags = cs.get("last_flags")
+    return jsonify({
+        "now": now,
+        "ok": (now - last_rx) < config.CAN_TIMEOUT if last_rx else False,
+        "age_s": round(now - last_rx, 2) if last_rx else None,
+        "stats": cs,
+        "uptime_s": round(now - cs["connected_at"], 1) if cs.get("connected") and cs.get("connected_at") else 0,
+        "config": {"port": config.CAN_PORT, "baud": config.CAN_BAUD, "node_id": config.CAN_NODE_ID,
+                   "cob_id": config.SENSOR_COB_ID, "timeout_s": config.CAN_TIMEOUT},
+        "sensor": _state.latest_sensor_data,
+        "flags_bits": [bool(flags & (1 << i)) for i in range(8)] if flags is not None else None,
+    })
+
+
+@app.route('/api/rfid')
+def api_rfid():
+    """RFID reader diagnostics, tag history and the tag -> command map (read-only)."""
+    if not _state:
+        return jsonify({"error": "AGV state not initialized"}), 503
+    now = time.time()
+    last_rx = _state.rfid_last_rx
+    cmds = [{"tag": t, "command": c} for t, c in config.RFID_COMMANDS.items()]
+    return jsonify({
+        "now": now,
+        "ok": (now - last_rx) < 5.0 if last_rx else False,
+        "age_s": round(now - last_rx, 1) if last_rx else None,
+        "latest_tag": _state.latest_rfid_tag,
+        "stats": dict(_state.rfid_stats),
+        "config": {"ip": config.RFID_IP, "port": config.RFID_PORT},
+        "speed_mode": _state.speed_mode,
+        "history": _state.rfid_history[:60],
+        "commands": cmds,
+    })
+
+
 @app.route('/api/log_data')
 def api_log_data():
     if not _state:

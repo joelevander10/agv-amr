@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AGV RFID</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+    <style>
+        :root {
+            --bg: #0d0e12; --card: #1a1c23; --border: #3e4451;
+            --accent: #00f2ff; --success: #00ff88; --danger: #ff4d4d;
+            --warning: #ffd700; --text: #ffffff; --muted: #b0b0b0;
+        }
+        body { background: var(--bg); color: var(--text); font-family: 'JetBrains Mono', monospace; font-size: 13px; }
+        .navbar { background: #000; border-bottom: 2px solid var(--border); padding: 0.5rem 1.5rem; }
+        .navbar-brand { color: var(--accent) !important; font-weight: 900; letter-spacing: 2px; font-size: 1.1rem; }
+        .card { background: var(--card); border: 1px solid var(--border); border-radius: 4px; margin-bottom: 16px; }
+        .card-header-custom { border-bottom: 1px solid var(--border); padding: 10px 16px; display: flex; align-items: center; gap: 8px; text-transform: uppercase; letter-spacing: 1px; font-size: 12px; color: var(--text); font-weight: 600; }
+        .card-header-custom i { color: var(--accent); }
+        .card-body { padding: 12px 16px; }
+        .conn-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 3px; font-size: 12px; font-weight: bold; border: 1px solid; }
+        .conn-ok   { color: var(--success); border-color: var(--success); background: rgba(0,255,136,0.08); }
+        .conn-fail { color: var(--danger);  border-color: var(--danger);  background: rgba(255,77,77,0.08); animation: blink 1s infinite; }
+        @keyframes blink { 50% { opacity: 0.4; } }
+        .sensor-tbl { width: 100%; border-collapse: collapse; }
+        .sensor-tbl td { padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+        .sensor-tbl tr:last-child td { border-bottom: none; }
+        .sensor-tbl .label { color: #ccc; width: 50%; }
+        .sensor-tbl .val   { color: var(--accent); font-weight: bold; text-align: right; word-break: break-all; }
+        .val-ok   { color: var(--success) !important; }
+        .val-warn { color: var(--warning) !important; }
+        .val-err  { color: var(--danger)  !important; }
+        .evt-wrap { max-height: 380px; overflow-y: auto; }
+        .evt-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .evt-table th { background: #111; color: #ccc; padding: 5px 8px; border-bottom: 1px solid var(--border); position: sticky; top: 0; text-align: left; white-space: nowrap; }
+        .evt-table td { padding: 4px 8px; border-bottom: 1px solid var(--border); }
+        .evt-table .col-ts { color: #aaa; }
+        .bits { display: flex; gap: 6px; flex-wrap: wrap; }
+        .bit { min-width: 74px; padding: 4px 6px; text-align: center; border: 1px solid var(--border); border-radius: 3px; font-size: 11px; color: #ccc; }
+        .bit b { display: block; font-size: 10px; color: #aaa; }
+        .bit.on { background: rgba(0,255,136,0.15); border-color: var(--success); color: var(--success); }
+        .bit.on b { color: var(--success); }
+        .note { color: var(--muted); font-size: 11px; margin-top: 8px; }
+    </style>
+</head>
+<body>
+<nav class="navbar sticky-top">
+    <div class="container-fluid">
+        <span class="navbar-brand"><i class="bi bi-broadcast-pin me-2"></i>RFID Monitor</span>
+        <div class="d-flex align-items-center gap-3">
+            <span id="conn" class="conn-badge conn-fail"><i class="bi bi-circle-fill" style="font-size:8px"></i> <span id="conn-txt">checking...</span></span>
+            <span id="clock" style="color:var(--muted);font-size:12px">00:00:00</span>
+        </div>
+    </div>
+</nav>
+
+<link rel="stylesheet" href="{{ url_for('static', filename='hmi.css') }}?v=2">
+<div class="container-fluid px-3 py-3">
+  <div class="row g-3">
+    <div class="col-md-4">
+      <div class="card"><div class="card-header-custom"><i class="bi bi-broadcast-pin"></i> Reader</div>
+        <div class="card-body"><table class="sensor-tbl">
+          <tr><td class="label">Link</td><td class="val" id="a-link">-</td></tr>
+          <tr><td class="label">Address</td><td class="val" id="a-addr">-</td></tr>
+          <tr><td class="label">Last tag</td><td class="val" id="a-tag">-</td></tr>
+          <tr><td class="label">Last read</td><td class="val" id="a-age">-</td></tr>
+          <tr><td class="label">Speed mode now</td><td class="val" id="a-spd">-</td></tr>
+          <tr><td class="label">Last error</td><td class="val" id="a-err">-</td></tr>
+        </table></div></div>
+    </div>
+    <div class="col-md-4">
+      <div class="card"><div class="card-header-custom"><i class="bi bi-bar-chart"></i> Counters</div>
+        <div class="card-body"><table class="sensor-tbl">
+          <tr><td class="label">Tags read</td><td class="val" id="n-frames">-</td></tr>
+          <tr><td class="label">Unknown tags</td><td class="val" id="n-unk">-</td></tr>
+          <tr><td class="label">Ignored (repeat STOP)</td><td class="val" id="n-ign">-</td></tr>
+          <tr><td class="label">Partial frames</td><td class="val" id="n-part">-</td></tr>
+          <tr><td class="label">Reconnects</td><td class="val" id="n-rec">-</td></tr>
+          <tr><td class="label">Last raw frame</td><td class="val" id="n-raw">-</td></tr>
+        </table></div></div>
+    </div>
+    <div class="col-md-4">
+      <div class="card"><div class="card-header-custom"><i class="bi bi-list-check"></i> Tag to command map</div>
+        <div class="card-body evt-wrap" style="max-height:230px"><table class="evt-table">
+          <thead><tr><th>Tag</th><th>Command</th></tr></thead><tbody id="map-body"></tbody></table>
+          <div class="note">Edit in <b>rfid_commands</b> on the Params page.</div></div></div>
+    </div>
+  </div>
+  <div class="card"><div class="card-header-custom"><i class="bi bi-clock-history"></i> Tag history (latest 60)</div>
+    <div class="card-body evt-wrap"><table class="evt-table">
+      <thead><tr><th>Time</th><th>Tag (hex)</th><th>Dec</th><th>Command</th><th>Result</th></tr></thead>
+      <tbody id="hist-body"><tr><td colspan="5">no tags read yet</td></tr></tbody></table></div></div>
+</div>
+
+{% include "_nav.html" %}
+<script>
+const $ = id => document.getElementById(id);
+const set = (id, v, cls) => { const e = $(id); if (!e) return; e.textContent = v; e.className = 'val' + (cls ? ' ' + cls : ''); };
+const yn = b => b ? 'YES' : 'NO';
+setInterval(() => { $('clock').textContent = new Date().toTimeString().split(' ')[0]; }, 1000);
+function setConn(ok, text) {
+    $('conn').className = 'conn-badge ' + (ok ? 'conn-ok' : 'conn-fail');
+    $('conn-txt').textContent = text;
+}
+
+const esc = t => String(t).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+let mapDone = '';
+async function poll() {
+  try {
+    const d = await (await fetch('/api/rfid')).json();
+    if (d.error) throw new Error(d.error);
+    const st = d.stats;
+    setConn(st.connected, st.connected ? (d.ok ? 'RFID OK' : 'RFID IDLE') : 'RFID LOST');
+    set('a-link', st.connected ? 'CONNECTED' : 'DISCONNECTED', st.connected ? 'val-ok' : 'val-err');
+    set('a-addr', d.config.ip + ':' + d.config.port);
+    set('a-tag', d.latest_tag || '-');
+    set('a-age', d.age_s === null ? 'never' : d.age_s + ' s ago');
+    set('a-spd', d.speed_mode);
+    set('a-err', st.last_error || 'none', st.last_error ? 'val-err' : 'val-ok');
+    set('n-frames', st.frames); set('n-unk', st.unknown, st.unknown ? 'val-warn' : '');
+    set('n-ign', st.ignored); set('n-part', st.partial); set('n-rec', st.reconnects, st.reconnects ? 'val-warn' : '');
+    set('n-raw', st.last_frame || '-');
+    const sig = JSON.stringify(d.commands);
+    if (sig !== mapDone) {
+      mapDone = sig;
+      $('map-body').innerHTML = d.commands.map(c => '<tr><td><b>' + esc(c.tag) + '</b></td><td>' + esc(c.command.replace('RF_CMD_','')) + '</td></tr>').join('');
+    }
+    $('hist-body').innerHTML = d.history.length ? d.history.map(h =>
+      '<tr><td class="col-ts">' + esc(h.t) + '</td><td><b>' + esc(h.tag) + '</b></td><td>' + (h.dec ?? '-') + '</td><td>' +
+      (h.cmd ? esc(h.cmd.replace('RF_CMD_','')) : '-') + '</td><td style="color:' +
+      (h.result === 'executed' ? 'var(--success)' : 'var(--warning)') + '">' + esc(h.result) + '</td></tr>').join('')
+      : '<tr><td colspan="5">no tags read yet</td></tr>';
+  } catch (e) { setConn(false, 'NO RESPONSE'); }
+}
+poll(); setInterval(poll, 500);
+
+</script>
+</body>
+</html>

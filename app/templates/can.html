@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AGV CAN</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+    <style>
+        :root {
+            --bg: #0d0e12; --card: #1a1c23; --border: #3e4451;
+            --accent: #00f2ff; --success: #00ff88; --danger: #ff4d4d;
+            --warning: #ffd700; --text: #ffffff; --muted: #b0b0b0;
+        }
+        body { background: var(--bg); color: var(--text); font-family: 'JetBrains Mono', monospace; font-size: 13px; }
+        .navbar { background: #000; border-bottom: 2px solid var(--border); padding: 0.5rem 1.5rem; }
+        .navbar-brand { color: var(--accent) !important; font-weight: 900; letter-spacing: 2px; font-size: 1.1rem; }
+        .card { background: var(--card); border: 1px solid var(--border); border-radius: 4px; margin-bottom: 16px; }
+        .card-header-custom { border-bottom: 1px solid var(--border); padding: 10px 16px; display: flex; align-items: center; gap: 8px; text-transform: uppercase; letter-spacing: 1px; font-size: 12px; color: var(--text); font-weight: 600; }
+        .card-header-custom i { color: var(--accent); }
+        .card-body { padding: 12px 16px; }
+        .conn-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 3px; font-size: 12px; font-weight: bold; border: 1px solid; }
+        .conn-ok   { color: var(--success); border-color: var(--success); background: rgba(0,255,136,0.08); }
+        .conn-fail { color: var(--danger);  border-color: var(--danger);  background: rgba(255,77,77,0.08); animation: blink 1s infinite; }
+        @keyframes blink { 50% { opacity: 0.4; } }
+        .sensor-tbl { width: 100%; border-collapse: collapse; }
+        .sensor-tbl td { padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+        .sensor-tbl tr:last-child td { border-bottom: none; }
+        .sensor-tbl .label { color: #ccc; width: 50%; }
+        .sensor-tbl .val   { color: var(--accent); font-weight: bold; text-align: right; word-break: break-all; }
+        .val-ok   { color: var(--success) !important; }
+        .val-warn { color: var(--warning) !important; }
+        .val-err  { color: var(--danger)  !important; }
+        .evt-wrap { max-height: 380px; overflow-y: auto; }
+        .evt-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .evt-table th { background: #111; color: #ccc; padding: 5px 8px; border-bottom: 1px solid var(--border); position: sticky; top: 0; text-align: left; white-space: nowrap; }
+        .evt-table td { padding: 4px 8px; border-bottom: 1px solid var(--border); }
+        .evt-table .col-ts { color: #aaa; }
+        .bits { display: flex; gap: 6px; flex-wrap: wrap; }
+        .bit { min-width: 74px; padding: 4px 6px; text-align: center; border: 1px solid var(--border); border-radius: 3px; font-size: 11px; color: #ccc; }
+        .bit b { display: block; font-size: 10px; color: #aaa; }
+        .bit.on { background: rgba(0,255,136,0.15); border-color: var(--success); color: var(--success); }
+        .bit.on b { color: var(--success); }
+        .note { color: var(--muted); font-size: 11px; margin-top: 8px; }
+    </style>
+</head>
+<body>
+<nav class="navbar sticky-top">
+    <div class="container-fluid">
+        <span class="navbar-brand"><i class="bi bi-usb-symbol me-2"></i>CAN Monitor</span>
+        <div class="d-flex align-items-center gap-3">
+            <span id="conn" class="conn-badge conn-fail"><i class="bi bi-circle-fill" style="font-size:8px"></i> <span id="conn-txt">checking...</span></span>
+            <span id="clock" style="color:var(--muted);font-size:12px">00:00:00</span>
+        </div>
+    </div>
+</nav>
+
+<link rel="stylesheet" href="{{ url_for('static', filename='hmi.css') }}?v=2">
+<div class="container-fluid px-3 py-3">
+  <div class="row g-3">
+    <div class="col-md-4">
+      <div class="card"><div class="card-header-custom"><i class="bi bi-usb-symbol"></i> Bus status</div>
+        <div class="card-body"><table class="sensor-tbl">
+          <tr><td class="label">Link</td><td class="val" id="c-link">-</td></tr>
+          <tr><td class="label">Last frame</td><td class="val" id="c-age">-</td></tr>
+          <tr><td class="label">Frame rate</td><td class="val" id="c-rate">-</td></tr>
+          <tr><td class="label">Connected for</td><td class="val" id="c-up">-</td></tr>
+          <tr><td class="label">Reconnects</td><td class="val" id="c-rec">-</td></tr>
+          <tr><td class="label">Last error</td><td class="val" id="c-err">-</td></tr>
+        </table></div></div>
+    </div>
+    <div class="col-md-4">
+      <div class="card"><div class="card-header-custom"><i class="bi bi-gear"></i> Configuration</div>
+        <div class="card-body"><table class="sensor-tbl">
+          <tr><td class="label">Port</td><td class="val" id="g-port">-</td></tr>
+          <tr><td class="label">Open channel</td><td class="val" id="g-chan">-</td></tr>
+          <tr><td class="label">Baud rate</td><td class="val" id="g-baud">-</td></tr>
+          <tr><td class="label">Node ID</td><td class="val" id="g-node">-</td></tr>
+          <tr><td class="label">Sensor COB-ID</td><td class="val" id="g-cob">-</td></tr>
+          <tr><td class="label">Timeout</td><td class="val" id="g-to">-</td></tr>
+        </table>
+        <div class="note">Edit these on the Params page (needs a restart).</div></div></div>
+    </div>
+    <div class="col-md-4">
+      <div class="card"><div class="card-header-custom"><i class="bi bi-bar-chart"></i> Frame counters</div>
+        <div class="card-body"><table class="sensor-tbl">
+          <tr><td class="label">All frames</td><td class="val" id="f-all">-</td></tr>
+          <tr><td class="label">Sensor frames (MGS1600)</td><td class="val" id="f-sen">-</td></tr>
+          <tr><td class="label">Short sensor frames</td><td class="val" id="f-short">-</td></tr>
+          <tr><td class="label">Other frames</td><td class="val" id="f-oth">-</td></tr>
+          <tr><td class="label">Last other ID</td><td class="val" id="f-oid">-</td></tr>
+        </table></div></div>
+    </div>
+  </div>
+  <div class="row g-3">
+    <div class="col-md-6">
+      <div class="card"><div class="card-header-custom"><i class="bi bi-radar"></i> MGS1600 reading</div>
+        <div class="card-body"><table class="sensor-tbl">
+          <tr><td class="label">Left (mm)</td><td class="val" id="s-left">-</td></tr>
+          <tr><td class="label">Right (mm)</td><td class="val" id="s-right">-</td></tr>
+          <tr><td class="label">Tape detected</td><td class="val" id="s-tape">-</td></tr>
+          <tr><td class="label">Left marker</td><td class="val" id="s-lm">-</td></tr>
+          <tr><td class="label">Right marker</td><td class="val" id="s-rm">-</td></tr>
+          <tr><td class="label">Tape cross (branch)</td><td class="val" id="s-cross">-</td></tr>
+          <tr><td class="label">Sensor failure</td><td class="val" id="s-fail">-</td></tr>
+        </table>
+        <div class="note">Left and right are already swapped and sign-corrected in the CAN reader.</div></div></div>
+    </div>
+    <div class="col-md-6">
+      <div class="card"><div class="card-header-custom"><i class="bi bi-braces"></i> Raw frame</div>
+        <div class="card-body">
+          <table class="sensor-tbl">
+            <tr><td class="label">Data bytes (hex)</td><td class="val" id="r-hex">-</td></tr>
+            <tr><td class="label">Flags byte</td><td class="val" id="r-flags">-</td></tr>
+          </table>
+          <div class="bits mt-2" id="r-bits"></div>
+          <div class="note">Flag bits as received (before the left/right marker swap). Bit 1 = tape, bit 7 = sensor failure, bit 0 = tape cross.</div>
+        </div></div>
+    </div>
+  </div>
+</div>
+
+{% include "_nav.html" %}
+<script>
+const $ = id => document.getElementById(id);
+const set = (id, v, cls) => { const e = $(id); if (!e) return; e.textContent = v; e.className = 'val' + (cls ? ' ' + cls : ''); };
+const yn = b => b ? 'YES' : 'NO';
+setInterval(() => { $('clock').textContent = new Date().toTimeString().split(' ')[0]; }, 1000);
+function setConn(ok, text) {
+    $('conn').className = 'conn-badge ' + (ok ? 'conn-ok' : 'conn-fail');
+    $('conn-txt').textContent = text;
+}
+
+const fmtDur = s => { s = Math.floor(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60); return (h ? h+'h ' : '') + (m||h ? m+'m ' : '') + (s%60) + 's'; };
+const BITNAME = ['CROSS','TAPE','MKR R','MKR L','b4','b5','b6','FAIL'];
+async function poll() {
+  try {
+    const d = await (await fetch('/api/can')).json();
+    if (d.error) throw new Error(d.error);
+    const st = d.stats, c = d.config, s = d.sensor;
+    setConn(d.ok, d.ok ? 'CAN OK' : 'CAN LOST');
+    set('c-link', st.connected ? 'CONNECTED' : 'DISCONNECTED', st.connected ? 'val-ok' : 'val-err');
+    set('c-age', d.age_s === null ? 'never' : d.age_s.toFixed(2) + ' s ago', d.ok ? 'val-ok' : 'val-err');
+    set('c-rate', st.rate_hz + ' Hz');
+    set('c-up', st.connected ? fmtDur(d.uptime_s) : '-');
+    set('c-rec', st.reconnects, st.reconnects ? 'val-warn' : '');
+    set('c-err', st.last_error || 'none', st.last_error ? 'val-err' : 'val-ok');
+    set('g-port', c.port); set('g-chan', st.channel || '-'); set('g-baud', c.baud + ' bps');
+    set('g-node', c.node_id); set('g-cob', c.cob_id + ' (0x' + c.cob_id.toString(16).toUpperCase() + ')'); set('g-to', c.timeout_s + ' s');
+    set('f-all', st.frames); set('f-sen', st.sensor_frames);
+    set('f-short', st.short_frames, st.short_frames ? 'val-warn' : '');
+    set('f-oth', st.other_frames);
+    set('f-oid', st.last_other_id === null ? '-' : '0x' + st.last_other_id.toString(16).toUpperCase());
+    if (s) {
+      set('s-left', s.left_mm + ' mm'); set('s-right', s.right_mm + ' mm');
+      set('s-tape', yn(s.tape_detected), s.tape_detected ? 'val-ok' : 'val-err');
+      set('s-lm', yn(s.left_marker)); set('s-rm', yn(s.right_marker));
+      set('s-cross', yn(s.tape_cross)); set('s-fail', yn(s.sensor_failure), s.sensor_failure ? 'val-err' : 'val-ok');
+    }
+    set('r-hex', st.last_data_hex || '-');
+    set('r-flags', st.last_flags === null ? '-' : '0x' + st.last_flags.toString(16).toUpperCase().padStart(2,'0'));
+    $('r-bits').innerHTML = d.flags_bits ? d.flags_bits.map((b,i) =>
+        '<div class="bit' + (b ? ' on' : '') + '"><b>bit ' + i + '</b>' + BITNAME[i] + '</div>').join('') : '';
+  } catch (e) { setConn(false, 'NO RESPONSE'); }
+}
+poll(); setInterval(poll, 500);
+
+</script>
+</body>
+</html>
