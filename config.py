@@ -122,6 +122,11 @@ RFID_INIT_CMD       = bytes.fromhex(_params["rfid"]["RFID_INIT_CMD_HEX"])
 RFID_COMMANDS       = _params["rfid_commands"]
 SEQUENCE_STOP_DELAY = _params["rfid"]["SEQUENCE_STOP_DELAY"]
 
+# -- PID auto-tune (autotune.py) -----------------------------------------------
+# Distance (m) from the drive-wheel axle to the magnetic sensor; lets the tuner
+# separate sensor look-ahead from drive lag.
+SENSOR_LOOKAHEAD_M = _params.get("autotune", {}).get("SENSOR_LOOKAHEAD_M", 0.076)
+
 # -- Track Recovery -----------------------------------------------------------
 NEAR_LOSS_START         = _params["track_recovery"]["NEAR_LOSS_START"]
 NEAR_LOSS_CRITICAL      = _params["track_recovery"]["NEAR_LOSS_CRITICAL"]

@@ -57,6 +57,7 @@
         .search-box:focus { outline: none; border-color: var(--accent); }
         .hidden { display: none !important; }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='hmi.css') }}?v=1">
 </head>
 <body>
 <nav class="navbar sticky-top">
@@ -74,6 +75,32 @@
 </nav>
 
 <div class="toast-box" id="toast-box"></div>
+
+<div class="container-fluid px-3 pt-3" id="at-wrap">
+  <div id="at-card" class="sec-card">
+    <div class="sec-header" style="cursor:default"><i class="bi bi-magic"></i><span>PID Auto-Tune</span>
+      <span style="font-size:10px;font-weight:normal;text-transform:none;letter-spacing:0;margin-left:8px">(relay test &middot; STANDBY on a STRAIGHT tape &middot; area clear)</span></div>
+    <div class="at-row">
+      <label>Speed mode
+        <select id="at-mode">
+          <option value="EXTRA_SLOW">EXTRA_SLOW</option>
+          <option value="SLOW">SLOW</option>
+          <option value="NORMAL">NORMAL (= SLOW gains)</option>
+          <option value="HIGH" selected>HIGH</option>
+          <option value="MAXIMUM">MAXIMUM</option>
+        </select></label>
+      <label>Relay (rpm)<input id="at-relay" type="number" value="40" min="5" max="400" step="5"></label>
+      <label>Max error (mm)<input id="at-limit" type="number" value="50" min="10" max="80" step="5"></label>
+      <label>Time limit (s)<input id="at-time" type="number" value="30" min="10" max="120" step="5"></label>
+      <label>Cycles<input id="at-cycles" type="number" value="4" min="2" max="10" step="1"></label>
+      <button class="at-btn start" id="at-start" disabled>START</button>
+      <button class="at-btn stop" id="at-stop" disabled>STOP</button>
+    </div>
+    <div class="at-note">Put the AGV in STANDBY on a straight tape (about speed &times; time limit metres). It accelerates to the mode's speed on its current gains, then weaves gently around the tape for up to 10 s (relay test), brakes, and fits a model of how it steers. Suggested KP / TD / N are listed below &mdash; press APPLY on one (it is saved and active at once), then test a normal run. RFID speed tags are ignored during the test; a STOP tag, RESET, the web STOP, the joystick or the E-stop aborts it. Each speed mode tunes its own gain set. The sensor distance used by the design is <b>SENSOR_LOOKAHEAD_M</b> in the "autotune" section below &mdash; measure it on this AGV.</div>
+    <div id="at-msg">&mdash;</div>
+    <div id="at-result"></div>
+  </div>
+</div>
 
 <div class="container-fluid px-3 py-3" id="main-content">
     <div style="text-align:center;padding:60px;color:#ccc">
@@ -95,6 +122,8 @@
     <span style="color:#aaa;font-size:11px">Changes require program restart to take effect</span>
 </div>
 
+{% include "_nav.html" %}
+
 <script>
 let originalData = null;
 let currentData  = null;
@@ -110,6 +139,7 @@ const SECTION_META = {
     rfid_commands: { label: 'RFID Commands',  icon: 'bi-tag',           desc: 'Mapping tag RFID ke perintah' },
     rfid:          { label: 'RFID Settings',  icon: 'bi-wifi',          desc: 'Init command dan timing RFID' },
     track_recovery:{ label: 'Track Recovery', icon: 'bi-signpost-split',desc: 'Parameter pemulihan jalur magnetik' },
+    autotune:      { label: 'Auto-Tune',      icon: 'bi-magic',         desc: 'Jarak sensor untuk desain gain auto-tune' },
 };
 
 const DANGER_KEYS = new Set([
@@ -329,6 +359,84 @@ async function loadParams() {
 }
 
 loadParams();
+
+// ── PID auto-tune (relay test, same method as AGV KIM2A) ────────────────────
+const _atMsg = document.getElementById('at-msg');
+const _atRes = document.getElementById('at-result');
+let _atShownResult = null;
+function _esc(t) { return String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function _atSet(t, cls) { _atMsg.textContent = t; _atMsg.className = cls || ''; }
+
+document.getElementById('at-start').addEventListener('click', () => {
+    const body = {
+        speed_mode: document.getElementById('at-mode').value,
+        relay_rpm: +document.getElementById('at-relay').value,
+        err_limit_mm: +document.getElementById('at-limit').value,
+        max_s: +document.getElementById('at-time').value,
+        cycles: +document.getElementById('at-cycles').value,
+    };
+    _atSet('Starting…');
+    fetch('/api/autotune/start', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) })
+        .then(r => r.json().then(d => ({ ok: r.ok, d })))
+        .then(({ ok, d }) => { if (!ok) _atSet(d.message || 'Failed to start', 'warn'); })
+        .catch(() => _atSet('Connection error', 'warn'));
+});
+document.getElementById('at-stop').addEventListener('click', () => {
+    fetch('/api/autotune/stop', { method: 'POST' }).catch(() => {});
+});
+
+function _atRender(r) {
+    const rank = k => k.startsWith('KP') ? 0 : k.startsWith('TD') ? 1 : 2;      // KP, TD, N (the JSON arrives sorted A-Z)
+    const keys = Object.keys(r.current).sort((a, b) => rank(a) - rank(b));
+    let h = '<table><tr><th>Measured (' + _esc(r.mode) + ')</th><th colspan="' + (keys.length + 1) + '">' +
+            'steering gain Kg ' + _esc(r.kg) + ' · drive lag ≈ ' + _esc(r.lag_s) + ' s · net lead ' + _esc(r.net_lead_s) +
+            ' s · fit R² ' + _esc(r.r2) + ' · ' + _esc(r.relay_s) + ' s relay, ' + _esc(r.cycles) + ' weaves</th></tr>';
+    (r.warnings || []).forEach(w => { h += '<tr><td colspan="' + (keys.length + 2) + '" style="color:#a00000;font-weight:bold">⚠ ' + _esc(w) + '</td></tr>'; });
+    h += '<tr><th>Gains</th>' + keys.map(k => '<th>' + _esc(k) + '</th>').join('') + '<th></th></tr>';
+    h += '<tr><td>Current</td>' + keys.map(k => '<td>' + _esc(r.current[k]) + '</td>').join('') + '<td></td></tr>';
+    r.suggestions.forEach((s, i) => {
+        h += '<tr><td>' + _esc(s.label) + ' <span style="color:#404040">(ζ ' + _esc(s.zeta) + ', ωn ' + _esc(s.wn) + ')</span></td>' +
+             keys.map(k => '<td>' + _esc(s.values[k]) + '</td>').join('') +
+             '<td><button class="at-btn apply at-apply" data-i="' + i + '">APPLY</button></td></tr>';
+    });
+    h += '</table>';
+    _atRes.innerHTML = h;
+    _atRes.querySelectorAll('.at-apply').forEach(b => b.addEventListener('click', () => {
+        if (document.querySelectorAll('.param-input.is-modified').length > 0) {
+            toast('Save or reset your edited parameters below first, so they do not overwrite the new gains.', 'warn', 7000);
+            return;
+        }
+        const vals = r.suggestions[+b.dataset.i].values;
+        fetch('/api/autotune/apply', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ values: vals }) })
+            .then(x => x.json().then(d => ({ ok: x.ok, d })))
+            .then(({ ok, d }) => {
+                if (!ok) { _atSet(d.message || 'Apply failed', 'warn'); return; }
+                _atSet('Applied and SAVED (active now): ' + JSON.stringify(d.applied) + ' — test a normal run.', 'ok');
+                loadParams();      // reload the editor so a later Save does not restore the old gains
+            })
+            .catch(() => _atSet('Connection error', 'warn'));
+    }));
+}
+
+function pollAutotune() {
+    fetch('/api/autotune').then(r => r.json()).then(d => {
+        const running = d.mode === 'autotune' || d.phase === 'starting';
+        document.getElementById('at-start').disabled = running || d.mode !== 'standby';
+        document.getElementById('at-stop').disabled = !running;
+        if (d.phase && d.phase !== 'idle') {
+            const cls = d.phase === 'done' ? 'ok' : (d.phase === 'failed' || d.phase === 'aborted') ? 'warn' : '';
+            _atSet(d.phase.toUpperCase() + (d.elapsed_s ? ' · ' + d.elapsed_s + ' s' : '') + (d.message ? ' — ' + d.message : ''), cls);
+        } else if (d.mode !== 'standby' && !running) {
+            _atSet('AGV is in ' + String(d.mode).toUpperCase() + ' — put it in STANDBY (on the tape) to start.');
+        }
+        if (d.result && JSON.stringify(d.result) !== JSON.stringify(_atShownResult)) {
+            _atShownResult = d.result; _atRender(d.result);
+        }
+    }).catch(() => {});
+}
+pollAutotune();
+setInterval(pollAutotune, 500);
+
 </script>
 </body>
 </html>

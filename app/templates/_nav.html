@@ -1,0 +1,7 @@
+{# Shared bottom menu (same look as the AGV KIM2A HMI): HOME, LOG, PARAMS. #}
+{% set p = request.path %}
+<div id="nav-bar">
+  <a class="nav-btn{{ ' active' if p == '/' }}" href="/">HOME</a>
+  <a class="nav-btn{{ ' active' if p == '/log' }}" href="/log">LOG</a>
+  <a class="nav-btn{{ ' active' if p == '/params' }}" href="/params">PARAMS</a>
+</div>

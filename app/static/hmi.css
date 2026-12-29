@@ -1,0 +1,333 @@
+/* hmi.css - AGV KIM2A-style HMI skin for the DC Supply pages.
+   Loaded AFTER each page's own <style> and Bootstrap, so it only re-skins
+   colours, borders and fonts. It does not change any element id or script. */
+
+:root,
+:root[data-theme="dark"],
+:root[data-theme="light"] {
+    /* index.html variable names */
+    --bg-color: #d4d0c8;
+    --card-bg: #c0c0c0;
+    --accent-color: #000080;
+    --warning-color: #805000;
+    --danger-color: #c00000;
+    --success-color: #008000;
+    --border-color: #808080;
+    --text-primary: #000000;
+    --text-secondary: #404040;
+    --panel-shadow: none;
+    --navbar-bg: #000080;
+    /* log.html / params.html variable names */
+    --bg: #d4d0c8;
+    --card: #c0c0c0;
+    --border: #808080;
+    --accent: #000080;
+    --success: #008000;
+    --danger: #c00000;
+    --warning: #805000;
+    --text: #000000;
+    --muted: #404040;
+    --input-bg: #ffffff;
+    --modified: rgba(255, 215, 0, 0.35);
+    /* shared bevels */
+    --hl: #ffffff;
+    --sh: #808080;
+}
+
+* { border-radius: 0; }
+
+body {
+    background: #d4d0c8 !important;
+    background-image: none !important;
+    color: #000 !important;
+    font-family: Consolas, 'Courier New', Courier, monospace !important;
+    padding-bottom: 96px;
+}
+
+/* ── Title bar (the page's existing top navbar) ───────────────────────── */
+.navbar,
+.navbar.navbar-dark {
+    background: #000080 !important;
+    border: none !important;
+    border-bottom: 2px solid #000040 !important;
+    color: #fff !important;
+}
+.navbar-brand,
+.navbar .navbar-brand {
+    color: #fff !important;
+    letter-spacing: 3px !important;
+    font-weight: bold !important;
+    text-transform: uppercase;
+}
+.navbar *, .system-time, #clock { color: #fff; }
+.navbar #clock, .navbar .system-time, .navbar a[style], .navbar span[style*="--muted"] { color: #fff !important; }
+.navbar .back-link { display: none; }
+.navbar a { color: #c8c8ff; }
+.navbar a:hover { color: #fff; }
+.navbar .btn-outline-secondary { color: #fff; border-color: #c8c8ff; }
+.navbar .btn-outline-secondary:hover { background: #0000c0; color: #fff; }
+.navbar #conn-status { color: #fff !important; }
+#theme-toggle { display: none !important; }       /* one HMI palette */
+.navbar #wifi-icon { filter: none !important; }
+
+/* ── Panels ───────────────────────────────────────────────────────────── */
+.card,
+.sec-card {
+    background: #c0c0c0 !important;
+    border: 2px solid;
+    border-color: #fff #808080 #808080 #fff !important;
+    box-shadow: none !important;
+    color: #000;
+}
+.card::before { display: none !important; }
+.card-body { color: #000; }
+
+.card-header-custom,
+.sec-header {
+    background: #000080 !important;
+    color: #fff !important;
+    border-bottom: none !important;
+    font-weight: bold;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    padding: 6px 15px !important;
+}
+.card-header-custom *, .sec-header, .sec-header i, .sec-header span,
+.card-header-custom i, .card-header-custom h6 { color: #fff !important; }
+.sec-header .toggle-icon { color: #c8c8ff !important; }
+/* Bootstrap p-3 cards: stretch the title bar to the panel edges */
+.card.p-3 > .card-header-custom {
+    margin: -1rem -1rem 1rem -1rem;
+    padding-bottom: 6px !important;
+}
+.card-header-custom h6 { font-size: 0.95rem; }
+
+h1, h2, h3, h4, h5, h6 { color: #000; }
+
+/* ── Text colour helpers used by the pages ────────────────────────────── */
+.text-info      { color: #000080 !important; }
+.text-secondary { color: #404040 !important; }
+.text-muted     { color: #404040 !important; }
+.text-warning   { color: #805000 !important; }
+.text-success   { color: #006000 !important; }
+.text-danger    { color: #c00000 !important; }
+.text-light     { color: #000 !important; }
+.border-secondary { border-color: #808080 !important; }
+.text-secondary[style], .text-muted[style] { color: #404040 !important; }
+
+/* ── Buttons ──────────────────────────────────────────────────────────── */
+.btn {
+    border: 2px solid !important;
+    border-color: #fff #808080 #808080 #fff !important;
+    font-family: inherit;
+    font-weight: bold;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    box-shadow: none !important;
+}
+.btn:active { border-color: #808080 #fff #fff #808080 !important; }
+.btn-success { background: #006400; color: #fff; }
+.btn-success:hover { background: #007800; color: #fff; }
+.btn-danger  { background: #a00000; color: #fff; }
+.btn-danger:hover  { background: #c00000; color: #fff; }
+.btn-warning { background: #c0a000; color: #000 !important; }
+.btn-warning:hover { background: #d8b800; }
+.btn-outline-info,
+.btn-outline-secondary { background: #c0c0c0; color: #000080; }
+.btn-outline-info:hover,
+.btn-outline-secondary:hover { background: #d8d8d8; color: #000080; }
+.btn-info,
+.btn-check:checked + .btn-outline-info { background: #000080; color: #fff; border-color: #8080ff #000040 #000040 #8080ff !important; }
+.btn-info:hover { background: #0000a0; color: #fff; }
+.btn:disabled, .btn.disabled { opacity: 0.55; }
+
+.badge { border-radius: 0 !important; letter-spacing: 1px; }
+.badge.bg-secondary { background: #606060 !important; color: #fff; }
+.badge.bg-success   { background: #006400 !important; color: #fff !important; }
+.badge.bg-danger    { background: #a00000 !important; color: #fff !important; }
+.badge.bg-warning   { background: #c0a000 !important; color: #000 !important; }
+
+/* ── index.html pieces ────────────────────────────────────────────────── */
+.mode-badge {
+    border: 2px solid;
+    border-color: #808080 #fff #fff #808080;
+    background: #c0c0c0;
+    color: #000;
+    letter-spacing: 2px;
+    animation: none;
+}
+.mode-manual    { background: #0000c0 !important; color: #fff !important; }
+.mode-standby   { background: #c0a000 !important; color: #000 !important; }
+.mode-running   { background: #008000 !important; color: #fff !important; }
+.mode-autotune  { background: #6020a0 !important; color: #fff !important; }
+.mode-emergency { background: #c00000 !important; color: #fff !important; border: 2px solid #ff8080 !important; }
+
+.status-indicator { border-radius: 50% !important; width: 16px; height: 16px; border: 2px solid #404040; }
+.bg-online  { background-color: #00c000 !important; box-shadow: 0 0 6px #00c000 !important; }
+.bg-offline { background-color: #606060 !important; box-shadow: none !important; }
+
+.io-item { background: #d4d0c8 !important; border: 1px solid #808080; color: #000; }
+.io-item:hover { background: #e4e0d8 !important; }
+.io-label { color: #000 !important; }
+.sensor-row { color: #000; border-color: #a0a0a0; }
+.sensor-row:hover { background: #d4d0c8; }
+
+.speed-val { color: #000080 !important; }
+.magnet-container {
+    background: #fff !important;
+    border: 2px solid;
+    border-color: #808080 #fff #fff #808080 !important;
+}
+.magnet-center { background: #000080; }
+.magnet-limit  { background: #c00000; }
+.magnet-pointer { background: #008000; box-shadow: none; }
+.magnet-labels { color: #404040; }
+
+.d-btn {
+    background: #c0c0c0 !important;
+    color: #000080 !important;
+    border: 2px solid !important;
+    border-color: #fff #808080 #808080 #fff !important;
+}
+.d-btn:active, .d-btn.active {
+    background: #000080 !important;
+    color: #fff !important;
+    box-shadow: none !important;
+    border-color: #808080 #fff #fff #808080 !important;
+}
+.btn-stop { color: #c00000 !important; }
+
+/* ── log.html pieces ──────────────────────────────────────────────────── */
+.conn-badge { border-radius: 0 !important; }
+.conn-ok   { color: #006000 !important; border-color: #006000 !important; background: #d8f0d8 !important; }
+.conn-fail { color: #a00000 !important; border-color: #a00000 !important; background: #f0d8d8 !important; }
+.sensor-tbl td { border-color: #a0a0a0 !important; color: #000; }
+.sensor-tbl .label { color: #202020 !important; }
+.sensor-tbl .val { color: #000080 !important; }
+.val-ok   { color: #006000 !important; }
+.val-warn { color: #805000 !important; }
+.val-err  { color: #c00000 !important; }
+
+.log-table th, .evt-table th { background: #a8a8a8 !important; color: #000 !important; border-color: #808080 !important; }
+.log-table td, .evt-table td { border-color: #a0a0a0 !important; color: #000; }
+.log-table td:first-child, .evt-table .col-ts { color: #404040 !important; }
+.log-table tr:hover td, .evt-table tr:hover td { background: #e4e0d8 !important; }
+.log-table tr.row-warn td { background: #f0e8b0 !important; }
+.log-table tr.row-err  td { background: #f0c0c0 !important; }
+.evt-table tr.erow-mode  td { background: #d0d8f0 !important; }
+.evt-table tr.erow-stop  td { background: #f0d0d0 !important; }
+.evt-table tr.erow-start td { background: #d0f0d0 !important; }
+.evt-table tr.erow-emg   td { background: #f0b0b0 !important; }
+.evt-table .col-di { color: #404040 !important; }
+.log-wrap, .event-log {
+    background: #fff !important;
+    border: 2px solid !important;
+    border-color: #808080 #fff #fff #808080 !important;
+    color: #000;
+}
+.evt-info  { color: #000080 !important; }
+.evt-warn  { color: #805000 !important; }
+.evt-err   { color: #c00000 !important; }
+.evt-ok    { color: #006000 !important; }
+.evt-muted { color: #404040 !important; }
+.io-pin { background: #d4d0c8 !important; border-color: #808080 !important; }
+.io-pin .pin-num, .io-pin .pin-name { color: #202020 !important; }
+.dot-on  { background: #00c000 !important; box-shadow: 0 0 5px #00c000 !important; }
+.dot-off { background: #808080 !important; }
+.ao-bar-wrap { background: #fff !important; border: 1px solid #808080; }
+.ao-bar { background: #000080 !important; }
+
+/* ── params.html pieces ───────────────────────────────────────────────── */
+.sec-body { background: #c0c0c0; }
+.param-row { border-color: #a0a0a0 !important; }
+.param-row.modified { background: var(--modified) !important; }
+.param-label { color: #202020 !important; }
+.param-label .key-name { color: #000 !important; }
+.param-label .key-orig { color: #404040 !important; }
+.param-input, .search-box, .at-row input, .at-row select {
+    background: #fff !important;
+    color: #000 !important;
+    border: 2px solid !important;
+    border-color: #808080 #fff #fff #808080 !important;
+    font-family: inherit;
+}
+.param-input:focus, .search-box:focus { outline: 2px solid #000080; }
+.param-input.is-modified { background: #fff8c0 !important; }
+.param-input.is-invalid  { background: #ffd0d0 !important; }
+.comment-row { color: #404040 !important; }
+.type-int   { color: #000080 !important; border-color: #000080 !important; background: transparent !important; }
+.type-float { color: #6020a0 !important; border-color: #6020a0 !important; background: transparent !important; }
+.type-str   { color: #006000 !important; border-color: #006000 !important; background: transparent !important; }
+.save-bar {
+    background: #c0c0c0 !important;
+    border-top: 2px solid #fff !important;
+    bottom: 70px !important;
+    backdrop-filter: none !important;
+}
+.save-status, .save-bar span { color: #202020 !important; }
+.btn-save {
+    background: #006400 !important; color: #fff !important;
+    border: 2px solid !important; border-color: #fff #808080 #808080 #fff !important;
+    border-radius: 0 !important;
+}
+.btn-reset {
+    background: #c0c0c0 !important; color: #000 !important;
+    border: 2px solid !important; border-color: #fff #808080 #808080 #fff !important;
+    border-radius: 0 !important;
+}
+.btn-reset:hover { color: #a00000 !important; }
+.toast-ok   { background: #d8f0d8 !important; color: #006000 !important; border-color: #006000 !important; }
+.toast-err  { background: #f0d8d8 !important; color: #a00000 !important; border-color: #a00000 !important; }
+.toast-warn { background: #f0e8b0 !important; color: #805000 !important; border-color: #805000 !important; }
+
+/* ── PID auto-tune panel (params page) ────────────────────────────────── */
+#at-card { margin-bottom: 16px; }
+.at-row { display: flex; flex-wrap: wrap; gap: 14px; padding: 10px 15px; align-items: flex-end; }
+.at-row label { display: flex; flex-direction: column; font-size: 12px; font-weight: bold; color: #202060; gap: 3px; }
+.at-row select, .at-row input { font-size: 14px; width: 120px; padding: 3px 5px; }
+.at-btn {
+    padding: 6px 22px; font-family: inherit; font-weight: bold; font-size: 14px; letter-spacing: 1px;
+    border: 2px solid; border-color: #fff #808080 #808080 #fff; cursor: pointer; color: #fff;
+}
+.at-btn.start { background: #006400; }
+.at-btn.stop  { background: #a00000; }
+.at-btn.apply { background: #006400; padding: 3px 12px; font-size: 12px; }
+.at-btn:active { border-color: #808080 #fff #fff #808080; }
+.at-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.at-note { padding: 0 15px 8px; font-size: 12px; color: #604000; }
+#at-msg { padding: 8px 15px; font-size: 14px; border-top: 1px solid #a0a0a0; min-height: 18px; color: #202060; }
+#at-msg.warn { color: #a00000; font-weight: bold; }
+#at-msg.ok   { color: #006000; font-weight: bold; }
+#at-result { overflow-x: auto; }
+#at-result table { border-collapse: collapse; margin: 6px 15px 12px; font-size: 13px; background: #d4d0c8; }
+#at-result td, #at-result th { border: 1px solid #808080; padding: 4px 8px; text-align: left; color: #000; }
+#at-result th { background: #a8a8a8; }
+
+/* ── Bottom navigation bar ────────────────────────────────────────────── */
+#nav-bar {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    height: 70px;
+    background: #1a1a6e;
+    display: flex;
+    z-index: 1000;
+    border-top: 2px solid #4040a0;
+}
+.nav-btn {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #a0a0e0 !important;
+    font-family: Consolas, 'Courier New', Courier, monospace;
+    font-size: 22px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    text-decoration: none;
+    text-transform: uppercase;
+    border-right: 2px solid #3030a0;
+}
+.nav-btn:last-child { border-right: none; }
+.nav-btn.active { background: #0000c0; color: #fff !important; border-top: 2px solid #8080ff; }
+.nav-btn:hover:not(.active) { background: #0000a0; color: #e0e0ff !important; }
+@media (max-width: 576px) { .nav-btn { font-size: 16px; letter-spacing: 1px; } }

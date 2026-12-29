@@ -126,5 +126,9 @@
     "RECOVERY_BASE_RPM": 25.0,
     "RECOVERY_STEER_RPM": 95.0
   },
+  "autotune": {
+    "comment_SENSOR_LOOKAHEAD_M": "Distance (m) from the drive-wheel axle forward to the MGS1600 sensor. 0.076 is a placeholder copied from the Kayaba AGV - measure this AGV and correct it; the auto-tune design uses it.",
+    "SENSOR_LOOKAHEAD_M": 0.076
+  },
   "TOTAL_TRAVEL_DISTANCE": 8.628536716778758
 }

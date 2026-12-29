@@ -81,6 +81,12 @@ class AMRState:
         # Di-clear oleh auto_mode setelah reset dieksekusi.
         self.pid_reset_requested   = False
 
+        # -- PID auto-tune (autotune.py), started from the PARAMS page ---------
+        self.autotune_request = False   # set by Flask; cleared when the test ends
+        self.autotune_params  = {}      # speed_mode, relay_rpm, hyst_mm, err_limit_mm, max_s, cycles
+        self.autotune_status  = {"phase": "idle", "message": "", "cycles": 0,
+                                 "elapsed_s": 0.0, "params": {}, "result": None}
+
         # -- Connection enable flags (untuk disable koneksi dari UI) -----------
         self.connection_enabled = {
             "dio":  True,

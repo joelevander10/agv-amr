@@ -69,6 +69,7 @@
         .evt-table .col-ts  { color: #aaa; }
         .evt-table .col-di  { font-family: monospace; color: #555; letter-spacing: 1px; font-size: 10px; }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='hmi.css') }}?v=1">
 </head>
 <body>
 <nav class="navbar sticky-top">
@@ -134,14 +135,14 @@
                 <div class="card-header-custom"><i class="bi bi-lightning-charge"></i> Analog Output</div>
                 <div class="card-body">
                     <div class="mb-3">
-                        <div class="d-flex justify-content-between mb-1"><span style="color:#ccc">LEFT Motor</span><span id="ao-left-val" style="color:var(--accent)">0.00 V</span></div>
+                        <div class="d-flex justify-content-between mb-1"><span style="color:#202020">LEFT Motor</span><span id="ao-left-val" style="color:var(--accent)">0.00 V</span></div>
                         <div class="ao-bar-wrap"><div id="ao-left-bar" class="ao-bar" style="width:0%"></div></div>
                     </div>
                     <div class="mb-3">
-                        <div class="d-flex justify-content-between mb-1"><span style="color:#ccc">RIGHT Motor</span><span id="ao-right-val" style="color:var(--accent)">0.00 V</span></div>
+                        <div class="d-flex justify-content-between mb-1"><span style="color:#202020">RIGHT Motor</span><span id="ao-right-val" style="color:var(--accent)">0.00 V</span></div>
                         <div class="ao-bar-wrap"><div id="ao-right-bar" class="ao-bar" style="width:0%"></div></div>
                     </div>
-                    <div style="border-top:1px solid var(--border);padding-top:8px;margin-top:4px;color:#aaa;font-size:11px">Max 10V = 4000 RPM</div>
+                    <div style="border-top:1px solid var(--border);padding-top:8px;margin-top:4px;color:#404040;font-size:11px">Max 10V = 4000 RPM</div>
                 </div>
             </div>
             <div class="card">
@@ -217,6 +218,8 @@
 
 </div>
 
+{% include "_nav.html" %}
+
 <script>
 let autoRefresh = true;
 let eventBuffer = [];
@@ -265,7 +268,7 @@ function renderEventHistory(rows) {
         return `<tr class="${cls}">
             <td class="col-ts">${r.t||'—'}</td>
             <td style="font-weight:bold;color:${color}">${r.event||'—'}</td>
-            <td style="color:#ccc;overflow:hidden;text-overflow:ellipsis" title="${r.detail||''}">${r.detail||'—'}</td>
+            <td style="color:#303030;overflow:hidden;text-overflow:ellipsis" title="${r.detail||''}">${r.detail||'—'}</td>
         </tr>`;
     }).join('');
 }
@@ -280,14 +283,14 @@ function getEvtRowClass(evt, detail) {
     return '';
 }
 function getEvtColor(evt, detail) {
-    if (!evt) return '#ccc';
+    if (!evt) return '#404040';
     if (evt === 'EMERGENCY') return 'var(--danger)';
     if (evt === 'AUTO START' || evt === 'TAPE OK' || evt === 'EMERGENCY CLEAR') return 'var(--success)';
     if (evt === 'AUTO STOP' || evt === 'DI8 SAFETY' || evt === 'CAN TIMEOUT') return 'var(--danger)';
     if (evt === 'TAPE LOST' || evt === 'START IGNORED') return 'var(--warning)';
-    if (evt === 'RFID TAG') return '#ffd700';
-    if (evt === 'SPEED MODE') return '#b6a0ff';
-    if (evt.startsWith('DI')) return '#ffd70099';
+    if (evt === 'RFID TAG') return '#805000';
+    if (evt === 'SPEED MODE') return '#6020a0';
+    if (evt.startsWith('DI')) return '#805000';
     return 'var(--accent)';
 }
 

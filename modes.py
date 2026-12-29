@@ -5,6 +5,7 @@ import os
 
 import config
 import motion
+import autotune
 import csv
 import datetime
 
@@ -661,9 +662,10 @@ async def mode_manager(state):
             state.current_mode = current_mode
             state.ui_requested_mode = "idle"
 
-        elif (switch_manual or ui_active) and current_mode == "running":
-            print("Manual override during AUTO – switching to MANUAL.")
-            state.push_event("MODE", "AUTO→MANUAL (override)", "warn")
+        elif (switch_manual or ui_active) and current_mode in ("running", "autotune"):
+            print("Manual override during AUTO/AUTOTUNE – switching to MANUAL.")
+            state.autotune_request = False
+            state.push_event("MODE", f"{'AUTOTUNE' if current_mode == 'autotune' else 'AUTO'}→MANUAL (override)", "warn")
             await _cancel_active()
             await _flush_and_idle()
             _reset_rfid_state()
@@ -701,6 +703,46 @@ async def mode_manager(state):
                 current_mode = "running"
                 state.current_mode = current_mode
                 state.ui_requested_mode = "idle"
+
+        elif current_mode == "standby" and state.autotune_request:
+            # PID auto-tune (relay test) on a straight tape - see autotune.py.
+            tape_present  = False
+            latest_sensor = None
+            while not state.sensor_queue.empty():
+                latest_sensor = state.sensor_queue.get_nowait()
+            if latest_sensor is not None:
+                tape_present = latest_sensor.get("tape_detected", False)
+                await state.sensor_queue.put(latest_sensor)
+
+            if not tape_present:
+                print("AUTOTUNE ignored – tape not detected. Place AGV on tape first.")
+                state.push_event("AUTOTUNE", "ignored - no tape", "warn")
+                state.autotune_status.update(autotune.new_status())
+                state.autotune_status["phase"] = "failed"
+                state.autotune_status["message"] = "Tape not detected - place the AGV on a straight tape first"
+                state.autotune_request = False
+            else:
+                print("AUTOTUNE START – launching relay test.")
+                active_task  = asyncio.create_task(autotune.autotune_mode(state))
+                current_mode = "autotune"
+                state.current_mode = current_mode
+                state.ui_requested_mode = "idle"
+
+        elif current_mode == "autotune" and (reset_rising or ui_requested_mode == "standby"
+                                             or not state.autotune_request):
+            print("AUTOTUNE END – returning to STAND BY.")
+            state.autotune_request = False
+            state.push_event("AUTOTUNE", "end → STANDBY", "info")
+            await _cancel_active()
+            await _flush_and_idle()
+            _reset_rfid_state()
+            current_mode = "standby"
+            state.current_mode = current_mode
+            state.ui_requested_mode = "idle"
+
+        elif current_mode == "autotune" and (start_rising or ui_requested_mode == "running"):
+            # START / START AUTO are ignored while the test runs.
+            state.ui_requested_mode = "idle"
 
         elif current_mode == "running" and (start_rising or ui_requested_mode == "running"):
             state.push_event("START (running)", "already running", "info")

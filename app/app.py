@@ -196,6 +196,121 @@ def api_params_post():
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 
+# ── PID auto-tune (relay test, see autotune.py) ─────────────────────────────
+
+_AUTOTUNE_LIMITS = {          # key: (min, max)
+    "relay_rpm":    (5.0, 400.0),
+    "hyst_mm":      (0.5, 10.0),
+    "err_limit_mm": (10.0, 80.0),
+    "max_s":        (10.0, 120.0),
+    "cycles":       (2, 10),
+}
+_GAIN_LIMITS = {"KP": (0.0, 100.0), "TD": (0.0, 5.0), "N": (1.0, 50.0)}   # by key prefix
+
+
+@app.route('/api/autotune', methods=['GET'])
+def api_autotune_status():
+    if not _state:
+        return jsonify({"error": "AGV state not initialized"}), 503
+    import autotune
+    return jsonify({"mode": _state.current_mode,
+                    "running": _state.current_mode == "autotune",
+                    "modes": {m: {"speed": getattr(config, info[0]),
+                                  "keys": list(info[1][:3]),
+                                  "current": {k: getattr(config, k) for k in info[1][:3]}}
+                              for m, info in autotune.MODE_INFO.items()},
+                    "defaults": autotune.DEFAULTS,
+                    **_state.autotune_status})
+
+
+@app.route('/api/autotune/start', methods=['POST'])
+def api_autotune_start():
+    if not _state:
+        return jsonify({"status": "error", "message": "AGV state not initialized"}), 503
+    import autotune, math
+    if _state.current_mode != "standby":
+        return jsonify({"status": "error",
+                        "message": f"AGV must be in STANDBY (now {_state.current_mode})."}), 409
+    if _state.autotune_request:
+        return jsonify({"status": "error", "message": "Auto-tune already requested."}), 409
+    data = request.get_json(silent=True) or {}
+    mode = str(data.get("speed_mode", "HIGH")).upper()
+    if mode not in autotune.MODE_INFO:
+        return jsonify({"status": "error",
+                        "message": f"speed_mode must be one of {sorted(autotune.MODE_INFO)}"}), 400
+    params = {"speed_mode": mode}
+    for k, (lo, hi) in _AUTOTUNE_LIMITS.items():
+        try:
+            v = float(data.get(k, autotune.DEFAULTS[k]))
+        except (TypeError, ValueError):
+            return jsonify({"status": "error", "message": f"{k} must be a number"}), 400
+        if not math.isfinite(v) or not (lo <= v <= hi):
+            return jsonify({"status": "error", "message": f"{k} must be between {lo:g} and {hi:g}"}), 400
+        params[k] = int(v) if k == "cycles" else v
+    _state.autotune_params = params
+    _state.autotune_status.update(autotune.new_status())
+    _state.autotune_status["phase"] = "starting"
+    _state.autotune_status["message"] = "Waiting for the mode manager..."
+    _state.autotune_request = True
+    print(f"[AUTOTUNE] start requested via HMI: {params}")
+    return jsonify({"status": "ok", "params": params})
+
+
+@app.route('/api/autotune/stop', methods=['POST'])
+def api_autotune_stop():
+    if not _state:
+        return jsonify({"status": "error", "message": "AGV state not initialized"}), 503
+    _state.autotune_request = False
+    return jsonify({"status": "ok"})
+
+
+@app.route('/api/autotune/apply', methods=['POST'])
+def api_autotune_apply():
+    """Save one suggested gain set to parameters.json (with a timestamped backup)
+    and load it into the running program, so it is active without a restart."""
+    if not _state:
+        return jsonify({"status": "error", "message": "AGV state not initialized"}), 503
+    import autotune, math, json as _json, shutil, datetime as _dt
+    if _state.current_mode == "autotune":
+        return jsonify({"status": "error", "message": "Wait until the test has finished."}), 409
+    values = (request.get_json(silent=True) or {}).get("values")
+    allowed = {k for info in autotune.MODE_INFO.values() for k in info[1][:3]}
+    if not isinstance(values, dict) or not values:
+        return jsonify({"status": "error", "message": "No values given"}), 400
+    clean = {}
+    for k, v in values.items():
+        if k not in allowed:
+            return jsonify({"status": "error", "message": f"{k} is not a tunable gain"}), 400
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            return jsonify({"status": "error", "message": f"{k} must be a number"}), 400
+        prefix = k.split("_")[0]
+        lo, hi = _GAIN_LIMITS[prefix]
+        if not math.isfinite(v) or not (lo <= v <= hi) or (prefix != "TD" and v <= 0):
+            return jsonify({"status": "error", "message": f"{k}={v} is outside {lo:g}..{hi:g}"}), 400
+        clean[k] = v
+    try:
+        base_dir   = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+        param_path = os.path.join(base_dir, 'parameters.json')
+        with open(param_path, 'r') as f:
+            params = _json.load(f)
+        for k in clean:
+            if k not in params.get("pid_tuning", {}):
+                return jsonify({"status": "error", "message": f"{k} not found in parameters.json"}), 400
+        shutil.copy2(param_path, param_path + '.' + _dt.datetime.now().strftime('%Y%m%d_%H%M%S') + '.bak')
+        for k, v in clean.items():
+            params["pid_tuning"][k] = v
+        with open(param_path, 'w') as f:
+            _json.dump(params, f, indent=2)
+        for k, v in clean.items():          # live: auto_mode reads config each cycle
+            setattr(config, k, v)
+        _state.push_event("AUTOTUNE", "applied " + ", ".join(f"{k}={v:g}" for k, v in clean.items()), "ok")
+        return jsonify({"status": "ok", "applied": clean})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+
 @app.route('/api/log_data')
 def api_log_data():
     if not _state:
